@@ -79,11 +79,11 @@ class NearbyPlantation {
       case 'approved':
         return 'Tasdiqlangan';
       case 'pending':
-        return 'Ko\'rib chiqilmoqda';
+        return 'Körib çiqilmoqda';
       case 'rejected':
-        return 'Qayta ko\'rishga';
+        return 'Qayta körişga';
       default:
-        return 'Noma\'lum';
+        return 'Nomaʼlum';
     }
   }
 

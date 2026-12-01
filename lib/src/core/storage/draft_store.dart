@@ -86,4 +86,24 @@ class DraftStore extends AtomicJsonFileStore {
       }
     });
   }
+
+  /// Все черновики (create и edit) — при выходе из аккаунта: в них текст
+  /// комментариев и правки прежнего пользователя.
+  Future<void> clearAll() {
+    return locked(() async {
+      try {
+        final dir = await documentsDir();
+        await for (final entity in dir.list()) {
+          final name = entity.uri.pathSegments.last;
+          if (entity is File &&
+              (name == _createDraftFileName ||
+                  (name.startsWith('draft_edit_') && name.endsWith('.json')))) {
+            await entity.delete();
+          }
+        }
+      } catch (e) {
+        developer.log('DraftStore.clearAll failed: $e');
+      }
+    });
+  }
 }

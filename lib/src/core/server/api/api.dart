@@ -10,6 +10,7 @@ import "package:package_info_plus/package_info_plus.dart";
 
 import "api_constants.dart";
 import "../../storage/app_storage.dart";
+import "../../utils/dio_error_utils.dart";
 import "../interceptors/connectivity_interceptor.dart";
 import "../interceptors/performance_interceptor.dart";
 import "../interceptors/token_interceptor.dart";
@@ -21,12 +22,19 @@ import "../../setting/setup.dart";
 class ApiService {
   const ApiService._();
 
+  static Dio? _dio;
+
+  /// Один Dio на приложение: новый на каждый запрос — это новое
+  /// TCP+TLS-соединение (0,5–1 с на мобильной сети). Заголовки — свежие
+  /// на каждый вызов (токен меняется после refresh/логина).
   static Future<Dio> initDio() async {
-    /// Dio
-    final dio = Dio(
+    final headers = await ApiService.getHeaders();
+    final cached = _dio;
+    if (cached != null) return cached..options.headers = headers;
+    final dio = _dio = Dio(
       BaseOptions(
         baseUrl: ApiConst.baseUrl,
-        headers: await ApiService.getHeaders(),
+        headers: headers,
         connectTimeout: ApiConst.connectionTimeout,
         receiveTimeout: ApiConst.sendTimeout,
         sendTimeout: ApiConst.sendTimeout,
@@ -35,6 +43,9 @@ class ApiService {
       ),
     );
 
+    // Общий пул соединений с refresh/повтором в TokenInterceptor.
+    dio.httpClientAdapter =
+        TokenInterceptor.instance.refreshDio.httpClientAdapter;
     dio.interceptors.addAll([
       TokenInterceptor.instance,
       ConnectivityInterceptor(),
@@ -57,6 +68,8 @@ class ApiService {
     return dio;
   }
 
+  static String? _appVersion;
+
   static Future<Map<String, String>> getHeaders({bool isUpload = false}) async {
     final headers = <String, String>{
       "Content-type":
@@ -77,9 +90,9 @@ class ApiService {
 
     // Добавляем версию приложения в заголовки
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
-      headers.putIfAbsent("flutter-version", () => packageInfo.version);
-      l.d("📱 API: Added flutter-version header: ${packageInfo.version}");
+      final version =
+          _appVersion ??= (await PackageInfo.fromPlatform()).version;
+      headers.putIfAbsent("flutter-version", () => version);
     } catch (e) {
       l.w("⚠️ API: Failed to get app version: $e");
       // Если не удалось получить версию, используем fallback
@@ -131,9 +144,9 @@ class ApiService {
       // Let the interceptor handle 401 errors
       return ApiResponse(
           statusCode: e.response?.statusCode ?? 500,
-          data: e.response?.data ?? {"message": e.message});
+          data: e.response?.data ?? {"message": DioErrorUtils.message(e)});
     } catch (e) {
-      return ApiResponse(statusCode: 500, data: {"message": e.toString()});
+      return ApiResponse(statusCode: 500, data: {"message": "Kutilmagan xatolik yuz berdi."});
     }
   }
 
@@ -294,10 +307,10 @@ class ApiService {
       l.e(e.response.toString());
       return ApiResponse(
           statusCode: e.response?.statusCode ?? 500,
-          data: e.response?.data ?? {"message": e.message});
+          data: e.response?.data ?? {"message": DioErrorUtils.message(e)});
     } on Object catch (e) {
       l.e(e.toString());
-      return ApiResponse(statusCode: 500, data: {"message": e.toString()});
+      return ApiResponse(statusCode: 500, data: {"message": "Kutilmagan xatolik yuz berdi."});
     }
   }
 
@@ -329,9 +342,9 @@ class ApiService {
     } on DioException catch (e) {
       return ApiResponse(
           statusCode: e.response?.statusCode ?? 500,
-          data: e.response?.data ?? {"message": e.message});
+          data: e.response?.data ?? {"message": DioErrorUtils.message(e)});
     } catch (e) {
-      return ApiResponse(statusCode: 500, data: {"message": e.toString()});
+      return ApiResponse(statusCode: 500, data: {"message": "Kutilmagan xatolik yuz berdi."});
     }
   }
 
@@ -444,6 +457,9 @@ class ApiService {
           return responseData.toString();
         }
       }
+
+      // Отдельно от ошибки: для идемпотентных удалений (фото) «уже нет» = цель.
+      if (response.statusCode == 404) return "not_found";
 
       return response.data?.toString() ?? "success";
     } on TimeoutException catch (_) {

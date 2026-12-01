@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -10,12 +11,11 @@ import 'package:agro_employee_public/src/data/repository/app_repository_impl.dar
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../view/widget/edit_fruit_bottom_shit.dart';
 
 import '../../../core/setting/setup.dart';
-import '../../../../design_system/tokens/colors.dart' as design_colors;
-import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import '../../../../design_system/components/banners.dart';
+import '../../../../localization/app_strings.dart';
 import '../../../data/model/fruits/fruit_model.dart';
 import '../../../data/model/fruits/fruit_rootstocks_model.dart';
 import '../../../data/model/fruits/fruit_verity_modell.dart';
@@ -32,6 +32,9 @@ import '../../../core/utils/network_error_utils.dart';
 import '../../../core/utils/network_utils.dart';
 import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/utils.dart';
+import '../../../core/utils/uz_text.dart';
+import 'edit_input_rules.dart';
+import '../../detail_page/view/widgets/form_style.dart' show showFormSheet;
 
 final editVm = ChangeNotifierProvider.autoDispose<EditVM>((ref) {
   return EditVM();
@@ -49,43 +52,32 @@ final switchFenced = StateProvider<bool>((ref) => false);
 final switchIsFertile = StateProvider<bool>((ref) => false);
 final switchSubsidiya = StateProvider<bool>((ref) => false);
 final switchEfficiency = StateProvider<bool>((ref) => false);
+final switchIqtisodiy = StateProvider<bool>((ref) => false);
+
+/// Переключатели формы, которые попадают в черновик и в проверку правок.
+final _draftSwitches = <String, StateProvider<bool>>{
+  "investmentXorjiy": switchInvestmentXorjiy,
+  "investmentMahhalliy": switchInvestmentMahhalliy,
+  "tomchi": switchTomchi,
+  "trellis": switchTrellis,
+  "trellisTemir": switchTrellisTemir,
+  "trellisBeton": switchTrellisBeton,
+  "reservoirs": switchReservoirs,
+  "reservoirsBeton": switchReservoirsBeton,
+  "reservoirsQoplamali": switchReservoirsQoplamali,
+  "isFertile": switchIsFertile,
+  "subsidiya": switchSubsidiya,
+};
+
+// Имя из справочника и из плантации/черновика могут быть в разных алфавитах.
+bool _sameName(String? a, String? b) =>
+    a != null && b != null && uzSearchKey(a) == uzSearchKey(b);
 
 class EditVM extends ChangeNotifier {
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
-  // Вспомогательная функция для форматирования чисел без .0
-  String formatNumber(dynamic value) {
-    if (value == null) return "0";
-    if (value is double) {
-      return value == value.toInt().toDouble()
-          ? value.toInt().toString()
-          : value.toString();
-    }
-    if (value is int) {
-      return value.toString();
-    }
-    return value.toString();
-  }
-
-  // Вспомогательные функции для нормализации строк
-  // ignore: unused_element
-  String _norm(String v) => v.replaceAll(',', '.');
-
-  // Получить все изображения (существующие + новые)
-  List<String> getAllImages() {
-    List<String> allImages = [];
-
-    // Добавляем существующие изображения
-    allImages.addAll(images);
-
-    // Добавляем новые изображения
-    for (var mapEntry in _imageFiles.entries) {
-      if (mapEntry.value != null) {
-        allImages.add(mapEntry.value!.path);
-      }
-    }
-    return allImages;
-  }
+  String _norm(String v) => v.trim().replaceAll(',', '.');
+  double? _num(TextEditingController c) => double.tryParse(_norm(c.text));
 
   late double unumdorlikValue;
   TextEditingController notUsableArea = TextEditingController();
@@ -95,13 +87,15 @@ class EditVM extends ChangeNotifier {
   DateTime? dealDate;
   DateTime? resolutionDate;
 
-  void setDealDate(DateTime date) {
+  void setDealDate(DateTime? date) {
     dealDate = date;
+    _clearErroredField();
     notifyListeners();
   }
 
-  void setResolutionDate(DateTime date) {
+  void setResolutionDate(DateTime? date) {
     resolutionDate = date;
+    _clearErroredField();
     notifyListeners();
   }
 
@@ -197,51 +191,274 @@ class EditVM extends ChangeNotifier {
     }
   }
 
+  /// Оставляет по одному пустому полю объёма каждого типа; остальные
+  /// контроллеры освобождает.
+  void resetReservoirs() {
+    for (final c in [
+      ...reservoirsBetonliVolumes,
+      ...reservoirsQoplamaliVolumes
+    ]) {
+      if (c != reservoirsBetonliVolume && c != reservoirsQoplamaliVolume) {
+        c.dispose();
+      }
+    }
+    reservoirsBetonliVolumes
+      ..clear()
+      ..add(reservoirsBetonliVolume..clear());
+    reservoirsQoplamaliVolumes
+      ..clear()
+      ..add(reservoirsQoplamaliVolume..clear());
+    notifyListeners();
+  }
+
   TextEditingController cultivatedArea = TextEditingController();
   TextEditingController sxema1 = TextEditingController();
   TextEditingController sxema2 = TextEditingController();
   TextEditingController konturInputController = TextEditingController();
   TextEditingController commentsController = TextEditingController();
 
-  /// Упрощённый черновик текстовых полей (не switches/фото — фото уже
-  /// не теряются: либо аплоаднуты online, либо стоят в офлайн-очереди
-  /// per-photo, см. pickImage). Открытие EditPage само по себе требует
-  /// сети (getPlantationDetail), поэтому полный restore менее критичен,
-  /// чем в create-flow — эта защита нужна только на случай paused/kill
-  /// посреди редактирования уже загруженной формы.
-  Future<void> saveDraftSnapshot(WidgetRef ref, int plantationId) async {
-    try {
-      final data = <String, dynamic>{
-        "controllers": {
-          "notUsableArea": notUsableArea.text,
-          "emptyArea": emptyArea.text,
-          "investmentXorijiyAmount": investmentXorijiyAmount.text,
-          "investmentMahhalliyAmount": investmentMahhalliyAmount.text,
-          "irrigationAreaController": irrigationAreaController.text,
-          "irrigationSystemsCount": irrigationSystemsCount.text,
-          "subsidiyaYear": subsidiyaYear.text,
-          "subsidiyaContract": subsidiyaContract.text,
-          "subsidiyaAmount": subsidiyaAmount.text,
-          "trellisTemirInstalledArea": trellisTemirInstalledArea.text,
-          "trellisTemirCount": trellisTemirCount.text,
-          "trellisBetonInstalledArea": trellisBetonInstalledArea.text,
-          "trellisBetonCount": trellisBetonCount.text,
-          "cultivatedArea": cultivatedArea.text,
-          "sxema1": sxema1.text,
-          "sxema2": sxema2.text,
-          "commentsController": commentsController.text,
-        },
-        "kontur_numbers": konturNumbers,
-        "saved_at": DateTime.now().toIso8601String(),
+  /// Контроллеры формы по ключу черновика.
+  Map<String, TextEditingController> get _draftControllers => {
+        "notUsableArea": notUsableArea,
+        "emptyArea": emptyArea,
+        "dealNumber": dealNumberController,
+        "resolutionNumber": resolutionNumberController,
+        "investmentXorijiyAmount": investmentXorijiyAmount,
+        "investmentMahhalliyAmount": investmentMahhalliyAmount,
+        "irrigationArea": irrigationAreaController,
+        "irrigationSystemsCount": irrigationSystemsCount,
+        "trellisTemirInstalledArea": trellisTemirInstalledArea,
+        "trellisTemirCount": trellisTemirCount,
+        "trellisBetonInstalledArea": trellisBetonInstalledArea,
+        "trellisBetonCount": trellisBetonCount,
+        "comments": commentsController,
       };
-      await DraftStore.instance.writeEditDraft(plantationId, data);
+
+  /// Снимок всего, что пользователь может поменять на форме: по нему
+  /// определяем несохранённые правки и пишем черновик. Фото сюда не входят —
+  /// они уходят на сервер (или в офлайн-очередь) сразу при выборе.
+  Map<String, dynamic> _formState(WidgetRef ref) => {
+        "controllers": {
+          for (final e in _draftControllers.entries) e.key: e.value.text,
+        },
+        "reservoirs_beton": [for (final c in reservoirsBetonliVolumes) c.text],
+        "reservoirs_qoplamali": [
+          for (final c in reservoirsQoplamaliVolumes) c.text
+        ],
+        "kontur_numbers": konturNumbers,
+        "switches": {
+          for (final e in _draftSwitches.entries) e.key: ref.read(e.value),
+        },
+        "types": [
+          _selectedPlantationType,
+          _selectedBogType,
+          _selectedBogSubtype,
+          _selectedUzumType,
+          _selectedIssiqxonaType,
+          _selectedYerTuriMap,
+        ],
+        "fertility": unumdorlikValue,
+        "garden_year": _selectedDate?.year,
+        "deal_date": dealDate?.toIso8601String(),
+        "resolution_date": resolutionDate?.toIso8601String(),
+        "fruit_areas": [
+          for (final f in selectedDetails)
+            {
+              ...f.toJson(),
+              "fruit_name": f.fruitName,
+              "variety_name": f.varietyName,
+              "rootstock_name": f.rootstockName,
+            }
+        ],
+        "subsidies": [for (final s in selectedEditSubsidy) s.toJson()],
+      };
+
+  /// Снимок сразу после загрузки с сервера; null — форма ещё не загружена
+  /// (или уже сохранена — тогда черновик больше не пишется).
+  String? _loadedState;
+
+  /// Формат черновика; черновики без него (старые версии) отбрасываются.
+  static const int _draftVersion = 2;
+
+  bool hasUnsavedChanges(WidgetRef ref) {
+    final loaded = _loadedState;
+    if (loaded == null) return false;
+    return jsonEncode(_formState(ref)) != loaded ||
+        _imagesToDelete.isNotEmpty ||
+        dealFilePath != null ||
+        resolutionFilePath != null;
+  }
+
+  /// Экран черновика: remote-экран не применяет черновик joyida (в нём
+  /// физические поля — remote отправил бы их без GPS-проверки) и наоборот.
+  static String _draftScreen(bool remote) => remote ? "remote" : "joyida";
+
+  /// Черновика нет или он этого экрана. Файл черновика на плантацию один:
+  /// чужой не стираем и не перезаписываем. ponytail: правки второго экрана
+  /// поверх чужого черновика при выгрузке ОС теряются; файл на экран, если
+  /// это станет важно.
+  Future<bool> _draftIsOwn(int plantationId, bool remote) async {
+    final d = await DraftStore.instance.readEditDraft(plantationId);
+    return d == null || (d["screen"] ?? "joyida") == _draftScreen(remote);
+  }
+
+  /// Выход с экрана: стирает черновик, только если он этого экрана.
+  Future<void> clearDraftIfOwn(int plantationId, {bool remote = false}) async {
+    try {
+      if (await _draftIsOwn(plantationId, remote)) {
+        await DraftStore.instance.clearEditDraft(plantationId);
+      }
+    } catch (e) {
+      debugPrint("EditVM: clearDraftIfOwn failed: $e");
+    }
+  }
+
+  /// Ключи черновика, которые есть на remote-экране. Остальные (площади,
+  /// типы, фрукты, шпалеры, резервуары) remote отправил бы без GPS-проверки
+  /// поверх, возможно, более свежих данных — их не восстанавливаем.
+  static const _remoteDraftControllers = {
+    "dealNumber",
+    "resolutionNumber",
+    "investmentXorijiyAmount",
+    "investmentMahhalliyAmount",
+    "comments",
+  };
+  static const _remoteDraftSwitches = {
+    "investmentXorjiy",
+    "investmentMahhalliy",
+    "isFertile",
+    "subsidiya",
+  };
+
+  /// Черновик на случай, если ОС убьёт приложение посреди правки. Пишется
+  /// только при несохранённых изменениях, иначе стирается — чтобы старый
+  /// черновик не перекрыл свежие данные с сервера при следующем открытии.
+  Future<void> saveDraftSnapshot(WidgetRef ref, int plantationId,
+      {bool remote = false}) async {
+    if (_loadedState == null) return;
+    try {
+      if (!await _draftIsOwn(plantationId, remote)) return;
+      if (!hasUnsavedChanges(ref)) {
+        await DraftStore.instance.clearEditDraft(plantationId);
+        return;
+      }
+      await DraftStore.instance.writeEditDraft(plantationId, {
+        ..._formState(ref),
+        "v": _draftVersion,
+        "screen": _draftScreen(remote),
+        "user": userId,
+        "saved_at": DateTime.now().toIso8601String(),
+      });
     } catch (e) {
       debugPrint("EditVM: saveDraftSnapshot failed: $e");
     }
   }
 
+  /// Восстанавливает черновик поверх загруженных данных. true — черновик
+  /// был и применён.
+  Future<bool> restoreDraft(WidgetRef ref, int plantationId,
+      {bool remote = false}) async {
+    if (_loadedState == null) return false;
+    try {
+      final d = await DraftStore.instance.readEditDraft(plantationId);
+      if (d == null) return false;
+      if ((d["screen"] ?? "joyida") != _draftScreen(remote)) return false;
+      // Черновик прежней версии приложения (писался при каждом сворачивании
+      // и не стирался) или другого пользователя — не применяем.
+      if (d["v"] != _draftVersion || d["user"] != userId) {
+        await DraftStore.instance.clearEditDraft(plantationId);
+        return false;
+      }
+
+      final controllers = d["controllers"];
+      if (controllers is Map) {
+        for (final e in _draftControllers.entries) {
+          if (remote && !_remoteDraftControllers.contains(e.key)) continue;
+          final v = controllers[e.key];
+          if (v is String) e.value.text = v;
+        }
+      }
+      void restoreReservoirs(Object? raw, List<TextEditingController> list,
+          TextEditingController first) {
+        if (raw is! List || raw.isEmpty) return;
+        first.text = raw.first.toString();
+        for (final v in raw.skip(1)) {
+          list.add(TextEditingController(text: v.toString()));
+        }
+      }
+
+      final beton = remote ? null : d["reservoirs_beton"];
+      final qoplamali = remote ? null : d["reservoirs_qoplamali"];
+      if (beton is List || qoplamali is List) {
+        final betonText = reservoirsBetonliVolume.text;
+        final qoplamaliText = reservoirsQoplamaliVolume.text;
+        resetReservoirs();
+        reservoirsBetonliVolume.text = betonText;
+        reservoirsQoplamaliVolume.text = qoplamaliText;
+      }
+      restoreReservoirs(
+          beton, reservoirsBetonliVolumes, reservoirsBetonliVolume);
+      restoreReservoirs(
+          qoplamali, reservoirsQoplamaliVolumes, reservoirsQoplamaliVolume);
+      final kontur = d["kontur_numbers"];
+      if (kontur is List) {
+        konturNumbers = [for (final k in kontur) k.toString()];
+      }
+      final switches = d["switches"];
+      if (switches is Map) {
+        for (final e in _draftSwitches.entries) {
+          if (remote && !_remoteDraftSwitches.contains(e.key)) continue;
+          final v = switches[e.key];
+          if (v is bool) ref.read(e.value.notifier).state = v;
+        }
+      }
+      final types = remote ? null : d["types"];
+      if (types is List && types.length == 6) {
+        int? t(int i) => types[i] is int ? types[i] as int : null;
+        _selectedPlantationType = t(0);
+        _selectedBogType = t(1);
+        _selectedBogSubtype = t(2);
+        _selectedUzumType = t(3);
+        _selectedIssiqxonaType = t(4);
+        _selectedYerTuriMap = t(5);
+      }
+      final fertility = remote ? null : d["fertility"];
+      if (fertility is num) unumdorlikValue = fertility.toDouble();
+      final year = d["garden_year"];
+      if (year is int) {
+        _selectedDate = DateTime(year);
+        plantationModel.gardenEstablishedYear = year;
+      }
+      if (d.containsKey("deal_date")) {
+        dealDate = DateTime.tryParse(d["deal_date"]?.toString() ?? '');
+      }
+      if (d.containsKey("resolution_date")) {
+        resolutionDate =
+            DateTime.tryParse(d["resolution_date"]?.toString() ?? '');
+      }
+      final fruits = remote ? null : d["fruit_areas"];
+      if (fruits is List) {
+        selectedDetails = [
+          for (final f in fruits.whereType<Map<String, dynamic>>())
+            FruitArea.fromJson(f)
+        ];
+      }
+      final subsidies = d["subsidies"];
+      if (subsidies is List) {
+        selectedEditSubsidy = [
+          for (final s in subsidies.whereType<Map<String, dynamic>>())
+            Subsidy.fromJson(s)
+        ];
+      }
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint("EditVM: restoreDraft failed: $e");
+      return false;
+    }
+  }
+
   List<String> konturNumbers = [];
-  int direction = 0;
   List<Subsidy> selectedEditSubsidy = [];
   final Map<int, File?> _imageFiles = {};
   final ImagePicker _picker = ImagePicker();
@@ -266,32 +483,47 @@ class EditVM extends ChangeNotifier {
   bool isPendingOffline(int cardId) =>
       _pendingOfflineImageCardIds.contains(cardId);
   List<FruitArea> selectedDetails = [];
-  List<FruitArea> selectedFruitVerityRoot = [];
-  final TextEditingController selectedDateController = TextEditingController();
   TextEditingController tonnaController = TextEditingController();
-  final switchIqtisodiy = StateProvider<bool>((ref) => false);
   TextEditingController economicInefficientAreaController =
       TextEditingController();
   bool isLoading = true;
+
+  /// Справочник мев; навы и пайвандтаги грузятся отдельно
+  /// ([isLoadingFruitDetails]) и не блокируют выбор мевы.
   bool isLoading2 = false;
+  bool isLoadingFruitDetails = false;
+  String? fruitLoadError;
+  String? varietyLoadError;
+
+  /// Ошибка загрузки формы — только она заменяет форму экраном ошибки.
+  String? loadError;
+
+  /// Ошибка сохранения (валидация, GPS, сервер) — показывается тостом,
+  /// форма с правками остаётся.
   String? errorMessage;
-  // Плантация не загрузилась — только тогда страница меняет форму на экран
-  // ошибки. Ошибки сохранения (GPS, сеть, валидация бэка) идут снекбаром,
-  // иначе форма пропадала, а «Qayta urinib ko'ring» перезагружал плантацию
-  // и стирал всё, что пользователь успел ввести.
-  bool loadFailed = false;
+
+  /// Сохранено, но не полностью: ушло в офлайн-очередь, не удалились
+  /// фото, не загрузился PDF или комментарий.
+  String? saveWarning;
+
+  /// Идёт GPS-фикс перед сохранением (до 5 с).
+  bool isLocating = false;
+  bool _finishing = false;
+  bool get isBusy => isSaving || _finishing;
   // Имя поля (ключ бэка), к которому относится последняя ошибка сервера —
   // используется UI для подсветки конкретного инпута и автоскролла к
   // нему. Тот же паттерн, что и DetailVM.erroredField при create.
   String? erroredField;
+  String? _fieldErrorMessage;
+
+  /// Текст ошибки под полем [field], если последняя проверка упала на нём.
+  String? errorFor(String field) =>
+      erroredField == field ? _fieldErrorMessage : null;
   List<String> images = [];
   List<int> imageIds = [];
-  List<String> _originalImages =
-      []; // Оригинальный список изображений для отмены изменений
-  List<int> _originalImageIds =
-      []; // Оригинальный список ID изображений для отмены изменений
-  final List<int> _imagesToDelete =
-      []; // ID изображений, помеченных для удаления
+  // Удаление фото — только после сохранения, прошедшего GPS-проверку:
+  // иначе снимки можно было бы удалять издалека, в обход проверки.
+  final List<int> _imagesToDelete = [];
   late EditPlantationModel plantationModel;
   bool isSaving = false;
   late EditPlantationModel originalPlantationModel;
@@ -352,7 +584,7 @@ class EditVM extends ChangeNotifier {
   List<Map<String, dynamic>> _currentInvestments(WidgetRef ref) {
     final list = <Map<String, dynamic>>[];
     // 1: Mahalliy
-    final mah = ref.watch(switchInvestmentMahhalliy)
+    final mah = ref.read(switchInvestmentMahhalliy)
         ? (int.tryParse(investmentMahhalliyAmount.text
                     .replaceAll(RegExp(r'[^0-9]'), ''))
                 ?.toDouble() ??
@@ -360,7 +592,7 @@ class EditVM extends ChangeNotifier {
         : 0.0;
     list.add({"invest_type": 1, "investment_amount": mah});
     // 2: Xorijiy
-    final xor = ref.watch(switchInvestmentXorjiy)
+    final xor = ref.read(switchInvestmentXorjiy)
         ? (int.tryParse(investmentXorijiyAmount.text
                     .replaceAll(RegExp(r'[^0-9]'), ''))
                 ?.toDouble() ??
@@ -378,7 +610,7 @@ class EditVM extends ChangeNotifier {
 
     // Beton (type 2)
     if (ref.read(switchTrellisBeton)) {
-      final betonArea = double.tryParse(trellisBetonInstalledArea.text) ?? 0.0;
+      final betonArea = _num(trellisBetonInstalledArea) ?? 0.0;
       final betonCount = int.tryParse(trellisBetonCount.text) ?? 0;
       if (betonArea > 0 || betonCount > 0) {
         t.add({
@@ -391,7 +623,7 @@ class EditVM extends ChangeNotifier {
 
     // Temir (type 1)
     if (ref.read(switchTrellisTemir)) {
-      final temirArea = double.tryParse(trellisTemirInstalledArea.text) ?? 0.0;
+      final temirArea = _num(trellisTemirInstalledArea) ?? 0.0;
       final temirCount = int.tryParse(trellisTemirCount.text) ?? 0;
       if (temirArea > 0 || temirCount > 0) {
         t.add({
@@ -413,13 +645,11 @@ class EditVM extends ChangeNotifier {
     // Бетонные резервуары (тип 1) - может быть несколько элементов
     if (ref.read(switchReservoirsBeton)) {
       for (final controller in reservoirsBetonliVolumes) {
-        final beton = double.tryParse(controller.text) ?? 0.0;
+        final beton = _num(controller) ?? 0.0;
         if (beton > 0) {
-          res.add({
-            "reservoir_type": 1,
-            "reservoir_volume":
-                beton.toStringAsFixed(1), // Строка, как ожидает бэкенд
-          });
+          // Строка без округления — тот же формат, что шлёт create.
+          res.add(
+              {"reservoir_type": 1, "reservoir_volume": _plainNumber(beton)});
         }
       }
     }
@@ -427,13 +657,9 @@ class EditVM extends ChangeNotifier {
     // Копламали резервуары (тип 2) - может быть несколько элементов
     if (ref.read(switchReservoirsQoplamali)) {
       for (final controller in reservoirsQoplamaliVolumes) {
-        final qop = double.tryParse(controller.text) ?? 0.0;
+        final qop = _num(controller) ?? 0.0;
         if (qop > 0) {
-          res.add({
-            "reservoir_type": 2,
-            "reservoir_volume":
-                qop.toStringAsFixed(1), // Строка, как ожидает бэкенд
-          });
+          res.add({"reservoir_type": 2, "reservoir_volume": _plainNumber(qop)});
         }
       }
     }
@@ -441,13 +667,20 @@ class EditVM extends ChangeNotifier {
     return res;
   }
 
-  List<Map<String, dynamic>> _currentSubsidies() =>
-      selectedEditSubsidy.map((e) => e.toJson()).toList();
+  /// Выключенный свитч — субсидий нет: [] удаляет их на сервере.
+  List<Map<String, dynamic>> _currentSubsidies(WidgetRef ref) =>
+      ref.read(switchSubsidiya)
+          ? selectedEditSubsidy.map((e) => e.toJson()).toList()
+          : [];
 
   List<Map<String, dynamic>> _currentFruitAreas() => selectedDetails
       .where((e) => e.fruit != null)
       .map((e) => e.toJson())
       .toList();
+
+  @visibleForTesting
+  Map<String, dynamic> buildPatchBodyForTest(WidgetRef ref) =>
+      _buildPatchBody(ref);
 
   Map<String, dynamic> _buildPatchBody(WidgetRef ref) {
     final body = <String, dynamic>{};
@@ -469,14 +702,11 @@ class EditVM extends ChangeNotifier {
 
     // total_area — НЕ отправляем, вычисляется автоматически на бэкенде
 
-    // empty_area — include only if actually changed
-    final parsedEmpty = emptyArea.text.isNotEmpty
-        ? double.tryParse(emptyArea.text.replaceAll(',', '.'))
-        : null;
-    if (_doubleChanged(parsedEmpty, originalPlantationModel.emptyArea)) {
-      if (parsedEmpty != null) {
-        body["empty_area"] = parsedEmpty;
-      }
+    // empty_area — include only if actually changed. Пустое поле = 0 (так
+    // его считает и «Umumiy maydon»): иначе очистку нельзя сохранить.
+    final parsedEmpty = _num(emptyArea) ?? 0.0;
+    if (_doubleChanged(parsedEmpty, originalPlantationModel.emptyArea ?? 0.0)) {
+      body["empty_area"] = parsedEmpty;
     }
 
     // land_type
@@ -488,9 +718,7 @@ class EditVM extends ChangeNotifier {
     body["fertility_score"] = unumdorlikValue;
 
     // not_usable_area — include only if actually changed (treat 1.0 == 1)
-    final parsedNotUsable = notUsableArea.text.isNotEmpty
-        ? double.tryParse(notUsableArea.text.replaceAll(',', '.'))
-        : null;
+    final parsedNotUsable = _num(notUsableArea);
     if (_doubleChanged(
         parsedNotUsable, originalPlantationModel.notUsableArea)) {
       if (parsedNotUsable != null) {
@@ -531,28 +759,42 @@ class EditVM extends ChangeNotifier {
     body["investments"] = curInv;
 
     // irrigation
-    final curIrrArea = ref.watch(switchTomchi)
-        ? (double.tryParse(irrigationAreaController.text) ?? 0.0)
-        : 0.0;
+    final curIrrArea =
+        ref.read(switchTomchi) ? (_num(irrigationAreaController) ?? 0.0) : 0.0;
     body["irrigation_area"] = curIrrArea;
 
-    final curIrrCount = ref.watch(switchTomchi)
+    final curIrrCount = ref.read(switchTomchi)
         ? (int.tryParse(irrigationSystemsCount.text) ?? 0)
         : 0;
     body["irrigation_systems_count"] = curIrrCount;
 
-    // trellises
+    // trellises — как reservoirs: при выключенном свитче [] удаляет
+    // шпалеры на сервере (пропущенный ключ оставлял бы старые).
     final curTrellis = _currentTrellises(ref);
-    if (curTrellis.isNotEmpty) body["trellises"] = curTrellis;
+    final origTrellis = [
+      for (final t in originalPlantationModel.trellises ?? <Trellise>[])
+        if ((t.trellisInstalledArea ?? 0) > 0 || (t.trellisCount ?? 0) > 0)
+          {
+            "trellis_type": t.trellisType,
+            "trellis_installed_area": t.trellisInstalledArea ?? 0.0,
+            "trellis_count": t.trellisCount ?? 0,
+          }
+    ];
+    String key(List<Map<String, dynamic>> l) => jsonEncode(l.toList()
+      ..sort((a, b) =>
+          (a["trellis_type"] as int? ?? 0) - (b["trellis_type"] as int? ?? 0)));
+    if (ref.read(switchTrellis) || key(curTrellis) != key(origTrellis)) {
+      body["trellises"] = curTrellis;
+    }
 
     // reservoirs - всегда отправляем текущее состояние
     final curRes = _currentReservoirs(ref);
     final origRes = (originalPlantationModel.reservoirs ?? [])
         .map((r) => {
               "reservoir_type": r.reservoirType,
-              "reservoir_volume": r.reservoirVolume != null
-                  ? r.reservoirVolume.toString()
-                  : "0.0",
+              "reservoir_volume": _plainNumber(r.reservoirVolume is num
+                  ? r.reservoirVolume as num
+                  : double.tryParse('${r.reservoirVolume}')),
             })
         .toList();
 
@@ -570,7 +812,7 @@ class EditVM extends ChangeNotifier {
     }
 
     // subsidies
-    final curSubs = _currentSubsidies();
+    final curSubs = _currentSubsidies(ref);
     body["subsidies"] = curSubs;
 
     // fruit_areas
@@ -604,8 +846,9 @@ class EditVM extends ChangeNotifier {
     }
 
     _isLoadingDetail = true;
-    errorMessage = null;
-    loadFailed = false;
+    loadError = null;
+    _clearErroredField();
+    _loadedState = null;
     isLoading = true;
     notifyListeners();
     try {
@@ -615,19 +858,21 @@ class EditVM extends ChangeNotifier {
         plantationModel = EditPlantationModel.fromJson(jsonData);
         originalPlantationModel = EditPlantationModel.fromJson(jsonData);
         unumdorlikValue = plantationModel.fertilityScore?.toDouble() ?? 0;
+        // Сброс полей, которые ниже заполняются не всегда: иначе после
+        // «Bekor qilish» остатки черновика попадут в базовый снимок.
+        commentsController.clear();
+        _selectedDate = null;
+        _selectedBogType = null;
+        _selectedBogSubtype = null;
+        _selectedUzumType = null;
+        _selectedIssiqxonaType = null;
 
         // Логируем для отладки
         debugPrint(
             '[edit] getPlantationDetail: totalArea=${plantationModel.totalArea}');
         // Prefill core fields (format 2.0 -> 2, keep decimals like 2.02)
-        notUsableArea.text = DecimalInputFormatter.formatBackendNumber(
-          plantationModel.notUsableArea,
-          thousandsSeparator: '',
-        );
-        emptyArea.text = DecimalInputFormatter.formatBackendNumber(
-          plantationModel.emptyArea,
-          thousandsSeparator: '',
-        );
+        notUsableArea.text = _displayNumber(plantationModel.notUsableArea);
+        emptyArea.text = _displayNumber(plantationModel.emptyArea);
         dealNumberController.text = plantationModel.dealNumber ?? '';
         resolutionNumberController.text =
             plantationModel.resolutionNumber ?? '';
@@ -648,18 +893,12 @@ class EditVM extends ChangeNotifier {
         // здесь (не unawaited) — иначе юзер может нажать "Сохранить"
         // раньше, чем id доподставится, и получить тот же баг заново.
         await _resolveUnresolvedFruitAreas();
-        images = plantationModel.images ?? images;
-        // Сохраняем оригинальный список изображений для отмены изменений
-        _originalImages = List<String>.from(images);
         _imagesToDelete.clear();
-        // Загружаем imageIds при первоначальной загрузке
-        await refreshDetailImages();
-        _originalImageIds = List<int>.from(imageIds);
+        // Фото и их id — из того же ответа, без второго GET.
+        _applyImages(plantationModel, jsonData);
         // Prefill year
         if (plantationModel.gardenEstablishedYear != null) {
           _selectedDate = DateTime(plantationModel.gardenEstablishedYear!);
-          selectedDateController.text =
-              DateFormat('yyyy-MM-dd').format(_selectedDate!);
         }
         // Prefill types
         _selectedPlantationType = plantationModel.types?.plantationType ??
@@ -712,10 +951,11 @@ class EditVM extends ChangeNotifier {
             (plantationModel.irrigationSystemsCount != null &&
                 plantationModel.irrigationSystemsCount! > 0);
         ref.read(switchTomchi.notifier).state = hasIrr;
+        // Пустое поле вместо «0.0»: ноль с сервера = «не заполнено».
         irrigationAreaController.text =
-            (plantationModel.irrigationArea ?? 0).toString();
+            _positiveOrEmpty(plantationModel.irrigationArea);
         irrigationSystemsCount.text =
-            (plantationModel.irrigationSystemsCount ?? 0).toString();
+            _positiveOrEmpty(plantationModel.irrigationSystemsCount);
 
         // Prefill trellises
         bool hasAnyTrellis = false;
@@ -732,21 +972,30 @@ class EditVM extends ChangeNotifier {
           if (type == 2 && (area > 0 || count > 0)) {
             hasAnyTrellis = true;
             ref.read(switchTrellisBeton.notifier).state = true;
-            trellisBetonInstalledArea.text = area.toString();
-            trellisBetonCount.text = count.toString();
+            trellisBetonInstalledArea.text = _positiveOrEmpty(area);
+            trellisBetonCount.text = _positiveOrEmpty(count);
           } else if (type == 1 && (area > 0 || count > 0)) {
             hasAnyTrellis = true;
             ref.read(switchTrellisTemir.notifier).state = true;
-            trellisTemirInstalledArea.text = area.toString();
-            trellisTemirCount.text = count.toString();
+            trellisTemirInstalledArea.text = _positiveOrEmpty(area);
+            trellisTemirCount.text = _positiveOrEmpty(count);
           }
         }
         ref.read(switchTrellis.notifier).state = hasAnyTrellis;
 
         // Prefill reservoirs - загружаем все резервуары каждого типа
-        initializeReservoirs();
+        for (final c in [
+          ...reservoirsBetonliVolumes,
+          ...reservoirsQoplamaliVolumes
+        ]) {
+          if (c != reservoirsBetonliVolume && c != reservoirsQoplamaliVolume) {
+            c.dispose();
+          }
+        }
         reservoirsBetonliVolumes.clear();
         reservoirsQoplamaliVolumes.clear();
+        reservoirsBetonliVolume.clear();
+        reservoirsQoplamaliVolume.clear();
 
         // Группируем резервуары по типам
         final List<double> betonVolumes = [];
@@ -776,11 +1025,11 @@ class EditVM extends ChangeNotifier {
         } else {
           for (int i = 0; i < betonVolumes.length; i++) {
             if (i == 0) {
-              reservoirsBetonliVolume.text = betonVolumes[i].toStringAsFixed(0);
+              reservoirsBetonliVolume.text = _displayNumber(betonVolumes[i]);
               reservoirsBetonliVolumes.add(reservoirsBetonliVolume);
             } else {
-              final controller = TextEditingController(
-                  text: betonVolumes[i].toStringAsFixed(0));
+              final controller =
+                  TextEditingController(text: _displayNumber(betonVolumes[i]));
               reservoirsBetonliVolumes.add(controller);
             }
           }
@@ -791,11 +1040,11 @@ class EditVM extends ChangeNotifier {
         } else {
           for (int i = 0; i < qopVolumes.length; i++) {
             if (i == 0) {
-              reservoirsQoplamaliVolume.text = qopVolumes[i].toStringAsFixed(0);
+              reservoirsQoplamaliVolume.text = _displayNumber(qopVolumes[i]);
               reservoirsQoplamaliVolumes.add(reservoirsQoplamaliVolume);
             } else {
               final controller =
-                  TextEditingController(text: qopVolumes[i].toStringAsFixed(0));
+                  TextEditingController(text: _displayNumber(qopVolumes[i]));
               reservoirsQoplamaliVolumes.add(controller);
             }
           }
@@ -810,14 +1059,8 @@ class EditVM extends ChangeNotifier {
 
         // Prefill subsidies
         selectedEditSubsidy = (plantationModel.subsidies ?? []).toList();
-        final hasSubsidies = selectedEditSubsidy.isNotEmpty;
-        ref.read(switchSubsidiya.notifier).state = hasSubsidies;
-        if (hasSubsidies) {
-          final hasEfficiency = selectedEditSubsidy.any(
-            (s) => s.efficiency == true,
-          );
-          ref.read(switchEfficiency.notifier).state = hasEfficiency;
-        }
+        ref.read(switchSubsidiya.notifier).state =
+            selectedEditSubsidy.isNotEmpty;
 
         // Prefill kontur numbers
         try {
@@ -834,13 +1077,15 @@ class EditVM extends ChangeNotifier {
         } catch (e) {
           debugPrint('⚠️ EditVM.loadDetail: konturNumbers parse error: $e');
         }
+        _loadedState = jsonEncode(_formState(ref));
       } else {
-        errorMessage = "Ma'lumotni olishda xatolik";
-        loadFailed = true;
+        loadError = "Maʼlumotni olişda xatolik";
       }
     } catch (e) {
-      errorMessage = e.toString();
-      loadFailed = true;
+      debugPrint('[edit] getPlantationDetail failed: $e');
+      loadError = isNetworkError(e)
+          ? AppStrings.networkError
+          : "Maʼlumotni olişda xatolik";
     } finally {
       _isLoadingDetail = false;
       isLoading = false;
@@ -848,83 +1093,204 @@ class EditVM extends ChangeNotifier {
     }
   }
 
+  /// Валидация формы; заодно запоминает поле с ошибкой в [erroredField],
+  /// чтобы экран подсветил его и прокрутил к нему.
   String? validateFields(WidgetRef ref) {
+    // Набранный, но не добавленный кнопкой контур тоже учитываем.
+    if (konturInputController.text.trim().isNotEmpty) addKonturNumber();
+    return _report(_validateFields(ref));
+  }
+
+  String? validateRemoteFields(WidgetRef ref) {
+    if (konturInputController.text.trim().isNotEmpty) addKonturNumber();
+    return _report(_validateRemoteFields(ref));
+  }
+
+  String? _report((String, String)? error) {
+    erroredField = error?.$1;
+    _fieldErrorMessage = error?.$2;
+    notifyListeners();
+    return error?.$2;
+  }
+
+  void _clearErroredField() {
+    erroredField = null;
+    _fieldErrorMessage = null;
+  }
+
+  /// Ввод в любое поле снимает подсветку ошибки.
+  void onFieldChanged([String? _]) {
+    if (erroredField == null) return;
+    _clearErroredField();
+    notifyListeners();
+  }
+
+  /// Поле площади: ещё и пересчёт «Umumiy maydon».
+  void onAreaChanged([String? _]) {
+    _clearErroredField();
+    notifyListeners();
+  }
+
+  /// Ввод в поле, подсвеченное ошибкой, снимает подсветку.
+  void clearErrorFor(String field) {
+    if (erroredField != field) return;
+    _clearErroredField();
+    notifyListeners();
+  }
+
+  /// Ключ ошибки бэка → ключ поля формы (остальные совпадают).
+  static String? _formFieldKey(String? key) => switch (key) {
+        'types' => 'plantation_type',
+        'trellises' => 'trellis',
+        _ => key,
+      };
+
+  (String, String)? _validateInvestments(WidgetRef ref) {
+    final mahOn = ref.read(switchInvestmentMahhalliy);
+    final xorOn = ref.read(switchInvestmentXorjiy);
+    int amount(TextEditingController c) =>
+        int.tryParse(c.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+    if (!mahOn && !xorOn) {
+      return (
+        'investments',
+        "Investitsiya turini tanlang: xorijiy yoki mahalliy (kamida bittasi)"
+      );
+    }
+    if (xorOn && amount(investmentXorijiyAmount) <= 0) {
+      return ('investment_xorijiy', "Xorijiy investitsiya miqdorini kiriting");
+    }
+    if (mahOn && amount(investmentMahhalliyAmount) <= 0) {
+      return (
+        'investment_mahalliy',
+        "Mahalliy investitsiya miqdorini kiriting"
+      );
+    }
+    return null;
+  }
+
+  bool _positive(TextEditingController c) => (_num(c) ?? 0) > 0;
+
+  (String, String)? _validateFields(WidgetRef ref) {
     // 1) Bog`ning barpo etilgan vaqti
     if (_selectedDate == null &&
         originalPlantationModel.gardenEstablishedYear == null) {
-      return "Bog`ning barpo etilgan vaqti tanlanmagan";
+      return ('garden_established_year', "Boğ barpo etilgan yilni tanlang");
     }
     // 2) Plantatsiya turi
     if (_selectedPlantationType == null) {
-      return "Plantatsiya turi tanlanmagan";
+      return ('plantation_type', "Plantatsiya turini tanlang");
     }
     // 2.1) Majburiy quyi turlar
     if (_selectedPlantationType == 1) {
       if (_selectedBogType == null) {
-        return "Bog' turi tanlanmagan";
+        return ('type_choice', "Boğ turini tanlang");
       }
       if (_selectedBogType == 1 && _selectedBogSubtype == null) {
-        return "Intensiv bog' turi tanlanmagan";
+        return ('subtype', "Intensiv boğ turini tanlang");
       }
     } else if (_selectedPlantationType == 2) {
       if (_selectedUzumType == null) {
-        return "Uzumzor turi tanlanmagan";
+        return ('type_choice', "Uzumzor turini tanlang");
       }
     } else if (_selectedPlantationType == 3) {
       if (_selectedIssiqxonaType == null) {
-        return "Issiqxona turi tanlanmagan";
+        return ('type_choice', "Issiqxona turini tanlang");
       }
     }
     // 4) Yer turi
     if (_selectedYerTuriMap == null) {
-      return "Yer turi tanlanmagan";
+      return ('land_type', "Yer turini tanlang");
     }
     // 5) Foydalanishga yaroqsiz maydon
-    if (notUsableArea.text.isEmpty) {
-      return "Foydalanishga yaroqsiz maydon kiritilmagan";
+    if (notUsableArea.text.trim().isEmpty) {
+      return (
+        'not_usable_area',
+        "Foydalanişga yaroqsiz maydonni kiriting (bölmasa 0)"
+      );
     }
-    // 6) Kontur raqami (majburiy kamida bittasi)
-    if (konturNumbers.isEmpty) {
-      return "Kamida bitta kontur raqamini kiriting";
+    if (_num(notUsableArea) == null) {
+      return ('not_usable_area', AppStrings.errorNotUsableAreaInvalid);
     }
-    // 7) Инвестиции: хотя бы одна
-    final mahOn = ref.read(switchInvestmentMahhalliy);
-    final xorOn = ref.read(switchInvestmentXorjiy);
-    double mah = 0.0, xor = 0.0;
-    if (mahOn) {
-      mah = (int.tryParse(investmentMahhalliyAmount.text
-                  .replaceAll(RegExp(r'[^0-9]'), ''))
-              ?.toDouble() ??
-          0.0);
+    if (emptyArea.text.trim().isEmpty) {
+      return ('empty_area', "Oçiq maydonni kiriting (bölmasa 0)");
     }
-    if (xorOn) {
-      xor = (int.tryParse(investmentXorijiyAmount.text
-                  .replaceAll(RegExp(r'[^0-9]'), ''))
-              ?.toDouble() ??
-          0.0);
+    if (_num(emptyArea) == null) {
+      return ('empty_area', AppStrings.errorEmptyAreaInvalid);
     }
-    final mahValid = mahOn && mah > 0;
-    final xorValid = xorOn && xor > 0;
-    if (!mahValid && !xorValid) {
-      return "Kamida bitta investitsiya miqdorini kiriting (Mahalliy yoki Xorijiy)";
-    }
-    // 8) Rasm - динамическая проверка количества фотографий
-    // TODO: Disabled for edit page — photo count validation is only required on create page
-    // final minPhotosRequired = calculateMinimumPhotosRequired(ref);
-    // final totalImages = images.length + _imageFiles.values.where((f) => f != null).length;
-    // if (totalImages < minPhotosRequired) {
-    //   return "Kamida $minPhotosRequired ta rasm yuklash kerak. Hozir: $totalImages ta.\n${getPhotoRequirementDetails(ref)}";
-    // }
-    // 9) Meva maydonlari
-    if (selectedDetails.isEmpty) {
-      return "Kamida bitta meva maydoni qo'shing";
-    }
-
-    // 9.1) Shartnoma/qaror group-check — умерено shared хелпер (см. ниже).
+    // 6) Shartnoma/qaror
     final dealResolutionError = _validateDealResolutionGroups();
     if (dealResolutionError != null) return dealResolutionError;
+    // 7) Kontur raqami (majburiy kamida bittasi)
+    if (konturNumbers.isEmpty) {
+      return ('kontur_number', "Kamida bitta kontur raqamini qöşing");
+    }
+    // 8) Инвестиции: хотя бы одна
+    final investmentsError = _validateInvestments(ref);
+    if (investmentsError != null) return investmentsError;
+    // 9) Включённые блоки: пустое или неверное число не превращаем молча в 0.
+    if (ref.read(switchTomchi)) {
+      if (!_positive(irrigationAreaController)) {
+        return ('irrigation_area', "Tomçilab suğoriladigan maydonni kiriting");
+      }
+      if ((int.tryParse(irrigationSystemsCount.text.trim()) ?? 0) <= 0) {
+        return (
+          'irrigation_systems_count',
+          "Tomçilab suğoriş tizimlari sonini kiriting"
+        );
+      }
+    }
+    final subsidiesError = _validateSubsidies(ref);
+    if (subsidiesError != null) return subsidiesError;
+    if (ref.read(switchTrellis)) {
+      final temir = ref.read(switchTrellisTemir);
+      final beton = ref.read(switchTrellisBeton);
+      if (!temir && !beton) {
+        return ('trellis', "Şpaller turini tanlang: temir yoki beton");
+      }
+      for (final (on, name, area, count) in [
+        (temir, 'temir', trellisTemirInstalledArea, trellisTemirCount),
+        (beton, 'beton', trellisBetonInstalledArea, trellisBetonCount),
+      ]) {
+        if (!on) continue;
+        final label = name == 'temir' ? "Temir" : "Beton";
+        if (!_positive(area)) {
+          return ('trellis_${name}_area', "$label şpaller maydonini kiriting");
+        }
+        if ((int.tryParse(count.text.trim()) ?? 0) <= 0) {
+          return ('trellis_${name}_count', "$label şpaller sonini kiriting");
+        }
+      }
+    }
+    if (ref.read(switchReservoirs)) {
+      final beton = ref.read(switchReservoirsBeton);
+      final qoplamali = ref.read(switchReservoirsQoplamali);
+      if (!beton && !qoplamali) {
+        return (
+          'reservoirs',
+          "Suv havzasi turini tanlang: betonli yoki qoplamali"
+        );
+      }
+      for (final (on, name, label, list) in [
+        (beton, 'beton', "Betonli", reservoirsBetonliVolumes),
+        (qoplamali, 'qoplamali', "Qoplamali", reservoirsQoplamaliVolumes),
+      ]) {
+        if (!on) continue;
+        for (var i = 0; i < list.length; i++) {
+          if (!_positive(list[i])) {
+            return (
+              'reservoir_${name}_$i',
+              "$label suv havzasi hajmini kiriting"
+            );
+          }
+        }
+      }
+    }
+    // 10) Meva maydonlari
+    if (selectedDetails.isEmpty) {
+      return ('fruit_areas', "Kamida bitta meva maydonini qöşing");
+    }
 
-    // 10) Проверка разницы между площадью полигона (chegaraArea) и общей площадью плантации (не более 15%)
+    // 11) Проверка разницы между площадью полигона (chegaraArea) и общей площадью плантации (не более 15%)
     final polygonArea =
         plantationModel.chegaraArea ?? originalPlantationModel.chegaraArea;
     if (polygonArea != null && polygonArea > 0) {
@@ -937,7 +1303,10 @@ class EditVM extends ChangeNotifier {
             '[edit] validateFields: polygonArea (chegaraArea) = $polygonArea, totalArea = $totalArea, difference = ${difference.toStringAsFixed(2)}%');
 
         if (difference > 15.0) {
-          return 'Poligon maydoni va kiritilgan maydon o\'rtasidagi farq 15% dan oshib ketdi. Farq: ${difference.toStringAsFixed(1)}%. Iltimos, ma\'lumotlarni tekshiring.';
+          return (
+            'total_area',
+            'Poligon maydoni va kiritilgan maydon örtasidagi farq 15% dan oşib ketdi. Farq: ${difference.toStringAsFixed(1).replaceAll('.', ',')}%. Iltimos, maʼlumotlarni tekşiring'
+          );
         }
       }
     }
@@ -945,31 +1314,47 @@ class EditVM extends ChangeNotifier {
     return null;
   }
 
+  (String, String)? _validateSubsidies(WidgetRef ref) {
+    if (ref.read(switchSubsidiya) && selectedEditSubsidy.isEmpty) {
+      return ('subsidies', "Kamida bitta subsidiya qöşing");
+    }
+    return null;
+  }
+
   /// Shartnoma/qaror: raqam, sana, fayl — uchtasi bir guruh. Birortasi
-  /// to'ldirilgan bo'lsa, qolgan ikkitasi ham majburiy. Fayl darhol tanlash
-  /// paytida yuklanadi, shuning uchun bu yerda faqat "allaqachon yuklangan"
-  /// holatini tekshiramiz. Umumiy validateFields() va validateRemoteFields()
-  /// uchun bitta joyda — ikkalasida ham bir xil qoida.
-  String? _validateDealResolutionGroups() {
+  /// to'ldirilgan bo'lsa, qolgan ikkitasi ham majburiy. Fayl serverda bo'lishi
+  /// yoki saqlashda yuklash uchun tanlangan bo'lishi kerak. Umumiy
+  /// validateFields() va validateRemoteFields() uchun bitta joyda.
+  (String, String)? _validateDealResolutionGroups() {
     final dealNumberFilled = dealNumberController.text.trim().isNotEmpty;
     final dealDateFilled = dealDate != null;
-    final dealFileFilled = plantationModel.dealFile != null;
+    final dealFileFilled =
+        plantationModel.dealFile != null || dealFilePath != null;
     if (dealNumberFilled || dealDateFilled || dealFileFilled) {
-      if (!dealNumberFilled) return "Shartnoma raqami kiritilmagan";
-      if (!dealDateFilled) return "Shartnoma sanasi tanlanmagan";
-      if (!dealFileFilled) return "Shartnoma fayli yuklanmagan";
+      if (!dealNumberFilled) {
+        return ('deal_number', "Şartnoma raqamini kiriting");
+      }
+      if (!dealDateFilled) return ('deal_date', "Şartnoma sanasini tanlang");
+      if (!dealFileFilled) return ('deal_file', "Şartnoma faylini tanlang");
     }
 
     final resolutionNumberFilled =
         resolutionNumberController.text.trim().isNotEmpty;
     final resolutionDateFilled = resolutionDate != null;
-    final resolutionFileFilled = plantationModel.resolutionFile != null;
+    final resolutionFileFilled =
+        plantationModel.resolutionFile != null || resolutionFilePath != null;
     if (resolutionNumberFilled ||
         resolutionDateFilled ||
         resolutionFileFilled) {
-      if (!resolutionNumberFilled) return "Qaror raqami kiritilmagan";
-      if (!resolutionDateFilled) return "Qaror sanasi tanlanmagan";
-      if (!resolutionFileFilled) return "Qaror fayli yuklanmagan";
+      if (!resolutionNumberFilled) {
+        return ('resolution_number', "Qaror raqamini kiriting");
+      }
+      if (!resolutionDateFilled) {
+        return ('resolution_date', "Qaror sanasini tanlang");
+      }
+      if (!resolutionFileFilled) {
+        return ('resolution_file', "Qaror faylini tanlang");
+      }
     }
     return null;
   }
@@ -978,102 +1363,74 @@ class EditVM extends ChangeNotifier {
   /// docs/superpowers/specs/2026-08-13-remote-edit-design.md). Физические
   /// проверки (тип земли, площадь, состав насаждений, фото, polygon%) сюда
   /// намеренно не входят — этих полей просто нет в дереве remote-экрана.
-  String? validateRemoteFields(WidgetRef ref) {
-    if (konturNumbers.isEmpty) {
-      return "Kamida bitta kontur raqamini kiriting";
-    }
-
-    final mahOn = ref.read(switchInvestmentMahhalliy);
-    final xorOn = ref.read(switchInvestmentXorjiy);
-    double mah = 0.0, xor = 0.0;
-    if (mahOn) {
-      mah = (int.tryParse(investmentMahhalliyAmount.text
-                  .replaceAll(RegExp(r'[^0-9]'), ''))
-              ?.toDouble() ??
-          0.0);
-    }
-    if (xorOn) {
-      xor = (int.tryParse(investmentXorijiyAmount.text
-                  .replaceAll(RegExp(r'[^0-9]'), ''))
-              ?.toDouble() ??
-          0.0);
-    }
-    final mahValid = mahOn && mah > 0;
-    final xorValid = xorOn && xor > 0;
-    if (!mahValid && !xorValid) {
-      return "Kamida bitta investitsiya miqdorini kiriting (Mahalliy yoki Xorijiy)";
-    }
-
-    return _validateDealResolutionGroups();
+  (String, String)? _validateRemoteFields(WidgetRef ref) {
+    return _validateDealResolutionGroups() ??
+        (konturNumbers.isEmpty
+            ? ('kontur_number', "Kamida bitta kontur raqamini qöşing")
+            : null) ??
+        _validateInvestments(ref) ??
+        _validateSubsidies(ref);
   }
 
   int calculateMinimumPhotosRequired(WidgetRef ref) {
     int minPhotos = 1;
     minPhotos += selectedDetails.length;
     if (_selectedYerTuriMap == 1) minPhotos += 1;
-    final emptyAreaValue = double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0;
-    if (emptyAreaValue > 0) minPhotos += 1;
+    if ((_num(emptyArea) ?? 0.0) > 0) minPhotos += 1;
     if (ref.read(switchTomchi)) minPhotos += 1;
     if (ref.read(switchTrellis)) minPhotos += 1;
     if (ref.read(switchReservoirs)) minPhotos += 1;
     return minPhotos;
   }
-  //
-  // /// Returns detailed explanation of photo requirements
-  // String getPhotoRequirementDetails(WidgetRef ref) {
-  //   final details = <String>[];
-  //   details.add("• Asosiy plantatsiya: 1 ta rasm");
-  //   if (selectedDetails.isNotEmpty) {
-  //     details.add("• Mevalar (${selectedDetails.length} ta): ${selectedDetails.length} ta rasm");
-  //   }
-  //   if (_selectedYerTuriMap == 1) {
-  //     details.add("• Lalmi (yaroqsiz) maydon: 1 ta rasm");
-  //   }
-  //   final emptyAreaValue = double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0;
-  //   if (emptyAreaValue > 0) {
-  //     details.add("• Ochiq maydon: 1 ta rasm");
-  //   }
-  //   final isTomchiEnabled = ref.read(switchTomchi);
-  //   if (isTomchiEnabled) {
-  //     details.add("• Tomchilab sug'orish: 1 ta rasm");
-  //   }
-  //   final isShpaller = ref.read(switchTrellis);
-  //   if (isShpaller) {
-  //     details.add("• Shpaller: 1 ta rasm");
-  //   }
-  //   final isReservoir = ref.read(switchReservoirs);
-  //   if (isReservoir) {
-  //     details.add("• Suv havzasi: 1 ta rasm");
-  //   }
-  //   return details.join('\n');
-  // }
+
+  /// Почему не удалось получить GPS-точку — текст ошибки сохранения.
+  String? _locationProblem;
+
+  /// Разрешение на геолокацию запрещено навсегда — экран предлагает
+  /// открыть настройки приложения.
+  bool locationDeniedForever = false;
 
   /// Текущая GPS-точка для user_location. null — нет разрешения или не
-  /// удалось получить за отведённое время; в этом случае поле не шлём.
+  /// удалось получить за отведённое время (причина — в [_locationProblem]).
   Future<Map<String, double>?> _currentUserLocation() async {
+    _locationProblem = null;
+    locationDeniedForever = false;
     try {
-      // Правка — часто первое, где нужен GPS (особенно после установки
-      // uz.geoagro.mobile: разрешения у нового пакета чистые). Раньше
-      // разрешение здесь только проверялось, не запрашивалось — и
-      // сохранение блокировалось навсегда.
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        _locationProblem =
+            "GPS öçirilgan. Joylaşuvni yoqing va qayta urinib köring";
+        return null;
+      }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission != LocationPermission.always &&
-          permission != LocationPermission.whileInUse) {
+      if (permission == LocationPermission.deniedForever) {
+        locationDeniedForever = true;
+        _locationProblem = "Joylaşuvga ruxsat berilmagan. Ilova "
+            "sozlamalarida ruxsat bering";
         return null;
       }
-      // 5с на холодный GPS-фикс в поле не хватало.
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        _locationProblem =
+            "Saqlaş uçun joylaşuvga ruxsat bering va qayta urinib köring";
+        return null;
+      }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.medium,
+          // 5с на холодный GPS-фикс в поле не хватало (как в хотфиксе 4.2.5).
           timeLimit: Duration(seconds: 15),
         ),
       );
       // Mock location (Developer Options / fake GPS ilova) — soxta
       // koordinata, limit_km tekshiruvi uni haqiqiy deb qabul qilmasin.
-      if (pos.isMocked) return null;
+      if (pos.isMocked) {
+        _locationProblem = "Soxta joylaşuv aniqlandi. Haqiqiy GPS bilan "
+            "qayta urinib köring";
+        return null;
+      }
       return {"latitude": pos.latitude, "longitude": pos.longitude};
     } catch (e) {
       debugPrint('EditVM: user_location unavailable: $e');
@@ -1096,19 +1453,20 @@ class EditVM extends ChangeNotifier {
   /// иначе проверку можно обойти просто выключив геолокацию); null — если
   /// можно сохранять.
   Future<String?> _checkLocationLimit(Map<String, double>? userLoc) async {
-    final rawPolygon = originalPlantationModel.coordinates;
-    if (rawPolygon == null || rawPolygon.length < 3) return null;
+    // GPS-фикс нужен и без полигона: иначе плантация без координат
+    // правилась бы joyida без какой-либо привязки к месту (user_location
+    // тогда тоже уходит, бэк может проверить сам).
+    if (userLoc == null) {
+      return _locationProblem ??
+          "Joylaşuvni aniqlab bölmadi. GPS yoqilganligini tekşiring va "
+              "qayta urinib köring";
+    }
 
-    final polygon = rawPolygon
+    final polygon = (originalPlantationModel.coordinates ?? [])
         .where((p) => p.latitude != null && p.longitude != null)
         .map((p) => (p.latitude!, p.longitude!))
         .toList();
     if (polygon.length < 3) return null;
-
-    if (userLoc == null) {
-      return "Joylashuvni aniqlab bo'lmadi. GPS yoqilganligini tekshiring va "
-          "qayta urinib ko'ring";
-    }
 
     final lat = userLoc["latitude"]!;
     final lng = userLoc["longitude"]!;
@@ -1125,132 +1483,92 @@ class EditVM extends ChangeNotifier {
       final limitLabel = limitKm.truncateToDouble() == limitKm
           ? limitKm.toStringAsFixed(0)
           : limitKm.toStringAsFixed(1);
-      return "Siz plantatsiyaning $limitLabel km radiusida emassiz. Tahrirlash uchun yaqinroq boring";
+      return "Siz plantatsiyaning $limitLabel km radiusida emassiz. Tahrirlaş uçun yaqinroq boring";
     }
     return null;
   }
 
-  Future<bool> editPlantation(WidgetRef ref, int id) async {
-    // Защита от множественных вызовов
-    if (isSaving) {
-      debugPrint(
-          'editPlantation: Already in progress, ignoring duplicate call');
-      return false;
-    }
+  /// Сохранение ушло в офлайн-очередь: фото, PDF и комментарий не отправлялись.
+  bool _lastSaveQueued = false;
 
+  static const _queuedNotice = "Tarmoq yöq — özgarişlar navbatga qöyildi, "
+      "ulaniş tiklanganda avtomatik yuboriladi.";
+
+  /// PATCH формы. [checkLocation] — joyida-экран: один GPS-фикс идёт и на
+  /// проверку радиуса (fail-closed), и в user_location. Remote-экран
+  /// (docs/superpowers/specs/2026-08-13-remote-edit-design.md) шлёт без GPS:
+  /// физических полей в его дереве нет, менять их там нечем.
+  Future<bool> _patchPlantation(WidgetRef ref, int id,
+      {required bool checkLocation}) async {
+    if (isSaving) return false;
     errorMessage = null;
-    erroredField = null;
+    _clearErroredField();
+    saveWarning = null;
+    _lastSaveQueued = false;
     isSaving = true;
     notifyListeners();
-
-    // Один GPS-фикс переиспользуется и для проверки лимита, и для
-    // user_location — раньше оба запрашивались отдельно, удваивая
-    // время ожидания GPS на сохранение.
-    final userLoc = await _currentUserLocation();
-    final locationError = await _checkLocationLimit(userLoc);
-    if (locationError != null) {
-      errorMessage = locationError;
-      isSaving = false;
-      notifyListeners();
-      return false;
-    }
-
-    final body = _buildPatchBody(ref);
     try {
-      debugPrint('[edit] PATCH body => ${jsonEncode(body)}');
-    } catch (e) {
-      debugPrint('⚠️ EditVM: PATCH body debug print failed: $e');
-    }
-
-    if (body.isEmpty) {
-      // Нечего отправлять — изменений нет
-      isSaving = false;
-      notifyListeners();
-      return true;
-    }
-
-    // Пишем ту же GPS-точку в историю user_locations вместе с обновлением
-    if (userLoc != null) {
-      body["user_location"] = userLoc;
-    }
-
-    // Нет сети — не пытаемся отправить PATCH, кладём уже собранный (и
-    // уже прошедший fail-closed geo-проверку) body в офлайн-очередь.
-    // GPS не запрашивается повторно ни здесь, ни на dequeue.
-    final isOnline = await NetworkUtils.hasInternetConnection();
-    if (!isOnline) {
-      try {
-        await ref.read(uploadQueueServiceProvider).enqueueEdit(
-              plantationId: id,
-              // EditPlantationModel не хранит farmerId — поле нужно только
-              // для отображения в QueueScreen, plantationId/requestBody
-              // достаточно для самой отправки.
-              farmerId: 0,
-              displayLabel: "Plantatsiya #$id",
-              requestBody: body,
-              userLocation: userLoc,
-            );
-        errorMessage = "Tarmoq yo'q — navbatga qo'yildi, ulanish "
-            "tiklanganda avtomatik yuboriladi";
-        isSaving = false;
+      Map<String, double>? userLoc;
+      if (checkLocation) {
+        isLocating = true;
         notifyListeners();
-        return true;
-      } catch (e) {
-        debugPrint('editPlantation: enqueue (offline) failed: $e');
-        errorMessage = "Internet bilan bog'liq muammo yuzaga keldi.";
-        isSaving = false;
-        notifyListeners();
-        return false;
+        try {
+          userLoc = await _currentUserLocation();
+        } finally {
+          isLocating = false;
+          notifyListeners();
+        }
+        final locationError = await _checkLocationLimit(userLoc);
+        if (locationError != null) {
+          errorMessage = locationError;
+          return false;
+        }
       }
-    }
 
-    try {
+      final body = _buildPatchBody(ref);
+      if (kDebugMode) debugPrint('[edit] PATCH body => ${jsonEncode(body)}');
+      if (body.isEmpty) return true;
+      if (userLoc != null) body["user_location"] = userLoc;
+
+      // Нет сети — кладём уже собранный (и прошедший geo-проверку) body в
+      // офлайн-очередь; GPS повторно не запрашивается.
+      if (!await NetworkUtils.hasInternetConnection()) {
+        return await _enqueueEdit(ref, id, body, userLoc);
+      }
+
       final response =
           await _appRepositoryImpl.editPlantation(id: id, body: body);
-
-      // Проверяем на ошибку 403 (Forbidden)
-      if (response.statusCode == 403) {
-        errorMessage = "Sizga ruxsat berilmagan";
+      final code = response.statusCode;
+      if (code == 200 || code == 201) return true;
+      if (code == 401 || code == 403) {
+        errorMessage = code == 401
+            ? "Sessiya tugadi. Qayta kiring"
+            : "Sizga ruxsat berilmagan";
         return false;
       }
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return true;
-      } else {
-        debugPrint('[edit] Error response data: ${response.data}');
-        errorMessage = ApiErrorParser.parse(response.data);
-        erroredField = ApiErrorParser.parseFieldName(response.data);
-        debugPrint(
-            '[edit] Final error message: $errorMessage, field: $erroredField');
-        return false;
-      }
-    } catch (e) {
-      if (isNetworkError(e)) {
-        // Обрыв сети посреди PATCH — тоже кладём в очередь, не теряем
-        // уже собранный и провалидированный body.
-        try {
-          await ref.read(uploadQueueServiceProvider).enqueueEdit(
-                plantationId: id,
-                // EditPlantationModel не хранит farmerId — поле нужно только
-                // для отображения в QueueScreen, plantationId/requestBody
-                // достаточно для самой отправки.
-                farmerId: 0,
-                requestBody: body,
-                userLocation: userLoc,
-              );
-          errorMessage = "Tarmoq uzildi — navbatga qo'yildi, ulanish "
-              "tiklanganda avtomatik yuboriladi";
-          return true;
-        } catch (enqueueError) {
-          debugPrint(
-              'editPlantation: enqueue after network error failed: $enqueueError');
+      if (code >= 500) {
+        // Обрыв сети посреди PATCH репозиторий тоже отдаёт как 500 —
+        // тогда не теряем body, а ставим в очередь.
+        if (!await NetworkUtils.hasInternetConnection()) {
+          return await _enqueueEdit(ref, id, body, userLoc);
         }
-        errorMessage = e.toString().contains('TimeoutException')
-            ? "Серверга уланиш вақти тугади"
-            : "Интернет алокасида хатолик юз берди";
-      } else {
-        errorMessage = "Xatolik yuz berdi: ${e.toString()}";
+        errorMessage = "Serverda xatolik yuz berdi. Keyinroq qayta urinib "
+            "köring";
+        return false;
       }
+      debugPrint('[edit] Error response data: ${response.data}');
+      final message = ApiErrorParser.parse(response.data);
+      errorMessage = message.trimLeft().startsWith('<')
+          ? ApiErrorParser.fallbackMessage
+          : message;
+      erroredField =
+          _formFieldKey(ApiErrorParser.parseFieldName(response.data));
+      // Без текста errorFor() вернёт null и поле не покраснеет.
+      if (erroredField != null) _fieldErrorMessage = errorMessage;
+      return false;
+    } catch (e) {
+      debugPrint('[edit] save failed: $e');
+      errorMessage = "Saqlaşda xatolik yuz berdi. Qayta urinib köring";
       return false;
     } finally {
       isSaving = false;
@@ -1258,396 +1576,139 @@ class EditVM extends ChangeNotifier {
     }
   }
 
-  /// Сохранение административных полей (субсидии/инвестиции/резервуары/
-  /// шпалеры/год основания/kontur/сделка/постановление) без GPS-проверки —
-  /// см. docs/superpowers/specs/2026-08-13-remote-edit-design.md. Копия
-  /// editPlantation() без шагов 1-2 (GPS-фикс и _checkLocationLimit):
-  /// вызывается только из EditRemotePage, где в дереве нет виджетов для
-  /// площади/типа земли/фото — физические поля физически не могут попасть
-  /// в _buildPatchBody() из этого экрана.
-  Future<bool> editPlantationRemote(WidgetRef ref, int id) async {
-    if (isSaving) {
-      debugPrint(
-          'editPlantationRemote: Already in progress, ignoring duplicate call');
-      return false;
-    }
-
-    errorMessage = null;
-    erroredField = null;
-    isSaving = true;
-    notifyListeners();
-
-    final body = _buildPatchBody(ref);
+  Future<bool> _enqueueEdit(WidgetRef ref, int id, Map<String, dynamic> body,
+      Map<String, double>? userLoc) async {
     try {
-      debugPrint('[edit-remote] PATCH body => ${jsonEncode(body)}');
-    } catch (e) {
-      debugPrint('⚠️ EditVM: PATCH body debug print failed: $e');
-    }
-
-    if (body.isEmpty) {
-      isSaving = false;
-      notifyListeners();
+      await ref.read(uploadQueueServiceProvider).enqueueEdit(
+            plantationId: id,
+            // EditPlantationModel не хранит farmerId — поле нужно только
+            // для отображения в QueueScreen.
+            farmerId: 0,
+            displayLabel: AppStrings.plantationTitle(id),
+            requestBody: body,
+            userLocation: userLoc,
+          );
+      _lastSaveQueued = true;
+      saveWarning = _queuedNotice;
       return true;
-    }
-
-    // Нет user_location — точка не собиралась, GPS в этом флоу не
-    // запрашивается вовсе.
-    final isOnline = await NetworkUtils.hasInternetConnection();
-    if (!isOnline) {
-      try {
-        await ref.read(uploadQueueServiceProvider).enqueueEdit(
-              plantationId: id,
-              farmerId: 0,
-              displayLabel: "Plantatsiya #$id",
-              requestBody: body,
-              userLocation: null,
-            );
-        errorMessage = "Tarmoq yo'q — navbatga qo'yildi, ulanish "
-            "tiklanganda avtomatik yuboriladi";
-        isSaving = false;
-        notifyListeners();
-        return true;
-      } catch (e) {
-        debugPrint('editPlantationRemote: enqueue (offline) failed: $e');
-        errorMessage = "Internet bilan bog'liq muammo yuzaga keldi.";
-        isSaving = false;
-        notifyListeners();
-        return false;
-      }
-    }
-
-    try {
-      final response =
-          await _appRepositoryImpl.editPlantation(id: id, body: body);
-
-      if (response.statusCode == 403) {
-        errorMessage = "Sizga ruxsat berilmagan";
-        return false;
-      }
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return true;
-      } else {
-        debugPrint('[edit-remote] Error response data: ${response.data}');
-        errorMessage = ApiErrorParser.parse(response.data);
-        erroredField = ApiErrorParser.parseFieldName(response.data);
-        return false;
-      }
     } catch (e) {
-      if (isNetworkError(e)) {
-        try {
-          await ref.read(uploadQueueServiceProvider).enqueueEdit(
-                plantationId: id,
-                farmerId: 0,
-                requestBody: body,
-                userLocation: null,
-              );
-          errorMessage = "Tarmoq uzildi — navbatga qo'yildi, ulanish "
-              "tiklanganda avtomatik yuboriladi";
-          return true;
-        } catch (enqueueError) {
-          debugPrint(
-              'editPlantationRemote: enqueue after network error failed: $enqueueError');
-        }
-        errorMessage = e.toString().contains('TimeoutException')
-            ? "Серверга уланиш вақти тугади"
-            : "Интернет алокасида хатолик юз берди";
-      } else {
-        errorMessage = "Xatolik yuz berdi: ${e.toString()}";
-      }
+      debugPrint('[edit] enqueue failed: $e');
+      errorMessage = AppStrings.networkError;
       return false;
+    }
+  }
+
+  /// Сохранение joyida-экрана: валидация, PATCH с GPS-проверкой, затем
+  /// удаление помеченных фото, PDF и комментарий.
+  Future<bool> saveAllChanges(WidgetRef ref, int id) =>
+      _save(ref, id, checkLocation: true);
+
+  /// Сохранение remote-экрана — только административные поля, без GPS.
+  Future<bool> editPlantationRemote(WidgetRef ref, int id) =>
+      _save(ref, id, checkLocation: false);
+
+  Future<bool> _save(WidgetRef ref, int id,
+      {required bool checkLocation}) async {
+    if (isBusy) return false;
+    final requiredError =
+        checkLocation ? validateFields(ref) : validateRemoteFields(ref);
+    if (requiredError != null) {
+      errorMessage = requiredError;
+      return false;
+    }
+
+    _finishing = true;
+    try {
+      if (!await _patchPlantation(ref, id, checkLocation: checkLocation)) {
+        return false;
+      }
+      await _finishSave(id);
+      // Пока экран закрывается, сворачивание не должно вернуть черновик.
+      _loadedState = null;
+      await DraftStore.instance.clearEditDraft(id);
+      return true;
     } finally {
-      isSaving = false;
+      _finishing = false;
       notifyListeners();
     }
   }
 
+  /// Шаги после PATCH. Ни один не отменяет уже сохранённую правку: что не
+  /// ушло — перечисляем в [saveWarning].
+  Future<void> _finishSave(int id) async {
+    final rawComment = commentsController.text.trim();
+    // Санитизация комментария для защиты от XSS
+    final comment =
+        rawComment.isEmpty ? '' : SanitizationUtils.sanitizeComment(rawComment);
+    final warnings = <String>[if (saveWarning != null) saveWarning!];
+
+    if (_lastSaveQueued) {
+      // Офлайн-очередь везёт только JSON-правку.
+      if (_imagesToDelete.isNotEmpty ||
+          dealFilePath != null ||
+          resolutionFilePath != null ||
+          comment.isNotEmpty) {
+        warnings.add("Rasm öçiriş, PDF fayl va izoh yuborilmadi — internet "
+            "tiklangaç qayta kiriting.");
+      }
+    } else {
+      var failedDeletes = 0;
+      for (final imageId in _imagesToDelete) {
+        final result = await _appRepositoryImpl.deletePlantationImage(
+            plantationId: id, imageId: imageId);
+        // 404 «Изображение не найдено»: фото к этому моменту уже удалено на
+        // бэке (видно в логах сервера) — не пугаем «rasm öçirilmadi».
+        if (result != "success" && result != "not_found") failedDeletes++;
+      }
+      _imagesToDelete.clear();
+      if (failedDeletes > 0) {
+        warnings.add("$failedDeletes ta rasm öçirilmadi.");
+      }
+      if (!await _uploadDocFile(id, isDeal: true)) {
+        warnings.add("Şartnoma fayli yuklanmadi.");
+      }
+      if (!await _uploadDocFile(id, isDeal: false)) {
+        warnings.add("Qaror fayli yuklanmadi.");
+      }
+      if (comment.isNotEmpty && !await _addComment(id, comment)) {
+        warnings.add("Izoh yuborilmadi.");
+      }
+    }
+    saveWarning = warnings.isEmpty ? null : warnings.join(' ');
+  }
+
+  Future<bool> _addComment(int id, String text) async {
+    try {
+      final response = await _appRepositoryImpl.addPlantationComment(
+        plantationId: id,
+        body: text,
+        isModeration: false,
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint("EditVM: comment failed: $e");
+      return false;
+    }
+  }
+
+  /// Дубликат номера договора отсекает проверка шторки.
   void addSubsidiyaList(WidgetRef ref) {
     // Убираем пробелы-разделители тысяч из суммы перед парсингом
-    final rawAmount = subsidiyaAmount.text.trim().replaceAll(' ', '');
-    final year = int.tryParse(subsidiyaYear.text.trim()) ?? 0;
-    final contractNum = subsidiyaContract.text.trim();
-
-    final existingSubsidyIndex = selectedEditSubsidy.indexWhere((subsidy) =>
-        subsidy.year == year && subsidy.contractNumber == contractNum);
-
-    if (existingSubsidyIndex != -1) {
-      // Update existing subsidy
-      selectedEditSubsidy[existingSubsidyIndex] = Subsidy(
-        year: year,
-        contractNumber: contractNum,
-        amount: double.tryParse(rawAmount) ?? 0.0,
-        direction: _selectedEnergy,
-        efficiency: ref.read(switchEfficiency),
-      );
-    } else {
-      // Add new subsidy
-      selectedEditSubsidy.add(Subsidy(
-        year: year,
-        contractNumber: contractNum,
-        amount: double.tryParse(rawAmount) ?? 0.0,
-        direction: _selectedEnergy,
-        efficiency: ref.read(switchEfficiency),
-      ));
-    }
-    resetSubsudy();
-    notifyListeners();
+    final rawAmount = subsidiyaAmount.text.replaceAll(RegExp(r'[^0-9]'), '');
+    selectedEditSubsidy.add(Subsidy(
+      year: int.tryParse(subsidiyaYear.text.trim()) ?? 0,
+      contractNumber: subsidiyaContract.text.trim(),
+      amount: double.tryParse(rawAmount) ?? 0.0,
+      direction: _selectedEnergy,
+      efficiency: ref.read(switchEfficiency),
+    ));
+    _clearErroredField();
+    resetSubsudy(ref);
   }
 
   void removeSubsidy(int index) {
     selectedEditSubsidy.removeAt(index);
     notifyListeners();
-  }
-
-  Future<bool> uploadImage() async {
-    // Загружаем только новые изображения
-    List<String> newImages = [];
-    for (var mapEntry in _imageFiles.entries) {
-      if (mapEntry.value != null) {
-        newImages.add(mapEntry.value!.path);
-      }
-    }
-
-    // Если нет новых изображений, пропускаем загрузку
-    if (newImages.isEmpty) {
-      return true;
-    }
-
-    try {
-      for (final path in newImages) {
-        final resp = await _appRepositoryImpl.postPlantationImage(
-            id: plantationModel.id!, filePath: path);
-        if (resp.statusCode != 200 && resp.statusCode != 201) {
-          return false;
-        }
-      }
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> saveAllChanges(WidgetRef ref, int id) async {
-    // Фронт-валидация площадей (+ общая валидация)
-    final requiredError = validateFields(ref);
-    if (requiredError != null) {
-      errorMessage = requiredError;
-      notifyListeners();
-      return false;
-    }
-
-    // Если родительский переключатель включён, но ни один подтип не заполнен — выключаем
-    if (ref.read(switchTrellis) && _currentTrellises(ref).isEmpty) {
-      ref.read(switchTrellis.notifier).state = false;
-    }
-    // НЕ выключаем переключатель резервуаров здесь, чтобы не потерять данные при сохранении
-    // Переключатель будет выключен только если пользователь явно его выключит
-
-    // Сначала обновляем данные плантации
-    bool plantationSuccess = await editPlantation(ref, id);
-    if (!plantationSuccess) {
-      return false;
-    }
-
-    // Удаляем помеченные изображения
-    for (final imageId in _imagesToDelete) {
-      try {
-        await _appRepositoryImpl.deletePlantationImage(
-            plantationId: id, imageId: imageId);
-      } catch (_) {
-        // Игнорируем ошибки удаления отдельных изображений
-      }
-    }
-    _imagesToDelete.clear();
-
-    // Затем загружаем новые изображения
-    bool imagesSuccess = await uploadImage();
-
-    // Обновляем оригинальный список изображений после успешного сохранения
-    _originalImages = List<String>.from(images);
-    _originalImageIds = List<int>.from(imageIds);
-
-    // Если был введен комментарий, добавляем его после успешного обновления плантации
-    final rawCommentsText = commentsController.text.trim();
-    if (rawCommentsText.isNotEmpty) {
-      // Санитизация комментария для защиты от XSS
-      final commentsText = SanitizationUtils.sanitizeComment(rawCommentsText);
-      try {
-        debugPrint("✅ EditVM: Adding comment after successful update...");
-        debugPrint("📤 EditVM: Sending comment with isModeration: false");
-        debugPrint("📤 EditVM: Comment text: $commentsText");
-        final commentResponse = await _appRepositoryImpl.addPlantationComment(
-          plantationId: id,
-          body: commentsText,
-          isModeration:
-              false, // Явно указываем, что это обычный комментарий при редактировании
-        );
-        debugPrint(
-            "📥 EditVM: Comment response status: ${commentResponse.statusCode}");
-        debugPrint("📥 EditVM: Comment response data: ${commentResponse.data}");
-        if (commentResponse.statusCode != 200 &&
-            commentResponse.statusCode != 201) {
-          debugPrint(
-              "⚠️ EditVM: Failed to add comment (status: ${commentResponse.statusCode}), but plantation was updated");
-        } else {
-          debugPrint("✅ EditVM: Comment added successfully");
-        }
-      } catch (e, stackTrace) {
-        debugPrint("⚠️ EditVM: Error adding comment: $e");
-        debugPrint("⚠️ EditVM: Stack trace: $stackTrace");
-        // Не прерываем процесс, плантация уже обновлена
-      }
-    }
-
-    return plantationSuccess && imagesSuccess;
-  }
-
-  Future<bool> editPlantationWithImages(
-      WidgetRef ref, int id, List<String> newImages) async {
-    // Защита от множественных вызовов
-    if (isSaving) {
-      debugPrint(
-          'editPlantationWithImages: Already in progress, ignoring duplicate call');
-      return false;
-    }
-
-    errorMessage = null;
-    erroredField = null;
-    isSaving = true;
-    notifyListeners();
-
-    // Один GPS-фикс переиспользуется и для проверки лимита, и для
-    // user_location — раньше оба запрашивались отдельно, удваивая
-    // время ожидания GPS на сохранение.
-    final userLoc = await _currentUserLocation();
-    final locationError = await _checkLocationLimit(userLoc);
-    if (locationError != null) {
-      errorMessage = locationError;
-      isSaving = false;
-      notifyListeners();
-      return false;
-    }
-
-    final body = <String, dynamic>{};
-
-    // Garden established year - всегда отправляем текущее значение
-    if (_selectedDate != null) {
-      body["garden_established_year"] = _selectedDate!.year;
-    } else if (originalPlantationModel.gardenEstablishedYear != null) {
-      body["garden_established_year"] =
-          originalPlantationModel.gardenEstablishedYear;
-    }
-
-    // Plantation types - всегда отправляем текущие значения
-    if (_selectedPlantationType != null) {
-      final types = {
-        "plantation_type": _selectedPlantationType,
-      };
-      if (_selectedPlantationType == 1) {
-        types["type_choice"] = _selectedBogType;
-        types["subtype"] = _selectedBogSubtype;
-      } else if (_selectedPlantationType == 2) {
-        types["type_choice"] = _selectedUzumType;
-      } else if (_selectedPlantationType == 3) {
-        types["type_choice"] = _selectedIssiqxonaType;
-      }
-      body["types"] = types;
-    }
-
-    // Total area - не отправляем (автоматически вычисляется бэкендом)
-
-    // Land type - всегда отправляем текущее значение
-    if (_selectedYerTuriMap != null) {
-      body["land_type"] = _selectedYerTuriMap;
-    }
-
-    // Fertility score - всегда отправляем текущее значение
-    body["fertility_score"] = unumdorlikValue;
-
-    // Not usable area - всегда отправляем текущее значение
-    if (notUsableArea.text.isNotEmpty) {
-      body["not_usable_area"] =
-          int.tryParse(notUsableArea.text.replaceAll(RegExp(r'[^0-9]'), ''))
-                  ?.toDouble() ??
-              0.0;
-    } else if (originalPlantationModel.notUsableArea != null) {
-      body["not_usable_area"] = originalPlantationModel.notUsableArea;
-    }
-
-    // Empty area - всегда отправляем текущее значение
-    if (emptyArea.text.isNotEmpty) {
-      body["empty_area"] =
-          double.tryParse(emptyArea.text.replaceAll(',', '.')) ?? 0.0;
-    } else if (originalPlantationModel.emptyArea != null) {
-      body["empty_area"] = originalPlantationModel.emptyArea;
-    }
-
-    // is_fertile - всегда отправляем
-    body["is_fertile"] = ref.read(switchIsFertile);
-
-    // investments - всегда отправляем
-    final curInv = _currentInvestments(ref);
-    body["investments"] = curInv;
-
-    // irrigation - всегда отправляем
-    final curIrrArea = ref.watch(switchTomchi)
-        ? (double.tryParse(irrigationAreaController.text) ?? 0.0)
-        : 0.0;
-    body["irrigation_area"] = curIrrArea;
-
-    final curIrrCount = ref.watch(switchTomchi)
-        ? (int.tryParse(irrigationSystemsCount.text) ?? 0)
-        : 0;
-    body["irrigation_systems_count"] = curIrrCount;
-
-    // trellises - всегда отправляем
-    final curTrellis = _currentTrellises(ref);
-    body["trellises"] = curTrellis;
-
-    // reservoirs - всегда отправляем
-    final curRes = _currentReservoirs(ref);
-    body["reservoirs"] = curRes;
-
-    // subsidies - всегда отправляем
-    final curSubs = _currentSubsidies();
-    body["subsidies"] = curSubs;
-
-    // fruit_areas - всегда отправляем если есть
-    final curFruit = _currentFruitAreas();
-    if (curFruit.isNotEmpty) {
-      body["fruit_areas"] = curFruit;
-    }
-
-    // Пишем ту же GPS-точку в историю user_locations вместе с обновлением
-    if (userLoc != null) {
-      body["user_location"] = userLoc;
-    }
-
-    try {
-      final response =
-          await _appRepositoryImpl.editPlantation(id: id, body: body);
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        debugPrint('[editWithImages] Error response data: ${response.data}');
-        errorMessage = ApiErrorParser.parse(response.data);
-        erroredField = ApiErrorParser.parseFieldName(response.data);
-        return false;
-      }
-      for (final path in newImages) {
-        final resp = await _appRepositoryImpl.postPlantationImage(
-            id: plantationModel.id!, filePath: path);
-        if (resp.statusCode != 200 && resp.statusCode != 201) {
-          errorMessage = resp.data.toString();
-          return false;
-        }
-      }
-      return true;
-    } catch (e) {
-      errorMessage = e.toString();
-      return false;
-    } finally {
-      isSaving = false;
-      notifyListeners();
-    }
   }
 
   /// Загрузить информацию о пользователе (isSpecialUser) из storage
@@ -1656,47 +1717,71 @@ class EditVM extends ChangeNotifier {
         await AppStorage.$readBool(key: StorageKey.isSpecialUser) ?? false;
   }
 
-  /// Показать диалог выбора источника изображения (Camera/Gallery)
-  Future<void> showImagePicker(BuildContext context, int cardId) async {
-    // Загружаем информацию о пользователе перед показом диалога
+  /// Выбор фото для слота [cardId]. [replaceIndex] — «O'zgartirish» у уже
+  /// загруженного фото: новое грузится сразу, старое помечается на удаление
+  /// и удаляется при сохранении (после GPS-проверки).
+  Future<void> showImagePicker(BuildContext context, int cardId,
+      {int? replaceIndex}) async {
     await loadUserInfo();
-
     if (!context.mounted) return;
 
-    final ImageSource? source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt),
-                title: const Text('Camera'),
-                onTap: () => Navigator.pop(context, ImageSource.camera),
-              ),
-              // Показываем опцию Gallery только для специальных пользователей
-              if (_isSpecialUser) ...[
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.photo_library),
-                  title: const Text('Gallery'),
-                  onTap: () => Navigator.pop(context, ImageSource.gallery),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
+    // Офлайн-очередь умеет только добавлять снимки, поэтому замена — онлайн.
+    if (replaceIndex != null && !await NetworkUtils.hasInternetConnection()) {
+      if (context.mounted) {
+        AppSnackBar.warning(context,
+            message: "Rasmni almaştiriş uçun internet kerak");
+      }
+      return;
+    }
+    if (!context.mounted) return;
 
-    if (source != null && context.mounted) {
-      await pickImage(cardId: cardId, source: source, context: context);
+    // Галерея — только для специальных пользователей; остальным сразу камера.
+    final ImageSource? source = !_isSpecialUser
+        ? ImageSource.camera
+        : await showModalBottomSheet<ImageSource>(
+            context: context,
+            showDragHandle: true,
+            builder: (context) {
+              return SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.camera_alt_outlined),
+                      title: const Text('Kamera'),
+                      onTap: () => Navigator.pop(context, ImageSource.camera),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.photo_library_outlined),
+                      title: const Text('Galereya'),
+                      onTap: () => Navigator.pop(context, ImageSource.gallery),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+    if (source == null || !context.mounted) return;
+
+    final oldImageId = replaceIndex != null && replaceIndex < imageIds.length
+        ? imageIds[replaceIndex]
+        : null;
+    final result =
+        await pickImage(cardId: cardId, source: source, context: context);
+    if (result == null) return;
+    var (message, type) = result;
+    if (type == AppBannerType.success && oldImageId != null) {
+      _markImageForDeletion(oldImageId);
+      message = "Rasm almaştirildi. Eskisi saqlaşda öçiriladi";
+    }
+    if (context.mounted) {
+      AppSnackBar.show(context, message: message, type: type);
     }
   }
 
-  /// Основной метод для загрузки изображения (используется после выбора source)
-  Future<String?> pickImage({
+  /// Основной метод для загрузки изображения (используется после выбора source).
+  /// Возвращает текст и тип тоста; null — пользователь ничего не выбрал.
+  Future<(String, AppBannerType)?> pickImage({
     required int cardId,
     required ImageSource source,
     BuildContext? context,
@@ -1706,16 +1791,23 @@ class EditVM extends ChangeNotifier {
     try {
       return await _pickImageImpl(
           cardId: cardId, source: source, context: context);
+    } catch (e) {
+      debugPrint('[edit] pickImage failed: $e');
+      return ("Rasmni olib bölmadi", AppBannerType.error);
     } finally {
       _isPickerActive = false;
     }
   }
 
-  Future<String?> _pickImageImpl({
+  Future<(String, AppBannerType)?> _pickImageImpl({
     required int cardId,
     required ImageSource source,
     BuildContext? context,
   }) async {
+    // Контейнер берём до await: к концу съёмки контекст может уйти.
+    final container = context != null && context.mounted
+        ? ProviderScope.containerOf(context, listen: false)
+        : null;
     final XFile? pickedFile = await _picker.pickImage(
       source: source,
       imageQuality: 70,
@@ -1726,46 +1818,40 @@ class EditVM extends ChangeNotifier {
 
     // Валидация формата изображения
     if (!Utils.isValidImageFormat(pickedFile.path)) {
-      final mountedContext = context;
-      if (mountedContext != null && mountedContext.mounted) {
-        Utils.fireTopSnackBar(
-          "Faqat JPEG yoki JPG formatidagi rasmlar qabul qilinadi",
-          design_colors.AppColors.error,
-          mountedContext,
-        );
-      }
-      return null;
+      return (
+        "Faqat JPEG yoki JPG formatidagi rasmlar qabul qilinadi",
+        AppBannerType.error
+      );
     }
     final int plantationId = plantationModel.id!;
 
-    // Нет сети — не пытаемся аплоадить сразу, копируем в стабильную
-    // директорию и кладём отдельной лёгкой записью в офлайн-очередь.
-    // Не трогаем _imageFiles/finally-cleanup обычного (online) пути —
-    // фото остаётся видимым в форме с явной пометкой "ожидает отправки".
+    // Нет сети — копируем в стабильную директорию и кладём отдельной лёгкой
+    // записью в офлайн-очередь; в форме фото видно с пометкой «navbatda».
     final isOnline = await NetworkUtils.hasInternetConnection();
     if (!isOnline) {
+      if (container == null) {
+        return ("Rasmni saqlab bölmadi", AppBannerType.error);
+      }
       try {
         final destPath = await UploadQueueStore.instance
             .copyToStableDir(pickedFile.path, prefix: 'edit_${cardId}_');
+        await container.read(uploadQueueServiceProvider).enqueuePhotoOnly(
+              plantationId: plantationId,
+              farmerId: 0,
+              displayLabel: AppStrings.plantationTitle(plantationId),
+              imagePath: destPath,
+              cardId: cardId,
+            );
         _imageFiles[cardId] = File(destPath);
         _pendingOfflineImageCardIds.add(cardId);
         notifyListeners();
-
-        final mountedContext = context;
-        if (mountedContext != null && mountedContext.mounted) {
-          final container = ProviderScope.containerOf(mountedContext);
-          await container.read(uploadQueueServiceProvider).enqueuePhotoOnly(
-                plantationId: plantationId,
-                farmerId: 0,
-                displayLabel: "Plantatsiya #$plantationId",
-                imagePath: destPath,
-                cardId: cardId,
-              );
-        }
-        return "Tarmoq yo'q — rasm navbatga qo'yildi";
+        return (
+          "Tarmoq yöq — rasm navbatga qöyildi, ulaniş tiklanganda yuboriladi",
+          AppBannerType.warning
+        );
       } catch (e) {
-        errorMessage = e.toString();
-        return errorMessage;
+        debugPrint('[edit] offline photo enqueue failed: $e');
+        return ("Rasmni saqlab bölmadi", AppBannerType.error);
       }
     }
 
@@ -1782,17 +1868,10 @@ class EditVM extends ChangeNotifier {
       if (resp.statusCode == 200 || resp.statusCode == 201) {
         // Refresh images and ids
         await refreshDetailImages();
-        return (resp.data is Map && resp.data['message'] is String)
-            ? resp.data['message'] as String
-            : 'Rasm muvaffaqiyatli yuklandi';
+        return ("Rasm yuklandi", AppBannerType.success);
       }
-      errorMessage = (resp.data is Map && resp.data['message'] is String)
-          ? resp.data['message'] as String
-          : 'Rasm yuklashda xatolik';
-      return errorMessage;
-    } catch (e) {
-      errorMessage = e.toString();
-      return errorMessage;
+      debugPrint('[edit] photo upload failed: ${resp.data}');
+      return ("Rasm yuklanmadi. Qayta urinib köring", AppBannerType.error);
     } finally {
       // Clear temp and loader
       _imageFiles.remove(cardId);
@@ -1802,67 +1881,101 @@ class EditVM extends ChangeNotifier {
     }
   }
 
-  /// Старый метод для обратной совместимости
-  Future<String?> pickImageFromCamera(int cardId,
-      {BuildContext? context}) async {
-    return await pickImage(
-        cardId: cardId, source: ImageSource.camera, context: context);
-  }
-
   // ===== deal_file / resolution_file (PDF) =====
   //
-  // Оба поля грузятся через один и тот же endpoint, что и весь остальной
-  // PUT/PATCH на плантацию (apiPlantationFiles = /api/plantations/{id}/),
-  // но mobile-update (обычный save-путь этой формы) — JSON-only и не может
-  // принять файл. Поэтому загрузка идёт сразу при выборе файла, отдельным
-  // запросом — как фото плантации, не откладывается до "Сохранить".
+  // mobile-update (PATCH формы) — JSON-only, поэтому PDF уходит отдельным
+  // multipart-запросом на /api/plantations/{id}/. При выборе файл только
+  // запоминается, а отправляется после успешного сохранения — как и
+  // остальные правки, не в обход кнопки «Saqlash».
+  String? dealFilePath;
+  String? resolutionFilePath;
   bool isUploadingDealFile = false;
   bool isUploadingResolutionFile = false;
 
-  Future<String?> pickAndUploadDocFile({required bool isDeal}) async {
-    final plantationId = plantationModel.id;
-    if (plantationId == null) return null;
-
+  /// Возвращает текст ошибки или null.
+  Future<String?> pickDocFile({required bool isDeal}) async {
     PlatformFile? picked;
     try {
       picked = await FilePicker.pickFile(
           type: FileType.custom, allowedExtensions: ['pdf']);
     } catch (e) {
-      return e.toString();
+      debugPrint('[edit] pickDocFile failed: $e');
+      return "Faylni tanlab bölmadi";
     }
     final path = picked?.path;
     if (path == null) return null;
+    if (!path.toLowerCase().endsWith('.pdf')) return "Faqat PDF fayl tanlang";
+    // Размер и сигнатура — сразу: многомегабайтный скан или переименованный
+    // файл иначе всплыли бы только после сохранения.
+    try {
+      final file = File(path);
+      final size = await file.length();
+      final head = size > maxDocFileBytes
+          ? const <int>[]
+          : await file.openRead(0, 5).expand((b) => b).toList();
+      final problem = docFileProblem(size: size, head: head);
+      if (problem != null) return problem;
+    } catch (e) {
+      debugPrint('[edit] pickDocFile read failed: $e');
+      return "Faylni öqib bölmadi";
+    }
+    if (isDeal) {
+      dealFilePath = path;
+    } else {
+      resolutionFilePath = path;
+    }
+    _clearErroredField();
+    notifyListeners();
+    return null;
+  }
 
+  /// Отменяет выбранный, но ещё не отправленный PDF.
+  void clearDocFile({required bool isDeal}) {
+    if (isDeal) {
+      dealFilePath = null;
+    } else {
+      resolutionFilePath = null;
+    }
+    _clearErroredField();
+    notifyListeners();
+  }
+
+  /// true — файла не было или он загружен.
+  Future<bool> _uploadDocFile(int id, {required bool isDeal}) async {
+    final path = isDeal ? dealFilePath : resolutionFilePath;
+    if (path == null) return true;
     if (isDeal) {
       isUploadingDealFile = true;
     } else {
       isUploadingResolutionFile = true;
     }
     notifyListeners();
-
     try {
       final resp = await _appRepositoryImpl.uploadPlantationDocFile(
-        id: plantationId,
+        id: id,
         fieldName: isDeal ? 'deal_file' : 'resolution_file',
         filePath: path,
       );
-      if (resp.statusCode == 200 || resp.statusCode == 201) {
-        final data = resp.data;
-        if (data is Map<String, dynamic>) {
-          if (isDeal) {
-            plantationModel.dealFile = data['deal_file']?.toString();
-          } else {
-            plantationModel.resolutionFile =
-                data['resolution_file']?.toString();
-          }
-        }
-        return null;
+      if (resp.statusCode != 200 && resp.statusCode != 201) {
+        debugPrint('[edit] doc upload failed: ${resp.data}');
+        return false;
       }
-      return (resp.data is Map && resp.data['message'] is String)
-          ? resp.data['message'] as String
-          : 'Faylni yuklashda xatolik';
+      final data = resp.data;
+      if (isDeal) {
+        if (data is Map) {
+          plantationModel.dealFile = data['deal_file']?.toString();
+        }
+        dealFilePath = null;
+      } else {
+        if (data is Map) {
+          plantationModel.resolutionFile = data['resolution_file']?.toString();
+        }
+        resolutionFilePath = null;
+      }
+      return true;
     } catch (e) {
-      return e.toString();
+      debugPrint('[edit] doc upload failed: $e');
+      return false;
     } finally {
       if (isDeal) {
         isUploadingDealFile = false;
@@ -1873,72 +1986,66 @@ class EditVM extends ChangeNotifier {
     }
   }
 
+  static const _noReference =
+      "Röyxat yuklanmadi. Internetni tekşirib, qayta urinib köring";
+
   Future<void> getFruit() async {
     isLoading2 = true;
+    fruitLoadError = null;
     notifyListeners();
     try {
       final data = await _appRepositoryImpl.getFruits();
-      if (data == null) {
-        return;
-      } else {
-        try {
-          fruitList = fruitModelFromJson(data);
-        } catch (e) {
-          // log("Ma'lumotlarni qayta ishlashda muammo yuzaga keldi: $e"); // Removed log
-        }
-      }
+      if (data != null) fruitList = fruitModelFromJson(data);
     } catch (e) {
-      // log("$e"); // Removed log
+      debugPrint('[edit] getFruit failed: $e');
     } finally {
+      if (fruitList.isEmpty) fruitLoadError = _noReference;
       isLoading2 = false;
       notifyListeners();
     }
   }
 
-  Future<void> getFruitVerity({required String verity}) async {
-    isLoading2 = true;
+  /// Навы и пайвандтаги выбранной мевы. Ответ для мевы, которую уже
+  /// сменили, отбрасывается — иначе списки A перезаписали бы списки B.
+  Future<void> loadFruitDetails(FruitModel fruit) async {
+    fruitVerityList = [];
+    fruitRootList = [];
+    isLoadingFruitDetails = true;
+    varietyLoadError = null;
     notifyListeners();
+    List<FruitVarietyModel>? varieties;
+    List<FruitRootstocksModel> roots = [];
     try {
-      final data = await _appRepositoryImpl.getFruitsVerity(verity: verity);
-      if (data == null) {
-        return;
-      } else {
-        try {
-          fruitVerityList = fruitVarietyModelFromJson(data);
-        } catch (e) {
-          // log("Malumotlarni Qayta ishlashda muammo yuzaga keldi"); // Removed log
-        }
+      final results = await Future.wait([
+        _appRepositoryImpl.getFruitsVerity(verity: fruit.id.toString()),
+        _appRepositoryImpl.getFruitsRootstocks(rootstocks: fruit.name),
+      ]);
+      if (results[0] != null) {
+        varieties = fruitVarietyModelFromJson(results[0]!);
+      }
+      if (results[1] != null) {
+        roots = fruitRootstocksModelFromJson(results[1]!);
       }
     } catch (e) {
-      // log("$e"); // Removed log
-    } finally {
-      isLoading2 = false;
-      notifyListeners();
+      debugPrint('[edit] loadFruitDetails failed: $e');
     }
-  }
-
-  Future<void> getFruitRootstocks({required String rootstocks}) async {
-    isLoading2 = true;
-    notifyListeners();
-    try {
-      final data =
-          await _appRepositoryImpl.getFruitsRootstocks(rootstocks: rootstocks);
-      if (data == null) {
-        return;
-      } else {
-        // print("Fruit Rootstocks: $data _____");
-        try {
-          fruitRootList = fruitRootstocksModelFromJson(data);
-        } catch (e) {
-          // debugPrint("Malumotlarni Qayta ishlashda muammo yuzaga keldi"); // Removed debugPrint
-        }
+    if (selectedFruit != fruit) {
+      // Меву сбросили — спиннер снимаем здесь; сменили — снимет её загрузка.
+      if (selectedFruit == null) {
+        isLoadingFruitDetails = false;
+        notifyListeners();
       }
-    } catch (e) {
-      // log("$e"); // Removed log
-    } finally {
-      isLoading2 = false;
-      notifyListeners();
+      return;
     }
+    fruitVerityList = varieties ?? [];
+    fruitRootList = roots;
+    if (varieties == null) {
+      varietyLoadError = _noReference;
+    } else if (varieties.isEmpty) {
+      varietyLoadError = "Bu meva uçun navlar topilmadi";
+    }
+    isLoadingFruitDetails = false;
+    notifyListeners();
   }
 
   /// Резолвит fruit/variety/rootstock id для fruit_areas, полученных из
@@ -1963,7 +2070,7 @@ class EditVM extends ChangeNotifier {
 
     for (final detail in unresolved) {
       final fruit = fruitList
-          .where((f) => f.name == detail.fruitName)
+          .where((f) => _sameName(f.name, detail.fruitName))
           .cast<FruitModel?>()
           .firstOrNull;
       if (fruit == null) continue;
@@ -1976,7 +2083,7 @@ class EditVM extends ChangeNotifier {
           try {
             final varieties = fruitVarietyModelFromJson(varietyData);
             final variety = varieties
-                .where((v) => v.name == detail.varietyName)
+                .where((v) => _sameName(v.name, detail.varietyName))
                 .cast<FruitVarietyModel?>()
                 .firstOrNull;
             if (variety != null) detail.variety = variety.id;
@@ -1991,7 +2098,7 @@ class EditVM extends ChangeNotifier {
           try {
             final rootstocks = fruitRootstocksModelFromJson(rootstockData);
             final rootstock = rootstocks
-                .where((r) => r.name == detail.rootstockName)
+                .where((r) => _sameName(r.name, detail.rootstockName))
                 .cast<FruitRootstocksModel?>()
                 .firstOrNull;
             if (rootstock != null) detail.rootstock = rootstock.id;
@@ -2002,11 +2109,14 @@ class EditVM extends ChangeNotifier {
     notifyListeners();
   }
 
-  void resetSubsudy() {
+  /// Чистая форма субсидии: при открытии и после закрытия шторки (в том
+  /// числе смахиванием).
+  void resetSubsudy(WidgetRef ref) {
     subsidiyaYear.clear();
     subsidiyaContract.clear();
     subsidiyaAmount.clear();
     _selectedEnergy = null;
+    ref.read(switchEfficiency.notifier).state = false;
     notifyListeners();
   }
 
@@ -2018,29 +2128,52 @@ class EditVM extends ChangeNotifier {
 
   /// Открывает форму фрукта, заполненную значениями [index]. Фрукт остаётся
   /// в списке, пока не нажато «Saqlash»: закрытие формы ничего не меняет.
+  /// Индекс фрукта, для которого грузятся справочники перед открытием
+  /// формы; повторные нажатия в это время игнорируются.
+  int? openingDetailIndex;
+
+  /// Справочники грузятся для нового фрукта (кнопка «Meva maydonini qöşiş»).
+  bool openingNewDetail = false;
+
+  /// Форма фрукта открывается — вторую (добавление или правку) не открываем:
+  /// обе работают с одними контроллерами.
+  bool get isOpeningDetail => openingDetailIndex != null || openingNewDetail;
+
+  Future<void> addDetail(WidgetRef ref, BuildContext context) async {
+    if (isOpeningDetail) return;
+    // Чистая форма до открытия (resetFields сбрасывает и свитчи).
+    resetFields(ref);
+    openingNewDetail = true;
+    notifyListeners();
+    try {
+      await getFruit();
+    } finally {
+      openingNewDetail = false;
+      notifyListeners();
+    }
+    if (!context.mounted) return;
+
+    await showFormSheet(context, (_) => EditFruitBottomShit(viewModelm: this));
+
+    // Шторку закрыли любым способом — сбрасываем форму.
+    resetFields(ref);
+  }
+
   Future<void> editDetailAt(
       int index, WidgetRef ref, BuildContext context) async {
     if (index < 0 || index >= selectedDetails.length) return;
-    await _prefillDetail(index, ref);
+    if (isOpeningDetail) return;
+    openingDetailIndex = index;
+    notifyListeners();
+    try {
+      await _prefillDetail(index, ref);
+    } finally {
+      openingDetailIndex = null;
+      notifyListeners();
+    }
     if (!context.mounted) return;
 
-    await showModalBottomSheet(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
-      ),
-      backgroundColor: context.colors.surface,
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => FractionallySizedBox(
-        heightFactor: 0.9,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: EditFruitBottomShit(viewModelm: this),
-          ),
-        ),
-      ),
-    );
+    await showFormSheet(context, (_) => EditFruitBottomShit(viewModelm: this));
 
     // Форма закрыта (сохранено, отменено или смахнута) — сбрасываем.
     resetFields(ref);
@@ -2057,22 +2190,19 @@ class EditVM extends ChangeNotifier {
             .cast<FruitModel?>()
             .firstOrNull ??
         fruitList
-            .where((f) => f.name == fa.fruitName)
+            .where((f) => _sameName(f.name, fa.fruitName))
             .cast<FruitModel?>()
             .firstOrNull;
 
     final fruit = selectedFruit;
     if (fruit != null) {
-      await Future.wait([
-        getFruitVerity(verity: fruit.id.toString()),
-        getFruitRootstocks(rootstocks: fruit.name),
-      ]);
+      await loadFruitDetails(fruit);
       selectedFruitVariety = fruitVerityList
               .where((v) => v.id == fa.variety)
               .cast<FruitVarietyModel?>()
               .firstOrNull ??
           fruitVerityList
-              .where((v) => v.name == fa.varietyName)
+              .where((v) => _sameName(v.name, fa.varietyName))
               .cast<FruitVarietyModel?>()
               .firstOrNull;
       selectedFruitRoot = fruitRootList
@@ -2080,26 +2210,28 @@ class EditVM extends ChangeNotifier {
               .cast<FruitRootstocksModel?>()
               .firstOrNull ??
           fruitRootList
-              .where((r) => r.name == fa.rootstockName)
+              .where((r) => _sameName(r.name, fa.rootstockName))
               .cast<FruitRootstocksModel?>()
               .firstOrNull;
     }
 
+    // Пока грузились справочники, строку могли размонтировать.
+    if (!ref.context.mounted) return;
     final isIqtisodiy = fa.iqtisodiysamarasiz == true;
     ref.read(switchIqtisodiy.notifier).state = isIqtisodiy;
     if (isIqtisodiy) {
       economicInefficientAreaController.text =
-          _plainNumber(fa.economicInefficientArea);
+          _displayNumber(fa.economicInefficientArea);
       ref.read(switchFenced.notifier).state = false;
     } else {
       _selectedDate2 = plantedDateFromApi(fa.plantedDate, fa.plantedYear);
-      cultivatedArea.text = _plainNumber(fa.area);
-      tonnaController.text = _plainNumber(fa.weight);
+      cultivatedArea.text = _displayNumber(fa.area);
+      tonnaController.text = _displayNumber(fa.weight);
       // Схема приходит как "4X2", "4x2" или "4×2".
       final parts = (fa.schema ?? '').split(RegExp(r'[xX×*]'));
       if (parts.length == 2) {
-        sxema1.text = parts[0].trim();
-        sxema2.text = parts[1].trim();
+        sxema1.text = parts[0].trim().replaceAll('.', ',');
+        sxema2.text = parts[1].trim().replaceAll('.', ',');
       }
       ref.read(switchFenced.notifier).state = fa.fenced ?? false;
     }
@@ -2112,14 +2244,18 @@ class EditVM extends ChangeNotifier {
     return v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
   }
 
+  /// Для поля ввода: десятичная запятая, как в formatHectares.
+  static String _displayNumber(num? v) => _plainNumber(v).replaceAll('.', ',');
+
+  static String _positiveOrEmpty(num? v) =>
+      v != null && v > 0 ? _displayNumber(v) : '';
+
   /// Новый фрукт — в конец; правка — на то же место.
   void _putDetail(FruitArea fa) {
     final i = editingDetailIndex;
     if (i != null && i < selectedDetails.length) {
       selectedDetails[i] = fa;
-      if (i < selectedFruitVerityRoot.length) selectedFruitVerityRoot[i] = fa;
     } else {
-      selectedFruitVerityRoot.add(fa);
       selectedDetails.add(fa);
     }
     editingDetailIndex = null;
@@ -2128,9 +2264,6 @@ class EditVM extends ChangeNotifier {
   void removeDetailAt(int index) {
     if (index < selectedDetails.length) {
       selectedDetails.removeAt(index);
-    }
-    if (index < selectedFruitVerityRoot.length) {
-      selectedFruitVerityRoot.removeAt(index);
     }
     notifyListeners();
   }
@@ -2144,10 +2277,7 @@ class EditVM extends ChangeNotifier {
 
     // Экономически неэффективная площадь
     if (isIqtisodiy) {
-      final econ = double.tryParse(economicInefficientAreaController.text
-              .trim()
-              .replaceAll(',', '.')) ??
-          0.0;
+      final econ = _num(economicInefficientAreaController) ?? 0.0;
 
       final fa = FruitArea(
         fruit: selectedFruit?.id,
@@ -2167,6 +2297,7 @@ class EditVM extends ChangeNotifier {
         economicInefficientArea: econ,
       );
       _putDetail(fa);
+      _clearErroredField();
       _resetFieldsInternal();
       notifyListeners();
       return;
@@ -2178,9 +2309,7 @@ class EditVM extends ChangeNotifier {
         sxema1.text.isNotEmpty &&
         sxema2.text.isNotEmpty) {
       final year = selectedDate2!.year.toString();
-      final areaVal =
-          double.tryParse(cultivatedArea.text.trim().replaceAll(',', '.')) ??
-              0.0;
+      final areaVal = _num(cultivatedArea) ?? 0.0;
 
       final fa = FruitArea(
         fruit: selectedFruit?.id,
@@ -2192,12 +2321,9 @@ class EditVM extends ChangeNotifier {
         plantedYear: int.tryParse(year) ?? 0,
         plantedDate: plantedDateForApi(selectedDate2!),
         area: areaVal,
-        schema: "${sxema1.text}X${sxema2.text}",
-        weight: tonnaController.text.trim().isEmpty
-            ? null
-            : double.tryParse(
-                    tonnaController.text.trim().replaceAll(',', '.')) ??
-                0.0,
+        schema: "${_norm(sxema1.text)}X${_norm(sxema2.text)}",
+        // Неверное значение отсекает проверка шторки.
+        weight: _num(tonnaController),
         fenced: ref.read(switchFenced),
         hundredweight: null,
         kochatSoni: null,
@@ -2205,6 +2331,7 @@ class EditVM extends ChangeNotifier {
       );
 
       _putDetail(fa);
+      _clearErroredField();
       _resetFieldsInternal();
       notifyListeners();
     }
@@ -2226,6 +2353,8 @@ class EditVM extends ChangeNotifier {
   void resetFields(WidgetRef ref) {
     editingDetailIndex = null;
     _resetFieldsInternal();
+    // Кнопку/строку могли размонтировать, пока была открыта шторка.
+    if (!ref.context.mounted) return;
     ref.read(switchIqtisodiy.notifier).state = false;
     ref.read(switchFenced.notifier).state = false;
   }
@@ -2234,6 +2363,7 @@ class EditVM extends ChangeNotifier {
   int? get selectedPlantationType => _selectedPlantationType;
   void setPlantationType(int? value) {
     _selectedPlantationType = value;
+    _clearErroredField();
     // Type-specific dropdowns (bog/uzum/issiqxona type + bog subtype) are
     // each shown only for their matching plantationType — switching away
     // must clear all of them, otherwise a stale selection from a
@@ -2256,6 +2386,7 @@ class EditVM extends ChangeNotifier {
   int? get selectedBogType => _selectedBogType;
   void setBogType(int? value) {
     _selectedBogType = value;
+    _clearErroredField();
     // Subtype-дропдаун виден только при bogType == 1 (intensiv).
     if (value != 1) {
       _selectedBogSubtype = null;
@@ -2267,6 +2398,7 @@ class EditVM extends ChangeNotifier {
   int? get selectedBogSubtype => _selectedBogSubtype;
   void setBogSubtype(int? value) {
     _selectedBogSubtype = value;
+    _clearErroredField();
     notifyListeners();
   }
 
@@ -2274,6 +2406,7 @@ class EditVM extends ChangeNotifier {
   int? get selectedUzumType => _selectedUzumType;
   void setUzumType(int? value) {
     _selectedUzumType = value;
+    _clearErroredField();
     notifyListeners();
   }
 
@@ -2281,29 +2414,23 @@ class EditVM extends ChangeNotifier {
   int? get selectedIssiqxonaType => _selectedIssiqxonaType;
   void setIssiqxonaType(int? value) {
     _selectedIssiqxonaType = value;
-    notifyListeners();
-  }
-
-  // --- Fruit area operations ---
-  void removeDetail(int index) {
-    if (index < selectedDetails.length) {
-      selectedDetails.removeAt(index);
-      notifyListeners();
-    }
-  }
-
-  void addDetail(FruitArea fruitArea) {
-    selectedDetails.add(fruitArea);
+    _clearErroredField();
     notifyListeners();
   }
 
   // Kontur operations
-  void addKonturNumber() {
-    final value = konturInputController.text.trim();
-    if (value.isEmpty) return;
+  /// Возвращает текст ошибки или null.
+  String? addKonturNumber() {
+    final value = normalizeKontur(konturInputController.text);
+    if (value.isEmpty) return null;
+    if (konturNumbers.any((k) => normalizeKontur(k) == value)) {
+      return "Bu kontur raqami allaqaçon qöşilgan";
+    }
     konturNumbers.add(value);
     konturInputController.clear();
+    _clearErroredField();
     notifyListeners();
+    return null;
   }
 
   void removeKonturAt(int index) {
@@ -2315,8 +2442,8 @@ class EditVM extends ChangeNotifier {
   // ======== Setters used by UI ========
   void setSelectedDate(DateTime date) {
     _selectedDate = date;
+    _clearErroredField();
     plantationModel.gardenEstablishedYear = date.year;
-    selectedDateController.text = DateFormat('yyyy-MM-dd').format(date);
     notifyListeners();
   }
 
@@ -2332,6 +2459,7 @@ class EditVM extends ChangeNotifier {
 
   void setYerTuri(int? yerTuri) {
     _selectedYerTuriMap = yerTuri;
+    _clearErroredField();
     notifyListeners();
   }
 
@@ -2345,164 +2473,29 @@ class EditVM extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setNotUsableArea(String v) {
-    String cleaned = v.replaceAll(',', '.');
-    cleaned = cleaned.replaceAll(RegExp(r'[^0-9.]'), '');
-    final firstDot = cleaned.indexOf('.');
-    if (firstDot != -1) {
-      final before = cleaned.substring(0, firstDot + 1);
-      final after = cleaned.substring(firstDot + 1).replaceAll('.', '');
-      cleaned = before + after;
-    }
-    notUsableArea.value = TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
-    // Оптимизация: уменьшаем частоту обновлений
-    Future.microtask(() => notifyListeners());
-  }
-
-  void setEmptyArea(String v) {
-    String cleaned = v.replaceAll(',', '.');
-    cleaned = cleaned.replaceAll(RegExp(r'[^0-9.]'), '');
-    final firstDot = cleaned.indexOf('.');
-    if (firstDot != -1) {
-      final before = cleaned.substring(0, firstDot + 1);
-      final after = cleaned.substring(firstDot + 1).replaceAll('.', '');
-      cleaned = before + after;
-    }
-    emptyArea.value = TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
-    // Оптимизация: уменьшаем частоту обновлений
-    Future.microtask(() => notifyListeners());
-  }
-
-  void setEconomicInefficientArea(String v) {
-    String cleaned = v.replaceAll(',', '.');
-    cleaned = cleaned.replaceAll(RegExp(r'[^0-9.]'), '');
-    final firstDot = cleaned.indexOf('.');
-    if (firstDot != -1) {
-      final before = cleaned.substring(0, firstDot + 1);
-      final after = cleaned.substring(firstDot + 1).replaceAll('.', '');
-      cleaned = before + after;
-    }
-    economicInefficientAreaController.value = TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
-    // Оптимизация: уменьшаем частоту обновлений
-    Future.microtask(() => notifyListeners());
-  }
-
+  /// empty + not_usable + все фрукты (обычная или iqtisodiy-площадь) +
+  /// фрукт, заполняемый в шторке. Правимый фрукт берётся из полей формы,
+  /// его старая запись в списке пропускается — иначе посчитан дважды.
   double getTotalArea(WidgetRef ref) {
-    // empty_area
-    final empty = double.tryParse(emptyArea.text.replaceAll(',', '.')) ?? 0.0;
-
-    // not_usable_area
-    final notUsable =
-        double.tryParse(notUsableArea.text.replaceAll(',', '.')) ?? 0.0;
-
-    // economic_inefficient_area (сумма всех экономически неэффективных площадей)
-    double economicInefficient = 0.0;
-    for (final fruitArea in selectedDetails) {
-      if (fruitArea.iqtisodiysamarasiz == true) {
-        economicInefficient += fruitArea.economicInefficientArea ?? 0.0;
-      }
-    }
-
-    // planted_area (сумма всех обычных площадей)
-    double planted = 0.0;
-    for (final fruitArea in selectedDetails) {
-      if (fruitArea.iqtisodiysamarasiz == false) {
-        planted += fruitArea.area ?? 0.0;
-      }
-    }
-
-    // Добавляем текущий фрукт, если он заполняется
-    final isIqtisodiy = ref.read(switchIqtisodiy);
-    if (isIqtisodiy) {
-      economicInefficient += double.tryParse(
-              economicInefficientAreaController.text.replaceAll(',', '.')) ??
+    var total = (_num(emptyArea) ?? 0.0) + (_num(notUsableArea) ?? 0.0);
+    for (var i = 0; i < selectedDetails.length; i++) {
+      if (i == editingDetailIndex) continue;
+      final fa = selectedDetails[i];
+      total += (fa.iqtisodiysamarasiz == true
+              ? fa.economicInefficientArea
+              : fa.area) ??
           0.0;
-    } else {
-      planted +=
-          double.tryParse(cultivatedArea.text.replaceAll(',', '.')) ?? 0.0;
     }
-
-    return empty + notUsable + economicInefficient + planted;
-  }
-
-  void setInvestmentMahhalliyAmount(String value) {
-    investmentMahhalliyAmount.text = value;
-  }
-
-  void setInvestmentXorijiyAmount(String value) {
-    investmentXorijiyAmount.text = value;
-  }
-
-  void setIrrigationArea(String value) {
-    irrigationAreaController.text = value;
-  }
-
-  void setIrrigationSystemsCount(String value) {
-    irrigationSystemsCount.text = value;
+    total += _num(ref.read(switchIqtisodiy)
+            ? economicInefficientAreaController
+            : cultivatedArea) ??
+        0.0;
+    return total;
   }
 
   void setSubsidiya(String value) {
     subsidiyaYear.text = value;
-  }
-
-  void setSubsidiyaContract(String value) {
-    subsidiyaContract.text = value;
-  }
-
-  void setSubsidiyaAmount(String value) {
-    subsidiyaAmount.text = value;
-  }
-
-  void setTrellisTemirInstalledArea(String value) {
-    trellisTemirInstalledArea.text = value;
-  }
-
-  void setTrellisTemirCount(String value) {
-    trellisTemirCount.text = value;
-  }
-
-  void setTrellisBetonInstalledArea(String value) {
-    trellisBetonInstalledArea.text = value;
-  }
-
-  void setTrellisBetonCount(String value) {
-    trellisBetonCount.text = value;
-  }
-
-  void setReservoirQoplamaliVolume(String value) {
-    reservoirsQoplamaliVolume.text = value;
-  }
-
-  void setReservoirBetonliVolume(String value) {
-    reservoirsBetonliVolume.text = value;
-  }
-
-  void setCultivatedArea(String value) {
-    cultivatedArea.text = value;
     notifyListeners();
-  }
-
-  void setSxema1(String value) {
-    sxema1.text = value;
-    notifyListeners();
-  }
-
-  void setSxema2(String value) {
-    sxema2.text = value;
-    notifyListeners();
-  }
-
-  void setTonna(String value) {
-    tonnaController.text = value;
   }
 
   void setFruit(FruitModel? fruit) {
@@ -2523,6 +2516,7 @@ class EditVM extends ChangeNotifier {
   // ======== Image helpers used by UI ========
   List<String> get existingImages => images;
 
+  /// Обновляет фото после загрузки нового снимка.
   Future<void> refreshDetailImages() async {
     try {
       final id = plantationModel.id;
@@ -2533,60 +2527,48 @@ class EditVM extends ChangeNotifier {
         return;
       }
       final decoded = jsonDecode(data);
-      try {
-        final model = EditPlantationModel.fromJson(decoded);
-        images = model.images ?? images;
-        try {
-          final imgs =
-              (decoded is Map<String, dynamic>) ? decoded['images'] : null;
-          if (imgs is List) {
-            imageIds = [];
-            for (final e in imgs) {
-              if (e is Map<String, dynamic>) {
-                final imgId = e['id'];
-                if (imgId is int) imageIds.add(imgId);
-              }
-            }
-          }
-        } catch (e) {
-          debugPrint(
-              '⚠️ EditVM.refreshDetailImages: image IDs parse error: $e');
-        }
-      } catch (e) {
-        debugPrint('❌ EditVM.refreshDetailImages: model parse error: $e');
-      }
+      _applyImages(EditPlantationModel.fromJson(decoded), decoded);
       notifyListeners();
     } catch (e) {
-      debugPrint('❌ EditVM.refreshDetailImages: network error: $e');
-      errorMessage = "Rasmlarni yangilashda xatolik yuz berdi";
-      notifyListeners();
+      // Не ошибка формы: остаётся прежний список фото.
+      debugPrint('❌ EditVM.refreshDetailImages: $e');
     }
   }
 
-  Future<String?> removeExistingImage(int index) async {
-    if (index >= images.length) return null;
-
-    // Не удаляем сразу на сервере, только помечаем для удаления
-    // Удаление произойдет только при сохранении
-    if (index < imageIds.length) {
-      // Сохраняем ID изображения для удаления при сохранении
-      _imagesToDelete.add(imageIds[index]);
+  void _applyImages(EditPlantationModel model, Object? decoded) {
+    images = model.images ?? images;
+    final imgs = decoded is Map<String, dynamic> ? decoded['images'] : null;
+    if (imgs is List) {
+      imageIds = [
+        for (final e in imgs)
+          if (e is Map<String, dynamic> && e['id'] is int) e['id'] as int
+      ];
     }
-
-    // Локально убираем из списка (только для отображения)
-    images.removeAt(index);
-    if (index < imageIds.length) {
-      imageIds.removeAt(index);
+    // Помеченные на удаление ещё лежат на сервере — не показываем их.
+    if (_imagesToDelete.isNotEmpty && imageIds.length == images.length) {
+      for (var i = imageIds.length - 1; i >= 0; i--) {
+        if (_imagesToDelete.contains(imageIds[i])) {
+          imageIds.removeAt(i);
+          images.removeAt(i);
+        }
+      }
     }
-    notifyListeners();
-    return "Rasm o'chirildi";
   }
 
-  /// Восстановить оригинальный список изображений (при отмене изменений)
-  void restoreOriginalImages() {
-    images = List<String>.from(_originalImages);
-    imageIds = List<int>.from(_originalImageIds);
-    _imagesToDelete.clear();
+  /// Помечает фото на удаление; на сервере оно удалится при сохранении.
+  /// false — id фото неизвестен, удалить нельзя.
+  bool removeExistingImage(int index) {
+    if (index >= imageIds.length) return false;
+    _markImageForDeletion(imageIds[index]);
+    return true;
+  }
+
+  void _markImageForDeletion(int imageId) {
+    final index = imageIds.indexOf(imageId);
+    if (index == -1) return;
+    _imagesToDelete.add(imageId);
+    imageIds.removeAt(index);
+    if (index < images.length) images.removeAt(index);
     notifyListeners();
   }
 
@@ -2612,7 +2594,6 @@ class EditVM extends ChangeNotifier {
     sxema2.dispose();
     konturInputController.dispose();
     commentsController.dispose();
-    selectedDateController.dispose();
     tonnaController.dispose();
     economicInefficientAreaController.dispose();
     // Dispose динамических контроллеров резервуаров

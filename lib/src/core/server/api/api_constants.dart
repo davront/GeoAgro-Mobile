@@ -102,8 +102,9 @@ final class ApiParams {
     int offset = 0,
   }) {
     final params = <String, dynamic>{"limit": limit, "offset": offset};
-    if (districtId != null && districtId > 0)
+    if (districtId != null && districtId > 0) {
       params["district_id"] = districtId;
+    }
     if (regionId != null && regionId > 0) params["region_id"] = regionId;
     if (status != null && status.isNotEmpty && status != "all") {
       params["status"] = status;

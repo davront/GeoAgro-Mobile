@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// Единый парсер сообщений об ошибках от Django REST бэкенда — раньше
 /// эта логика была скопипащена в detail_vm.dart (create) и дважды в
-/// edit_vm.dart (editPlantation/editPlantationWithImages), каждая копия
+/// edit_vm.dart, каждая копия
 /// покрывала чуть разный набор форматов и ни одна не понимала Django
 /// form-style `{"__all__": [...]}` (реальный формат, пришедший с бэка
 /// при ошибке "Для данного типа нет подтипов").
@@ -33,8 +33,9 @@ class ApiErrorParser {
     if (value is String) {
       final decoded = _tryDecode(value);
       if (decoded == null) {
-        // Не JSON — сама строка и есть сообщение об ошибке.
-        return value.isNotEmpty ? value : resolvedFallback;
+        // Не JSON — сама строка и есть сообщение, если это не HTML-страница.
+        final text = value.trim();
+        return text.isEmpty || text.startsWith('<') ? resolvedFallback : text;
       }
       value = decoded;
     }

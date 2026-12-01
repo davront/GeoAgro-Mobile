@@ -32,6 +32,11 @@ const Size _kBaseDesignSize = Size(375, 812);
 /// рычаг влияния на масштаб есть designSize, отсюда его динамический
 /// пересчёт вместо клэмпа MediaQuery.
 const double _kWideScreenThreshold = 600;
+
+/// Общий масштаб интерфейса: все .sp/.r/.w/.h умножаются на него.
+/// Типографика редизайна взята с iOS (17 pt body) и на Android с
+/// увеличенным системным шрифтом выглядит крупно. Подбирать здесь.
+const double _kUiScale = 0.85;
 const double _kTallScreenThreshold = 812;
 
 class CustomScreenUtil extends StatelessWidget {
@@ -50,7 +55,9 @@ class CustomScreenUtil extends StatelessWidget {
     // получить актуальные ширину/высоту экрана ДО того, как
     // ScreenUtilInit построится, не для влияния на его внутренний
     // расчёт.
-    final size = MediaQuery.of(context).size;
+    // sizeOf: без подписки на viewInsets — клавиатура не перестраивает
+    // ScreenUtilInit на каждом кадре.
+    final size = MediaQuery.sizeOf(context);
     final width = size.width;
     final height = size.height;
 
@@ -61,14 +68,16 @@ class CustomScreenUtil extends StatelessWidget {
         ? _kBaseDesignSize.height
         : _kBaseDesignSize.height * (height / _kTallScreenThreshold);
 
-    return Size(designWidth, designHeight);
+    return Size(designWidth, designHeight) / _kUiScale;
   }
 
   @override
   Widget build(BuildContext context) {
     return ScreenUtilInit(
       designSize: _effectiveDesignSize(context),
-      minTextAdapt: true,
+      // false: .sp считается только по ширине. С true на 360×640
+      // брался min(ширина, высота) и текст ужимался до 0.776.
+      minTextAdapt: false,
       splitScreenMode: true,
       child: child,
     );

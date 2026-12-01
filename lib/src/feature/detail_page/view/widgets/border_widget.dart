@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:dotted_border/dotted_border.dart';
 
+/// Вложенная группа внутри переключателя. Раньше — пунктирная рамка;
+/// теперь иерархию задаёт сама карточка, без лишней коробки.
 class BorderWidget extends StatelessWidget {
   final List<Widget> children;
 
@@ -9,14 +9,10 @@ class BorderWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DottedBorder(
-      options: RoundedRectDottedBorderOptions(
-        radius: Radius.circular(12.r),
-        padding: REdgeInsets.all(10),
-        strokeWidth: 1,
-        color: Colors.grey,
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: children,
       ),
     );

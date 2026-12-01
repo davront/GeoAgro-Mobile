@@ -1,5 +1,4 @@
 import '../../../../../localization/app_strings.dart';
-import '../../../../core/widgets/mian_text.dart';
 import '../widgets/add_subsidiya_bottom_shit.dart';
 import '../widgets/border_widget.dart';
 import '../widgets/created_time_widget.dart';
@@ -8,21 +7,24 @@ import '../widgets/productivity_indicator_widget.dart';
 import '../widgets/subsidiya_button.dart';
 import '../widgets/add_subsidy_list.dart';
 import '../widgets/switch_card_widget.dart';
+import '../widgets/form_style.dart';
+import 'package:agro_employee_public/src/core/utils/area_format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../../design_system/tokens/colors.dart' as design_colors;
+import 'package:agro_employee_public/design_system/components/banners.dart';
+import 'package:agro_employee_public/design_system/components/controls.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import '../../../../../design_system/tokens/radii.dart';
+import '../../../../../design_system/tokens/motion.dart';
 import '../../../../../design_system/tokens/spacing.dart';
 import '../../../../../design_system/tokens/typography.dart';
 
-import '../../../../core/utils/utils.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/doc_file_row.dart';
+import '../../../../core/widgets/main_button.dart';
+import '../../../../core/widgets/year_wheel_picker.dart';
 
 import '../../../../data/model/plantation/new_plantation_model.dart';
 import '../../vm/detail_vm.dart';
@@ -31,8 +33,13 @@ import '../widgets/detail_text_fild_widget.dart';
 import '../widgets/fruit_button.dart';
 import '../widgets/images_upload_widget.dart';
 import '../../../../core/utils/thousands_separator_input_formatter.dart';
+import '../../../../core/utils/validation_utils.dart';
 import '../../../home/view/pages/home_page.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
+
+final _decimal = decimalFormatter();
+// m³ — 2 знака после запятой, как в edit.
+final _volume = decimalFormatter(decimals: 2);
 
 class DetailPage extends ConsumerStatefulWidget {
   final Map<String, dynamic> model;
@@ -46,28 +53,21 @@ class DetailPageState extends ConsumerState<DetailPage>
     with WidgetsBindingObserver {
   bool _hasLoadedData = false;
 
-  // Ключи полей, к которым бэк реально возвращает field-level ошибки
-  // (подтверждено пробными запросами к /api/plantations/create/ —
-  // {"land_type": [...]}, {"plantation_type": [...]} и т.п.) — маппинг
-  // field_name (ApiErrorParser.parseFieldName) → GlobalKey для
-  // автоскролла+подсветки конкретного инпута вместо общей ошибки формы.
-  final GlobalKey _plantationTypeKey = GlobalKey();
-  final GlobalKey _landTypeKey = GlobalKey();
+  // Ключ поля с ошибкой (DetailVM.erroredField — и проверка формы, и
+  // field-level ошибки бэка вроде {"land_type": [...]}) → GlobalKey для
+  // автоскролла к нему.
+  final Map<String, GlobalKey> _fieldKeys = {};
+  GlobalKey _k(String field) => _fieldKeys.putIfAbsent(field, GlobalKey.new);
 
   void _scrollToErroredField(String? fieldName) {
-    final key = switch (fieldName) {
-      'plantation_type' => _plantationTypeKey,
-      'land_type' => _landTypeKey,
-      _ => null,
-    };
-    if (key?.currentContext == null) return;
+    if (fieldName == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = key!.currentContext;
-      if (ctx == null) return;
+      final ctx = _fieldKeys[fieldName]?.currentContext;
+      if (ctx == null || !ctx.mounted) return;
       Scrollable.ensureVisible(
         ctx,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
+        duration: AppMotion.of(context, AppMotion.page),
+        curve: AppMotion.easeOut,
         alignment: 0.2,
       );
     });
@@ -112,9 +112,8 @@ class DetailPageState extends ConsumerState<DetailPage>
           'longitude': (location['longitude'] as num).toDouble(),
         };
       }
-      debugPrint("✅ DetailPage: Parsed userLocation: $userLocation");
     } catch (e) {
-      debugPrint("❌ DetailPage: Error parsing userLocation: $e");
+      debugPrint("DetailPage: Error parsing userLocation: $e");
       userLocation = null;
     }
 
@@ -124,28 +123,181 @@ class DetailPageState extends ConsumerState<DetailPage>
       collectedAt = DateTime.tryParse(collectedAtRaw);
     }
 
-    debugPrint(
-        "📤 DetailPage: Calling setValue with userLocation: $userLocation");
     final vm = ref.read(detailVM);
     final polygonArea = widget.model["polygonArea"] as double?;
-    debugPrint("📤 DetailPage: polygonArea from model: $polygonArea");
     // Живой autoDispose-инстанс мог пережить прошлую плантацию (быстрая
     // навигация карта→forma→back→forma не всегда успевает пересоздать
     // provider) — сбрасываем форму перед заполнением новыми данными,
     // иначе поля вроде selectedFruit/switches тянутся из прошлой записи.
-    vm.resetForNewPlantation(ref);
+    // setValue только пишет поля (без notify) — сразу, для первого кадра.
     vm.setValue(
         id: widget.model["farmerId"] as int,
         coordinate: widget.model["coordinates"] as List<Coordinate>,
         userLocation: userLocation,
         polygonArea: polygonArea,
         collectedAt: collectedAt);
-    // Загружаем информацию о пользователе (isSpecialUser)
-    vm.loadUserInfo();
-    // Восстанавливаем черновик, если он есть для этого же фермера —
-    // после setValue, чтобы farmerId уже был проставлен для сверки.
-    vm.restoreDraftIfExists();
-    debugPrint("✅ DetailPage: setValue called successfully");
+    // Сброс пишет в провайдеры свитчей и уведомляет слушателей — во время
+    // build Riverpod это запрещает, поэтому после первого кадра.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      vm.resetForNewPlantation(ref);
+      // Загружаем информацию о пользователе (isSpecialUser)
+      vm.loadUserInfo();
+      // Восстанавливаем черновик, если он есть для этого же фермера —
+      // после setValue, чтобы farmerId уже был проставлен для сверки.
+      vm.restoreDraftIfExists(ref).then((restored) {
+        if (restored && mounted) {
+          AppSnackBar.show(context,
+              type: AppBannerType.info,
+              message: vm.lostPhotoRecovered
+                  ? "Saqlangan qoralama va oxirgi rasm tiklandi"
+                  : "Saqlangan qoralama tiklandi");
+        }
+      });
+    });
+  }
+
+  /// Назад с заполненной формой — только после подтверждения.
+  Future<void> _onBack() async {
+    final vm = ref.read(detailVM);
+    // Идёт отправка: выход «без сохранения» соврал бы — запрос всё равно
+    // создаст плантацию или встанет в очередь.
+    if (vm.postLoading) return;
+    if (vm.hasChanges(ref)) {
+      final leave = await confirmFormAction(
+        context,
+        title: "Formadan çiqasizmi?",
+        message: "Kiritilgan maʼlumotlar saqlanmaydi.",
+        confirmLabel: "Çiqiş",
+      );
+      if (!leave) return;
+      await vm.discardDraft();
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _submit() async {
+    final vm = ref.read(detailVM);
+    FocusScope.of(context).unfocus();
+    final validationMessage = vm.validateFields(ref);
+    if (validationMessage != null) {
+      // Ошибки уже под полями: тост их только закрыл бы (и кнопку
+      // отправки). Скролл к первой, TalkBack слышит сводку.
+      HapticFeedback.heavyImpact();
+      revealSheetError(context, _fieldKeys[vm.erroredField],
+          formErrorSummary(vm.errorCount(), validationMessage));
+      return;
+    }
+    final ok = await vm.createPt(ref);
+    if (!mounted) return;
+    if (!ok) {
+      HapticFeedback.heavyImpact();
+      AppSnackBar.error(context,
+          message: vm.errorMessage ?? "Xatolik yuz berdi");
+      _scrollToErroredField(vm.erroredField);
+      return;
+    }
+    HapticFeedback.lightImpact();
+    if (vm.lastSubmitQueued) {
+      AppSnackBar.show(
+        context,
+        type: AppBannerType.info,
+        duration: const Duration(seconds: 6),
+        message: "Internet yöq — maʼlumotlar navbatga qöyildi. Ulaniş "
+            "tiklanganda avtomatik yuboriladi",
+      );
+    } else {
+      AppSnackBar.success(context,
+          message: "Plantatsiya muvaffaqiyatli yaratildi");
+    }
+    // Обновляем список плантаций на главной перед переходом
+    try {
+      ref.read(homePageVM).getPlantationsModel(isLoadMore: false);
+    } catch (_) {}
+    // Создание завершено — стек «карта → форма» больше не нужен.
+    context.go('/');
+  }
+
+  /// Удаление с возможностью отменить из тоста.
+  void _removeWithUndo(VoidCallback? undo, String message) {
+    if (undo == null) return;
+    AppSnackBar.show(
+      context,
+      message: message,
+      actionLabel: "Qaytariş",
+      onAction: undo,
+    );
+  }
+
+  Future<void> _removeReservoir(
+      TextEditingController c, VoidCallback remove) async {
+    if (c.text.trim().isNotEmpty) {
+      final ok = await confirmFormAction(
+        context,
+        title: "Suv havzasini öçiriş",
+        message: "Kiritilgan hajm öçiriladi.",
+        confirmLabel: "Öçiriş",
+      );
+      if (!ok) return;
+    }
+    remove();
+  }
+
+  /// Подпись ошибки под блоком без собственного поля ввода.
+  Widget _errorLine(DetailVM vm, String field, {double indent = 0}) =>
+      FormErrorText(vm.errorFor(field), indent: indent);
+
+  Widget _reservoirFields({
+    required DetailVM vm,
+    required List<TextEditingController> controllers,
+    required String keyPrefix,
+    required void Function(int) remove,
+    required VoidCallback add,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (int index = 0; index < controllers.length; index++) ...[
+          Row(
+            key: _k('${keyPrefix}_$index'),
+            // Кнопка вровень с полем при любом размере шрифта подписи;
+            // ошибка — под строкой, чтобы не сдвигать кнопку.
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: CustomTextFieldWithLabel(
+                  label:
+                      "Hajmi${controllers.length > 1 ? ' (${index + 1})' : ''}",
+                  controller: controllers[index],
+                  onTextChanged: (_) =>
+                      vm.clearFieldError('${keyPrefix}_$index'),
+                  hintText: "Masalan: 500",
+                  suffixText: "m³",
+                  hasError: vm.errorFor('${keyPrefix}_$index') != null,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [_volume],
+                ),
+              ),
+              if (controllers.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12, left: 4),
+                  child: FormRemoveButton(
+                    onPressed: () => _removeReservoir(
+                        controllers[index], () => remove(index)),
+                  ),
+                ),
+            ],
+          ),
+          _errorLine(vm, '${keyPrefix}_$index'),
+        ],
+        TextButton.icon(
+          onPressed: add,
+          icon: const Icon(Icons.add),
+          label: const Text("Yana qöşiş"),
+        ),
+      ],
+    );
   }
 
   @override
@@ -162,540 +314,540 @@ class DetailPageState extends ConsumerState<DetailPage>
     final isReservoirsQoplamali = ref.watch(detailVm.switchReservoirsQoplamali);
     final isInvestmentXorijiy = ref.watch(detailVm.switchInvestmentXorjiy);
     final isInvestmentMahalliy = ref.watch(detailVm.switchInvestmentMahhalliy);
+    final c = context.colors;
 
-    final backgroundColor = context.colors.background;
-    final sectionColor = context.colors.surfaceVariant;
+    // Тип-зависимый выпадающий список (bog/uzumzor/issiqxona) — у всех один
+    // ключ ошибки 'type_choice'.
+    Widget typeChoice(String label, Map<int, String> items, int? value,
+            void Function(int?) onChanged) =>
+        DropdownWithLabel(
+          key: _k('type_choice'),
+          label: label,
+          items: items,
+          hint: "Tanlang",
+          selectedValue: value,
+          errorText: detailVm.errorFor('type_choice'),
+          onChanged: onChanged,
+          required: true,
+        );
 
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      backgroundColor: backgroundColor,
-      appBar: const CustomAppBarWidget(
-          title: "Ma`lumotlarni kiriting", canPop: true),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: Responsive.getMaxContentWidth(context),
-          ),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.only(
-              left: AppSpacing.screenPadding,
-              right: AppSpacing.screenPadding,
-              top: AppSpacing.screenPadding,
-              bottom: MediaQuery.of(context).viewInsets.bottom +
-                  AppSpacing.screenPadding,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
+        resizeToAvoidBottomInset: true,
+        backgroundColor: c.background,
+        appBar: CustomAppBarWidget(
+          title: "Maʼlumotlarni kiriting",
+          canPop: true,
+          onBackPressed: _onBack,
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: Responsive.getMaxContentWidth(context),
             ),
-            child: Container(
-              decoration: BoxDecoration(
-                color: sectionColor,
-                borderRadius: BorderRadius.circular(AppRadii.card),
-                border: context.colors.cardBorder,
-                boxShadow: context.colors.cardShadow,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.cardPadding),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MainText(text: "Bog`ning barpo etilgan vaqti"),
-                    CreatedTime(
-                      selectedDate: detailVm.selectedDate,
-                      setSelectedDate: (date) => detailVm.setSelectedDate(date),
-                    ),
-
-                    DropdownWithLabel(
-                        key: _plantationTypeKey,
-                        label: "Plantatsiya turi",
-                        items: AppLocalizedMaps.plantationTypes,
-                        hint: "plantatsiya turi tanlanmagan",
-                        selectedValue: detailVm.selectedPlantationType,
-                        hasError: detailVm.erroredField == 'plantation_type',
-                        onChanged: (value) {
-                          detailVm.setPlantationType(value);
-                        }),
-                    if (detailVm.selectedPlantationType == 1)
-                      DropdownWithLabel(
-                        items: AppLocalizedMaps.bogTypes,
-                        hint: "bog' turi tanlanmagan",
-                        selectedValue: detailVm.selectedBogType,
-                        onChanged: (value) {
-                          detailVm.setBogType(value);
-                        },
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.all(AppSpacing.screenPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FormSection(children: [
+                    Container(
+                      key: _k('date'),
+                      child: YearWheelPicker(
+                        label: AppStrings.fieldGardenYear,
+                        hint: "Yilni tanlang",
+                        startYear: 1950,
+                        selectedYear: detailVm.selectedDate?.year,
+                        onYearSelected: (year) =>
+                            detailVm.setSelectedDate(DateTime(year)),
+                        errorText: detailVm.errorFor('date'),
+                        required: true,
                       ),
+                    ),
+                    ExcludeSemantics(
+                      child: FormFieldLabel("Plantatsiya turi",
+                          key: _k('plantation_type'), required: true),
+                    ),
+                    // Три варианта — сегменты вместо выпадающего списка.
+                    // Подпись — в каждом сегменте: TalkBack при касании
+                    // читает «Plantatsiya turi, Boğ».
+                    AppSegmentedControl<int>(
+                      segments: AppLocalizedMaps.plantationTypes,
+                      selected: detailVm.selectedPlantationType,
+                      onChanged: detailVm.setPlantationType,
+                      semanticLabel:
+                          "Plantatsiya turi, ${AppStrings.requiredSuffix}",
+                      hasError: detailVm.errorFor('plantation_type') != null,
+                    ),
+                    // Под капсулой 32 dp пустые 8 dp полосы 48 — ошибку
+                    // поднимаем, чтобы не отрывалась от сегментов.
+                    Transform.translate(
+                      offset: const Offset(0, -AppSpacing.sm),
+                      child: _errorLine(detailVm, 'plantation_type'),
+                    ),
+                    const SizedBox(height: AppSpacing.ms),
+                    if (detailVm.selectedPlantationType == 1)
+                      typeChoice("Boğ turi", AppLocalizedMaps.bogTypes,
+                          detailVm.selectedBogType, detailVm.setBogType),
                     if (detailVm.selectedPlantationType == 1 &&
                         detailVm.selectedBogType == 1)
                       DropdownWithLabel(
+                        key: _k('subtype'),
+                        label: "Intensiv boğ turi",
+                        required: true,
                         items: AppLocalizedMaps.bogSubtypes,
-                        hint: "intensiv bog` turi tanlanmagan",
+                        hint: "Tanlang",
                         selectedValue: detailVm.selectedBogSubtype,
-                        onChanged: (value) {
-                          detailVm.setBogSubtype(value);
-                        },
+                        errorText: detailVm.errorFor('subtype'),
+                        onChanged: detailVm.setBogSubtype,
                       ),
                     // 2 = Uzumzor, 3 = Issiqxona (per setup.dart)
                     if (detailVm.selectedPlantationType == 3)
-                      DropdownWithLabel(
-                        hint: "issiqxona turi tanlanmagan",
-                        items: AppLocalizedMaps.issiqxonaTypes,
-                        selectedValue: detailVm.selectedIssiqxonaType,
-                        onChanged: (value) {
-                          detailVm.setIssiqxonaType(value);
-                        },
-                      ),
+                      typeChoice(
+                          "Issiqxona turi",
+                          AppLocalizedMaps.issiqxonaTypes,
+                          detailVm.selectedIssiqxonaType,
+                          detailVm.setIssiqxonaType),
                     if (detailVm.selectedPlantationType == 2)
-                      DropdownWithLabel(
-                        hint: "uzumzor turi tanlanmagan",
-                        items: AppLocalizedMaps.uzumTypes,
-                        selectedValue: detailVm.selectedUzumType,
-                        onChanged: (value) {
-                          detailVm.setUzumType(value);
-                        },
-                      ),
+                      typeChoice("Uzumzor turi", AppLocalizedMaps.uzumTypes,
+                          detailVm.selectedUzumType, detailVm.setUzumType),
                     DropdownWithLabel(
-                      key: _landTypeKey,
+                      key: _k('land_type'),
                       label: "Yer turi",
+                      required: true,
                       items: AppLocalizedMaps.yerTuri,
-                      hint: "yer turini tanlanmagan",
+                      hint: "Tanlang",
                       selectedValue: detailVm.selectedYerType,
-                      hasError: detailVm.erroredField == 'land_type',
+                      errorText: detailVm.errorFor('land_type'),
                       onChanged: (value) {
                         detailVm.setYerType(value);
+                        detailVm.syncPhotoSlots(ref);
                       },
                     ),
-                    SizedBox(height: 10.h),
+                  ]),
+                  FormSection(children: [
                     ProductivityIndicator(
                       value: detailVm.unumdorlikValue,
                       onChanged: detailVm.setUnumdorlikValue,
                     ),
                     CustomTextFieldWithLabel(
+                      key: _k('not_usable_area'),
                       controller: detailVm.notUsableArea,
-                      onTextChanged: (v) => detailVm.setNotUsableArea(
-                        v.replaceAll('-', ''),
-                      ),
-                      hintText: "yaroqsiz maydon kiritilmagan",
-                      label: "Foydalanishga yaroqsiz maydon: GA",
+                      onTextChanged: detailVm.setNotUsableArea,
+                      hintText: "Masalan: 0,5",
+                      label: "Foydalanişga yaroqsiz maydon",
+                      required: true,
+                      suffixText: "ga",
+                      errorText: detailVm.errorFor('not_usable_area'),
                       keyboardType:
-                          TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))
-                      ],
-                      maxLength: 10,
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [_decimal],
                     ),
                     CustomTextFieldWithLabel(
+                      key: _k('empty_area'),
                       controller: detailVm.emptyArea,
-                      onTextChanged: (v) => detailVm.setEmptyArea(
-                        v.replaceAll('-', ''),
-                      ),
-                      hintText: "ochiq maydon kiritilmagan",
-                      label: "Ochiq maydon: GA",
+                      onTextChanged: (_) => detailVm.setEmptyArea(ref),
+                      hintText: "Masalan: 0,5",
+                      label: "Oçiq maydon",
+                      required: true,
+                      suffixText: "ga",
+                      errorText: detailVm.errorFor('empty_area'),
                       keyboardType:
-                          TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))
-                      ],
-                      maxLength: 10,
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [_decimal],
                     ),
-                    Container(
-                      width: double.infinity,
-                      padding: REdgeInsets.all(12),
-                      margin: EdgeInsets.only(bottom: 16.h),
-                      decoration: BoxDecoration(
-                        color: context.colors.surfaceVariant,
-                        borderRadius: BorderRadius.circular(AppRadii.card),
-                        border: Border.all(
-                          color: context.colors.border.withValues(
-                              alpha: context.colors.isDark ? 1 : 0.5),
+                  ]),
+                  FormSection(
+                      key: _k('deal'),
+                      title: "Şartnoma va qaror hujjatlari",
+                      children: [
+                        CustomTextFieldWithLabel(
+                          controller: detailVm.dealNumberController,
+                          onTextChanged: (_) =>
+                              detailVm.clearFieldError('deal'),
+                          hintText: "Raqamni kiriting",
+                          label: "Şartnoma raqami",
+                          maxLength: 50,
+                          textCapitalization: TextCapitalization.characters,
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          MainText(text: "Shartnoma va qaror hujjatlari"),
-                          SizedBox(height: 12.h),
-                          CustomTextFieldWithLabel(
-                            controller: detailVm.dealNumberController,
-                            onTextChanged: (_) {},
-                            hintText: "shartnoma raqami kiritilmagan",
-                            label: "Shartnoma raqami",
-                          ),
-                          SizedBox(height: 8.h),
-                          CreatedTime(
-                            selectedDate: detailVm.dealDate,
-                            setSelectedDate: detailVm.setDealDate,
-                          ),
-                          SizedBox(height: 8.h),
-                          DocFileRow(
-                            label: "Shartnoma fayli (PDF)",
-                            fileUrl: detailVm.dealFilePath,
-                            isUploading: false,
-                            onTap: () async {
-                              final error =
-                                  await detailVm.pickDocFile(isDeal: true);
-                              if (error != null && context.mounted) {
-                                Utils.fireTopSnackBar(error,
-                                    design_colors.AppColors.error, context);
-                              }
-                            },
-                          ),
-                          SizedBox(height: 16.h),
-                          Divider(color: context.colors.border),
-                          SizedBox(height: 4.h),
-                          CustomTextFieldWithLabel(
-                            controller: detailVm.resolutionNumberController,
-                            onTextChanged: (_) {},
-                            hintText: "qaror raqami kiritilmagan",
-                            label: "Qaror raqami",
-                          ),
-                          SizedBox(height: 8.h),
-                          CreatedTime(
-                            selectedDate: detailVm.resolutionDate,
-                            setSelectedDate: detailVm.setResolutionDate,
-                          ),
-                          SizedBox(height: 8.h),
-                          DocFileRow(
-                            label: "Qaror fayli (PDF)",
-                            fileUrl: detailVm.resolutionFilePath,
-                            isUploading: false,
-                            onTap: () async {
-                              final error =
-                                  await detailVm.pickDocFile(isDeal: false);
-                              if (error != null && context.mounted) {
-                                Utils.fireTopSnackBar(error,
-                                    design_colors.AppColors.error, context);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: 16.h),
-                    MainText(text: "Kontur raqamlari"),
-                    SizedBox(height: 10.h),
+                        const FormFieldLabel("Şartnoma sanasi"),
+                        CreatedTime(
+                          selectedDate: detailVm.dealDate,
+                          setSelectedDate: detailVm.setDealDate,
+                          onClear: () => detailVm.setDealDate(null),
+                          semanticLabel: "Şartnoma sanasi",
+                        ),
+                        DocFileRow(
+                          label: "Şartnoma fayli (PDF)",
+                          fileUrl: detailVm.dealFilePath,
+                          isUploading: false,
+                          errorText: detailVm.errorFor('deal'),
+                          onClear: () => detailVm.clearDocFile(isDeal: true),
+                          onTap: () async {
+                            final error =
+                                await detailVm.pickDocFile(isDeal: true);
+                            if (error != null && context.mounted) {
+                              AppSnackBar.error(context, message: error);
+                            }
+                          },
+                        ),
+                        // Линия на шаге формы: 12 над ней и 12 под ней.
+                        Divider(
+                          key: _k('resolution'),
+                          height: 0.5,
+                          thickness: 0.5,
+                          color: c.cardDivider,
+                        ),
+                        const SizedBox(height: AppSpacing.ms),
+                        CustomTextFieldWithLabel(
+                          controller: detailVm.resolutionNumberController,
+                          onTextChanged: (_) =>
+                              detailVm.clearFieldError('resolution'),
+                          hintText: "Raqamni kiriting",
+                          label: "Qaror raqami",
+                          maxLength: 50,
+                          textCapitalization: TextCapitalization.characters,
+                        ),
+                        const FormFieldLabel("Qaror sanasi"),
+                        CreatedTime(
+                          selectedDate: detailVm.resolutionDate,
+                          setSelectedDate: detailVm.setResolutionDate,
+                          onClear: () => detailVm.setResolutionDate(null),
+                          semanticLabel: "Qaror sanasi",
+                        ),
+                        DocFileRow(
+                          label: "Qaror fayli (PDF)",
+                          fileUrl: detailVm.resolutionFilePath,
+                          isUploading: false,
+                          errorText: detailVm.errorFor('resolution'),
+                          onClear: () => detailVm.clearDocFile(isDeal: false),
+                          onTap: () async {
+                            final error =
+                                await detailVm.pickDocFile(isDeal: false);
+                            if (error != null && context.mounted) {
+                              AppSnackBar.error(context, message: error);
+                            }
+                          },
+                        ),
+                      ]),
+                  FormSection(key: _k('kontur'), children: [
                     Row(
+                      // Кнопка вровень с полем при любом размере шрифта
+                      // подписи; ошибка — под строкой.
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
-                          child: TextField(
+                          child: CustomTextFieldWithLabel(
+                            label: AppStrings.konturLabel,
+                            required: true,
                             controller: detailVm.konturInputController,
+                            onTextChanged: (_) =>
+                                detailVm.clearFieldError('kontur'),
+                            onSubmitted: (_) => detailVm.addKonturNumber(),
+                            // С номером «done» оставляет клавиатуру для
+                            // следующего контура, пустое поле — закрывает.
+                            onEditingComplete: () {
+                              if (detailVm.konturInputController.text
+                                  .trim()
+                                  .isEmpty) {
+                                FocusScope.of(context).unfocus();
+                              }
+                            },
+                            hintText: AppStrings.konturHint,
+                            hasError: detailVm.errorFor('kontur') != null,
+                            textInputAction: TextInputAction.done,
+                            textCapitalization: TextCapitalization.characters,
+                            maxLength: 20,
                             inputFormatters: [
                               FilteringTextInputFormatter.allow(
                                   RegExp(r'[0-9a-zA-Z]'))
                             ],
-                            style: AppTypography.input(context).copyWith(
-                              fontSize: 14.sp,
-                              color: context.colors.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: "kontur raqamini kiriting",
-                              filled: true,
-                              fillColor: context.colors.surfaceVariant,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.inputPaddingHorizontal,
-                                vertical: AppSpacing.inputPaddingVertical,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.input),
-                                borderSide: BorderSide(
-                                  color: context.colors.isDark
-                                      ? context.colors.border
-                                      : context.colors.border
-                                          .withValues(alpha: 0.5),
-                                  width: 1.2,
-                                ),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.input),
-                                borderSide: BorderSide(
-                                  color: design_colors.AppColors.accentGreen,
-                                  width: 1.6,
-                                ),
-                              ),
-                              hintStyle:
-                                  AppTypography.bodySmall(context).copyWith(
-                                fontSize: 14.sp,
-                                color: context.colors.textSecondary,
-                              ),
-                              isDense: true,
-                            ),
-                            onSubmitted: (_) => detailVm.addKonturNumber(),
                           ),
                         ),
-                        SizedBox(width: 8.w),
-                        SizedBox(
-                          height: 40.h,
-                          child: ElevatedButton(
+                        const SizedBox(width: AppSpacing.sm),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: FilledButton(
                             onPressed: detailVm.addKonturNumber,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor:
-                                  design_colors.AppColors.accentGreen,
-                              foregroundColor: Colors.white,
-                              elevation: 4,
-                              shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.input),
-                              ),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(AppSpacing.minTouchTarget,
+                                  AppSpacing.minTouchTarget),
                             ),
-                            child: const Text("Qo'shish"),
+                            child: const Text("Qöşiş"),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        for (int i = 0; i < detailVm.konturNumbers.length; i++)
-                          Chip(
-                            label: Text(
-                              detailVm.konturNumbers[i],
-                              style: TextStyle(
-                                color: context.colors.textPrimary,
-                                fontWeight: FontWeight.w500,
+                    _errorLine(detailVm, 'kontur'),
+                    if (detailVm.konturNumbers.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            for (int i = 0;
+                                i < detailVm.konturNumbers.length;
+                                i++)
+                              InputChip(
+                                label: Text(
+                                  detailVm.konturNumbers[i],
+                                  style:
+                                      AppTypography.secondary(context).copyWith(
+                                    color: c.textPrimary,
+                                    fontWeight: FontWeight.w500,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                                onDeleted: () => detailVm.removeKonturAt(i),
+                                deleteButtonTooltipMessage: "Öçiriş",
+                                backgroundColor: formFieldFill(context),
+                                side: BorderSide.none,
+                                shape: const StadiumBorder(),
+                                deleteIcon: Icon(
+                                  Icons.cancel_rounded,
+                                  size: 18,
+                                  color: c.iconSecondary,
+                                ),
                               ),
-                            ),
-                            onDeleted: () => detailVm.removeKonturAt(i),
-                            backgroundColor:
-                                design_colors.AppColors.accentGreenDark,
-                            side: BorderSide(
-                              color: design_colors.AppColors.accentGreen
-                                  .withValues(alpha: 0.5),
-                              width: 1.5,
-                            ),
-                            deleteIcon: Icon(
-                              Icons.close,
-                              size: 18,
-                              color: context.colors.textPrimary,
-                            ),
-                          ),
-                      ],
-                    ),
-                    SizedBox(height: 16.h),
+                          ],
+                        ),
+                      ),
+                  ]),
+                  FormGroupTitle(
+                      key: _k('investment'),
+                      "Investitsiya (kamida bittasi majburiy)"),
+                  // Вровень с заголовком группы над карточками.
+                  _errorLine(detailVm, 'investment', indent: formSectionInset),
+                  // Связанные переключатели — одной карточкой с
+                  // разделителями, как GroupedTile на других экранах.
+                  FormSwitchGroup(children: [
                     CustomSwitchCard(
-                      label: "Xorijiy invitsitsiya",
+                      label: "Xorijiy investitsiya",
                       switchValue: isInvestmentXorijiy,
                       onChanged: (value) {
                         ref
                             .read(detailVm.switchInvestmentXorjiy.notifier)
                             .state = value;
-                        if (!value) {
-                          detailVm.investmentXorijiyAmount.clear();
-                          detailVm.setInvestmentXorijiyAmount("");
-                        }
+                        detailVm.clearFieldError('investment');
                       },
                       childWidgets: [
-                        SizedBox(height: 10.h),
                         CustomTextFieldWithLabel(
+                          key: _k('investment_xorijiy'),
+                          label: "Xorijiy investitsiya miqdori",
                           controller: detailVm.investmentXorijiyAmount,
-                          onTextChanged: detailVm.setInvestmentXorijiyAmount,
-                          hintText: "Xorijiy invitsitsiya miqdori: \$",
+                          onTextChanged: (_) =>
+                              detailVm.clearFieldError('investment_xorijiy'),
+                          hintText: "0",
+                          suffixText: "\$",
+                          errorText: detailVm.errorFor('investment_xorijiy'),
                           keyboardType: TextInputType.number,
                           inputFormatters: [ThousandsSeparatorInputFormatter()],
+                          // 15 цифр + разделители: дальше int/double теряют
+                          // точность.
+                          maxLength: 19,
                         ),
                       ],
                     ),
-                    SizedBox(height: 10.h),
                     CustomSwitchCard(
-                      label: "Mahalliy invitsitsiya",
+                      label: "Mahalliy investitsiya",
                       switchValue: isInvestmentMahalliy,
                       onChanged: (value) {
                         ref
                             .read(detailVm.switchInvestmentMahhalliy.notifier)
                             .state = value;
-                        if (!value) {
-                          detailVm.investmentMahhalliyAmount.clear();
-                          detailVm.setInvestmentMahhalliyAmount("");
-                        }
+                        detailVm.clearFieldError('investment');
                       },
                       childWidgets: [
-                        SizedBox(height: 10.h),
                         CustomTextFieldWithLabel(
+                          key: _k('investment_mahalliy'),
+                          label: "Mahalliy investitsiya miqdori",
                           controller: detailVm.investmentMahhalliyAmount,
-                          onTextChanged: detailVm.setInvestmentMahhalliyAmount,
-                          hintText: "Mahalliy invitsitsiya miqdori: so`m",
+                          onTextChanged: (_) =>
+                              detailVm.clearFieldError('investment_mahalliy'),
+                          hintText: "0",
+                          suffixText: "söm",
+                          errorText: detailVm.errorFor('investment_mahalliy'),
                           keyboardType: TextInputType.number,
                           inputFormatters: [ThousandsSeparatorInputFormatter()],
+                          // 15 цифр + разделители: дальше int/double теряют
+                          // точность.
+                          maxLength: 19,
                         ),
                       ],
                     ),
-                    SizedBox(height: 16.h),
+                  ]),
+                  const SizedBox(height: AppSpacing.md),
+                  FormSwitchGroup(children: [
                     CustomSwitchCard(
-                      label: "Tomchilab sug`oriladimi ?",
+                      label: "Tomçilab suğoriladimi?",
                       switchValue: isTomchi,
                       onChanged: (value) {
                         ref.read(detailVm.switchTomchi.notifier).state = value;
-                        if (!value) {
-                          detailVm.tomchiSystemsArea.clear();
-                          detailVm.setTomchiSystemsArea("");
-                          detailVm.tomchiSystemsCount.clear();
-                          detailVm.setTomchiSystemsCount("");
-                        }
+                        detailVm.syncPhotoSlots(ref);
                       },
                       childWidgets: [
                         BorderWidget(
                           children: [
-                            Padding(
-                              padding: REdgeInsets.only(top: 10),
-                              child: CustomTextFieldWithLabel(
-                                controller: detailVm.tomchiSystemsArea,
-                                onTextChanged: detailVm.setTomchiSystemsArea,
-                                hintText:
-                                    "Tomchilab sug‘oruladigan yer maydoni: GA",
-                                keyboardType: TextInputType.numberWithOptions(
-                                    decimal: true),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                      RegExp(r'[0-9.,]'))
-                                ],
-                                maxLength: 10,
-                              ),
+                            CustomTextFieldWithLabel(
+                              key: _k('tomchi_area'),
+                              label: "Tomçilab suğoriladigan maydon",
+                              controller: detailVm.tomchiSystemsArea,
+                              onTextChanged: (_) =>
+                                  detailVm.clearFieldError('tomchi_area'),
+                              hintText: "0",
+                              suffixText: "ga",
+                              errorText: detailVm.errorFor('tomchi_area'),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              inputFormatters: [_decimal],
                             ),
-                            Padding(
-                              padding: REdgeInsets.only(top: 10),
-                              child: CustomTextFieldWithLabel(
-                                controller: detailVm.tomchiSystemsCount,
-                                onTextChanged: detailVm.setTomchiSystemsCount,
-                                hintText: "Tomchilab sug‘orish tizimlari soni",
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly
-                                ],
-                                maxLength: 6,
-                              ),
-                            )
+                            CustomTextFieldWithLabel(
+                              key: _k('tomchi_count'),
+                              label: "Tomçilab suğoriş tizimlari soni",
+                              controller: detailVm.tomchiSystemsCount,
+                              onTextChanged: (_) =>
+                                  detailVm.clearFieldError('tomchi_count'),
+                              hintText: "0",
+                              suffixText: "ta",
+                              errorText: detailVm.errorFor('tomchi_count'),
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly
+                              ],
+                              maxLength: 6,
+                            ),
                           ],
                         )
                       ],
                     ),
-                    SizedBox(height: 16.h),
                     CustomSwitchCard(
-                      label: "Subsidiya ajratilganmi ?",
+                      key: _k('subsidy'),
+                      label: "Subsidiya ajratilganmi?",
                       switchValue: isSubsidiya,
                       onChanged: (value) {
                         ref.read(detailVm.switchSubsidiya.notifier).state =
                             value;
                       },
                       childWidgets: [
-                        SubsidiyaButton(
-                            viewModel: detailVm,
-                            widget: AddSubsidiyaBottomShit(detailVm: detailVm)),
-                        SizedBox(height: 10.h),
+                        const SubsidiyaButton(widget: AddSubsidiyaBottomShit()),
+                        _errorLine(detailVm, 'subsidy'),
                         AddSubsidyList(
                           selectedList: detailVm.selectedSubsidy,
-                          removeAt: (index) => detailVm.removeSubsidy(index),
+                          removeAt: (index) => _removeWithUndo(
+                              detailVm.removeSubsidy(index),
+                              "Subsidiya öçirildi"),
                         ),
                       ],
                     ),
-                    SizedBox(height: 16.h),
                     CustomSwitchCard(
-                      label: "Shpaller o`rnatilganmi ?",
+                      key: _k('trellis'),
+                      label: "Şpaller örnatilganmi?",
                       switchValue: isTrellis,
                       onChanged: (value) {
                         ref.read(detailVm.switchTrellis.notifier).state = value;
-                        if (!value) {
-                          ref.read(detailVm.switchTrellisTemir.notifier).state =
-                              false;
-                          ref.read(detailVm.switchTrellisBeton.notifier).state =
-                              false;
-                          detailVm.trellisTemirInstalledArea.clear();
-                          detailVm.setTrellisTemirInstalledArea("");
-                          detailVm.trellisTemirCount.clear();
-                          detailVm.setTrellisTemirCount("");
-                          detailVm.trellisBetonInstalledArea.clear();
-                          detailVm.setTrellisBetonInstalledArea("");
-                          detailVm.trellisBetonCount.clear();
-                          detailVm.setTrellisBetonCount("");
-                        }
+                        detailVm.syncPhotoSlots(ref);
+                        // Выключение ничего не стирает: в запрос поля и так
+                        // идут только при включённом свитче.
+                        detailVm.clearFieldError('trellis');
                       },
                       childWidgets: [
                         BorderWidget(
                           children: [
+                            _errorLine(detailVm, 'trellis'),
                             CustomSwitchCard(
-                              label: "Temir shpaller",
+                              label: "Temir şpaller",
                               switchValue: isTrellisTemir,
                               onChanged: (value) {
                                 ref
                                     .read(detailVm.switchTrellisTemir.notifier)
                                     .state = value;
+                                detailVm.clearFieldError('trellis');
                               },
                               childWidgets: [
-                                Padding(
-                                  padding: REdgeInsets.only(top: 10),
-                                  child: CustomTextFieldWithLabel(
-                                    controller:
-                                        detailVm.trellisTemirInstalledArea,
-                                    onTextChanged:
-                                        detailVm.setTrellisTemirInstalledArea,
-                                    hintText:
-                                        "temir shpaller o'rnatilgan maydon: GA",
-                                    keyboardType:
-                                        TextInputType.numberWithOptions(
-                                            decimal: true),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(
-                                          RegExp(r'[0-9.,]'))
-                                    ],
-                                    maxLength: 10,
-                                  ),
+                                CustomTextFieldWithLabel(
+                                  key: _k('trellis_temir_area'),
+                                  label: "Temir şpaller örnatilgan maydon",
+                                  controller:
+                                      detailVm.trellisTemirInstalledArea,
+                                  onTextChanged: (_) => detailVm
+                                      .clearFieldError('trellis_temir_area'),
+                                  hintText: "0",
+                                  suffixText: "ga",
+                                  errorText:
+                                      detailVm.errorFor('trellis_temir_area'),
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  inputFormatters: [_decimal],
                                 ),
-                                Padding(
-                                  padding: REdgeInsets.only(top: 10),
-                                  child: CustomTextFieldWithLabel(
-                                    controller: detailVm.trellisTemirCount,
-                                    onTextChanged:
-                                        detailVm.setTrellisTemirCount,
-                                    hintText: "o'rnatilgan temir shpaller soni",
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly
-                                    ],
-                                    maxLength: 6,
-                                  ),
+                                CustomTextFieldWithLabel(
+                                  key: _k('trellis_temir_count'),
+                                  label: "Örnatilgan temir şpaller soni",
+                                  controller: detailVm.trellisTemirCount,
+                                  onTextChanged: (_) => detailVm
+                                      .clearFieldError('trellis_temir_count'),
+                                  hintText: "0",
+                                  suffixText: "ta",
+                                  errorText:
+                                      detailVm.errorFor('trellis_temir_count'),
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly
+                                  ],
+                                  maxLength: 6,
                                 ),
                               ],
                             ),
-                            SizedBox(height: 10.h),
                             CustomSwitchCard(
-                              label: "Beton shpaller",
+                              label: "Beton şpaller",
                               switchValue: isTrellisBeton,
                               onChanged: (value) {
                                 ref
                                     .read(detailVm.switchTrellisBeton.notifier)
                                     .state = value;
+                                detailVm.clearFieldError('trellis');
                               },
                               childWidgets: [
-                                Padding(
-                                  padding: REdgeInsets.only(top: 10),
-                                  child: CustomTextFieldWithLabel(
-                                    controller:
-                                        detailVm.trellisBetonInstalledArea,
-                                    onTextChanged:
-                                        detailVm.setTrellisBetonInstalledArea,
-                                    hintText:
-                                        "beton shpaller o'rnatilgan maydon: GA ",
-                                    keyboardType:
-                                        TextInputType.numberWithOptions(
-                                            decimal: true),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(
-                                          RegExp(r'[0-9.,]'))
-                                    ],
-                                    maxLength: 10,
-                                  ),
+                                CustomTextFieldWithLabel(
+                                  key: _k('trellis_beton_area'),
+                                  label: "Beton şpaller örnatilgan maydon",
+                                  controller:
+                                      detailVm.trellisBetonInstalledArea,
+                                  onTextChanged: (_) => detailVm
+                                      .clearFieldError('trellis_beton_area'),
+                                  hintText: "0",
+                                  suffixText: "ga",
+                                  errorText:
+                                      detailVm.errorFor('trellis_beton_area'),
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  inputFormatters: [_decimal],
                                 ),
-                                Padding(
-                                  padding: REdgeInsets.only(top: 10),
-                                  child: CustomTextFieldWithLabel(
-                                    controller: detailVm.trellisBetonCount,
-                                    onTextChanged:
-                                        detailVm.setTrellisBetonCount,
-                                    hintText: "o'rnatilgan beton shpaller soni",
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly
-                                    ],
-                                    maxLength: 6,
-                                  ),
+                                CustomTextFieldWithLabel(
+                                  key: _k('trellis_beton_count'),
+                                  label: "Örnatilgan beton şpaller soni",
+                                  controller: detailVm.trellisBetonCount,
+                                  onTextChanged: (_) => detailVm
+                                      .clearFieldError('trellis_beton_count'),
+                                  hintText: "0",
+                                  suffixText: "ta",
+                                  errorText:
+                                      detailVm.errorFor('trellis_beton_count'),
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly
+                                  ],
+                                  maxLength: 6,
                                 ),
                               ],
                             ),
@@ -703,54 +855,19 @@ class DetailPageState extends ConsumerState<DetailPage>
                         )
                       ],
                     ),
-                    SizedBox(height: 16.h),
                     CustomSwitchCard(
-                      label: "Suv havzasi turi",
+                      key: _k('reservoir'),
+                      label: "Suv havzasi bormi?",
                       switchValue: isReservoirs,
                       onChanged: (value) {
                         ref.read(detailVm.switchReservoir.notifier).state =
                             value;
-                        if (!value) {
-                          ref
-                              .read(detailVm.switchReservoirsBeton.notifier)
-                              .state = false;
-                          ref
-                              .read(detailVm.switchReservoirsQoplamali.notifier)
-                              .state = false;
-                          // Очищаем дополнительные контроллеры (кроме основных)
-                          for (int i =
-                                  detailVm.reservoirsBetonliVolumes.length - 1;
-                              i >= 0;
-                              i--) {
-                            final controller =
-                                detailVm.reservoirsBetonliVolumes[i];
-                            if (controller !=
-                                detailVm.reservoirsBetonliVolume) {
-                              controller.dispose();
-                              detailVm.reservoirsBetonliVolumes.removeAt(i);
-                            }
-                          }
-                          for (int i =
-                                  detailVm.reservoirsQoplamaliVolumes.length -
-                                      1;
-                              i >= 0;
-                              i--) {
-                            final controller =
-                                detailVm.reservoirsQoplamaliVolumes[i];
-                            if (controller !=
-                                detailVm.reservoirsQoplamaliVolume) {
-                              controller.dispose();
-                              detailVm.reservoirsQoplamaliVolumes.removeAt(i);
-                            }
-                          }
-                          detailVm.reservoirsBetonliVolume.clear();
-                          detailVm.setReservoirsBetonliVolume("");
-                          detailVm.reservoirsQoplamaliVolume.clear();
-                          detailVm.setReservoirQoplamaliVolume("");
-                        }
+                        detailVm.syncPhotoSlots(ref);
+                        detailVm.clearFieldError('reservoir');
                       },
                       childWidgets: [
                         BorderWidget(children: [
+                          _errorLine(detailVm, 'reservoir'),
                           CustomSwitchCard(
                             label: "Betonli suv havzasi",
                             switchValue: isReservoirsBeton,
@@ -758,64 +875,24 @@ class DetailPageState extends ConsumerState<DetailPage>
                               ref
                                   .read(detailVm.switchReservoirsBeton.notifier)
                                   .state = value;
+                              detailVm.clearFieldError('reservoir');
                               if (value &&
                                   detailVm.reservoirsBetonliVolumes.isEmpty) {
                                 detailVm.initializeReservoirs();
                               }
                             },
                             childWidgets: [
-                              if (isReservoirsBeton) ...[
-                                ...List.generate(
-                                    detailVm.reservoirsBetonliVolumes.length,
-                                    (index) {
-                                  return Padding(
-                                    padding: REdgeInsets.only(
-                                        top: index == 0 ? 10 : 16),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: CustomTextFieldWithLabel(
-                                            controller: detailVm
-                                                    .reservoirsBetonliVolumes[
-                                                index],
-                                            onTextChanged: (_) {},
-                                            hintText: "suv havzasi hajmi m³",
-                                            keyboardType:
-                                                TextInputType.numberWithOptions(
-                                                    decimal: true),
-                                            inputFormatters: [
-                                              FilteringTextInputFormatter.allow(
-                                                  RegExp(r'[0-9.,]'))
-                                            ],
-                                            maxLength: 10,
-                                          ),
-                                        ),
-                                        if (detailVm.reservoirsBetonliVolumes
-                                                .length >
-                                            1)
-                                          IconButton(
-                                            icon: const Icon(
-                                                Icons.delete_outline,
-                                                color: Colors.red),
-                                            onPressed: () => detailVm
-                                                .removeBetonReservoir(index),
-                                          ),
-                                      ],
-                                    ),
-                                  );
-                                }),
-                                Padding(
-                                  padding: REdgeInsets.only(top: 10),
-                                  child: TextButton.icon(
-                                    onPressed: detailVm.addBetonReservoir,
-                                    icon: const Icon(Icons.add),
-                                    label: const Text("Yana qo'shish"),
-                                  ),
+                              if (isReservoirsBeton)
+                                _reservoirFields(
+                                  vm: detailVm,
+                                  controllers:
+                                      detailVm.reservoirsBetonliVolumes,
+                                  keyPrefix: 'reservoir_beton',
+                                  remove: detailVm.removeBetonReservoir,
+                                  add: detailVm.addBetonReservoir,
                                 ),
-                              ],
                             ],
                           ),
-                          SizedBox(height: 10.h),
                           CustomSwitchCard(
                             label: "Qoplamali suv havzasi",
                             switchValue: isReservoirsQoplamali,
@@ -824,359 +901,220 @@ class DetailPageState extends ConsumerState<DetailPage>
                                   .read(detailVm
                                       .switchReservoirsQoplamali.notifier)
                                   .state = value;
+                              detailVm.clearFieldError('reservoir');
                               if (value &&
                                   detailVm.reservoirsQoplamaliVolumes.isEmpty) {
                                 detailVm.initializeReservoirs();
                               }
                             },
                             childWidgets: [
-                              if (isReservoirsQoplamali) ...[
-                                ...List.generate(
-                                    detailVm.reservoirsQoplamaliVolumes.length,
-                                    (index) {
-                                  return Padding(
-                                    padding: REdgeInsets.only(
-                                        top: index == 0 ? 10 : 16),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: CustomTextFieldWithLabel(
-                                            controller: detailVm
-                                                    .reservoirsQoplamaliVolumes[
-                                                index],
-                                            onTextChanged: (_) {},
-                                            hintText: "suv havzasi hajmi m³",
-                                            keyboardType:
-                                                TextInputType.numberWithOptions(
-                                                    decimal: true),
-                                            inputFormatters: [
-                                              FilteringTextInputFormatter.allow(
-                                                  RegExp(r'[0-9.,]'))
-                                            ],
-                                            maxLength: 10,
-                                          ),
-                                        ),
-                                        if (detailVm.reservoirsQoplamaliVolumes
-                                                .length >
-                                            1)
-                                          Padding(
-                                            padding: REdgeInsets.only(left: 8),
-                                            child: IconButton(
-                                              icon: const Icon(
-                                                  Icons.delete_outline,
-                                                  color: Colors.red),
-                                              onPressed: () => detailVm
-                                                  .removeQoplamaliReservoir(
-                                                      index),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  );
-                                }),
-                                Padding(
-                                  padding: REdgeInsets.only(top: 10),
-                                  child: TextButton.icon(
-                                    onPressed: detailVm.addQoplamaliReservoir,
-                                    icon: const Icon(Icons.add),
-                                    label: const Text("Yana qo'shish"),
-                                  ),
+                              if (isReservoirsQoplamali)
+                                _reservoirFields(
+                                  vm: detailVm,
+                                  controllers:
+                                      detailVm.reservoirsQoplamaliVolumes,
+                                  keyPrefix: 'reservoir_qoplamali',
+                                  remove: detailVm.removeQoplamaliReservoir,
+                                  add: detailVm.addQoplamaliReservoir,
                                 ),
-                              ],
                             ],
                           ),
                         ])
                       ],
                     ),
-                    SizedBox(height: 16.h),
                     CustomSwitchCard(
-                      label: "Unumdormi ?",
+                      label: "Unumdormi?",
                       switchValue: isFertile,
                       onChanged: (value) {
                         ref.read(detailVm.switchIsFertile.notifier).state =
                             value;
                       },
                     ),
-                    SizedBox(height: 16.h),
-                    FruitButton(),
-                    AddFruitArea(
-                      selectedDetails: detailVm.selectedDetails,
-                      removeDetailAt: (index) => detailVm.removeDetailAt(index),
-                      selectedDetails2: detailVm.selectedFruitVerityRoot,
-                    ),
-                    MainText(text: "Bog`ning rasmlarini yuklang"),
-                    SizedBox(height: 8.h),
-                    // Photo requirements indicator
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final requiredPhotos =
-                            detailVm.calculateMinimumPhotosRequired(ref);
-                        final itemCount = requiredPhotos > 4
-                            ? requiredPhotos
-                            : 4; // Минимум 4 поля
-                        // Подсчитываем все загруженные фотографии (проверяем все поля до itemCount)
-                        final uploadedPhotos =
-                            List.generate(itemCount, (i) => i)
-                                .where((i) => detailVm.getImageFile(i) != null)
-                                .length;
-                        final isComplete = uploadedPhotos >= requiredPhotos;
-
-                        return Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                            vertical: AppSpacing.sm,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isComplete
-                                ? design_colors.AppColors.success
-                                    .withValues(alpha: 0.1)
-                                : design_colors.AppColors.warning
-                                    .withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: isComplete
-                                  ? design_colors.AppColors.success
-                                  : design_colors.AppColors.warning,
+                  ]),
+                  const SizedBox(height: AppSpacing.md),
+                  FormSection(
+                    key: _k('fruit'),
+                    padding: EdgeInsets.zero,
+                    children: [
+                      const FruitButton(),
+                      // Секция без полей — вровень с текстом строки «добавить».
+                      _errorLine(detailVm, 'fruit', indent: formSectionInset),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                            formSectionInset,
+                            0,
+                            formSectionInset,
+                            detailVm.selectedDetails.isEmpty
+                                ? 0
+                                : formSectionInset),
+                        child: AddFruitArea(
+                          selectedDetails: detailVm.selectedDetails,
+                          removeDetailAt: (index) => _removeWithUndo(
+                              detailVm.removeDetailAt(index),
+                              "Meva maydoni öçirildi"),
+                          onEdit: (index) => editFruitArea(context, ref, index),
+                        ),
+                      ),
+                    ],
+                  ),
+                  FormSection(
+                      key: _k('photos'),
+                      title: "Plantatsiya rasmlarini yuklang",
+                      children: [
+                        Builder(builder: (context) {
+                          final requiredPhotos =
+                              detailVm.calculateMinimumPhotosRequired(ref);
+                          final base = requiredPhotos > 4 ? requiredPhotos : 4;
+                          // Слоты: все фото, включая дополнительные, и всегда
+                          // один пустой после последнего. Счётчик — только
+                          // обязательные.
+                          final filled = detailVm.requiredPhotoCount(ref);
+                          final next = detailVm.lastPhotoSlot + 2;
+                          final itemCount = base > next ? base : next;
+                          final isComplete =
+                              detailVm.firstMissingPhotoSlot(ref) == null;
+                          final tone = isComplete
+                              ? c.statusApprovedText
+                              : c.statusPendingText;
+                          // При ошибке её текст заменяет подсказку-счётчик.
+                          final hasError = detailVm.errorFor('photos') != null;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (!hasError)
+                                Row(
+                                  children: [
+                                    Icon(
+                                      isComplete
+                                          ? Icons.check_circle_rounded
+                                          : Icons.info_outline_rounded,
+                                      size: 20,
+                                      color: tone,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        isComplete
+                                            ? 'Barça rasmlar yuklandi'
+                                            : 'Kamida $requiredPhotos ta rasm yuklang ($filled/$requiredPhotos)',
+                                        style: AppTypography.secondary(context)
+                                            .copyWith(
+                                          color: c.textSecondary,
+                                          fontWeight: FontWeight.w500,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              _errorLine(detailVm, 'photos'),
+                              const SizedBox(height: AppSpacing.ms),
+                              ImageUploadListWidget(
+                                showImagePicker: detailVm.showImagePicker,
+                                getImageFile: detailVm.getImageFile,
+                                removeImage: detailVm.removeImage,
+                                getPhotoDescription: (index) =>
+                                    detailVm.getPhotoDescription(index, ref),
+                                pickImageFromGallery:
+                                    detailVm.pickImageFromGallery,
+                                pickImageFromCamera:
+                                    detailVm.pickImageFromCamera,
+                                itemCount: itemCount,
+                                isSpecialUser: detailVm.isSpecialUser,
+                                errorSlot: hasError
+                                    ? detailVm.firstMissingPhotoSlot(ref)
+                                    : null,
+                              ),
+                              const SizedBox(height: AppSpacing.ms),
+                            ],
+                          );
+                        }),
+                      ]),
+                  // Общая площадь и живая сверка с площадью полигона
+                  FormSection(
+                    key: _k('area'),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 14),
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              "Umumiy maydon",
+                              style: AppTypography.bodyLarge(context)
+                                  .copyWith(color: c.textPrimary),
                             ),
                           ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isComplete
-                                    ? Icons.check_circle
-                                    : Icons.info_outline,
-                                size: 20.sp,
-                                color: isComplete
-                                    ? design_colors.AppColors.success
-                                    : design_colors.AppColors.warning,
-                              ),
-                              SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Text(
-                                  isComplete
-                                      ? 'Barcha rasmlar yuklandi'
-                                      : 'Kamida $requiredPhotos ta rasm yuklang ($uploadedPhotos/$requiredPhotos)',
-                                  style: TextStyle(
-                                    fontSize: 12.sp,
-                                    color: isComplete
-                                        ? design_colors.AppColors.success
-                                        : design_colors.AppColors.warning,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    SizedBox(height: 12.h),
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final requiredPhotos =
-                            detailVm.calculateMinimumPhotosRequired(ref);
-                        final base = requiredPhotos > 4 ? requiredPhotos : 4;
-                        // Count filled slots and always offer one extra empty
-                        // slot beyond the last filled one so the user can keep
-                        // adding photos past the minimum.
-                        int filled = 0;
-                        for (int i = 0; i < base; i++) {
-                          if (detailVm.getImageFile(i) != null) filled++;
-                        }
-                        final itemCount =
-                            base > (filled + 1) ? base : filled + 1;
-                        return ImageUploadListWidget(
-                          showImagePicker: detailVm.showImagePicker,
-                          getImageFile: detailVm.getImageFile,
-                          removeImage: detailVm.removeImage,
-                          getPhotoDescription: (index) =>
-                              detailVm.getPhotoDescription(index, ref),
-                          pickImageFromGallery: detailVm.pickImageFromGallery,
-                          pickImageFromCamera: detailVm.pickImageFromCamera,
-                          itemCount: itemCount,
-                          isSpecialUser: detailVm.isSpecialUser,
-                        );
-                      },
-                    ),
-                    SizedBox(height: 16.h),
-                    // Отображение общей площади после загрузки изображений
-                    Consumer(
-                      builder: (context, ref, child) {
-                        return Container(
-                          padding: EdgeInsets.all(16.h),
-                          decoration: BoxDecoration(
-                            color: design_colors.AppColors.accentGreen,
-                            borderRadius: BorderRadius.circular(16.r),
-                            border: Border.all(
-                              color: design_colors.AppColors.accentGreenLight
-                                  .withValues(alpha: 0.5),
-                              width: 2,
+                          Text(
+                            formatHectares(detailVm.getTotalArea(ref)),
+                            style: AppTypography.title(context).copyWith(
+                              color: c.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: design_colors.AppColors.accentGreen
-                                    .withValues(alpha: 0.3),
-                                blurRadius: 8,
-                                spreadRadius: 0,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  "Umumiy maydon:",
-                                  style: TextStyle(
-                                    fontSize: 15.sp,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 8.w),
-                              Flexible(
-                                flex: 2,
-                                child: Text(
-                                  "${detailVm.getTotalArea(ref).toStringAsFixed(1)} GA",
-                                  style: TextStyle(
-                                    fontSize: 18.sp,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                  textAlign: TextAlign.end,
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.xxl),
-                    MainText(text: "Izohlar (ixtiyoriy)"),
-                    SizedBox(height: 10.h),
-                    TextField(
-                      controller: detailVm.commentsController,
-                      maxLines: 4,
-                      keyboardType: TextInputType.multiline,
-                      textInputAction: TextInputAction.newline,
-                      inputFormatters: [
-                        // Разрешаем буквы (латиница, кириллица, узбекские символы), цифры, пробелы и основные знаки препинания
-                        // Запрещаем специальные символы: < > { } [ ] | \ / & % $ # @ * ^ ~ ` и другие
-                        FilteringTextInputFormatter.allow(RegExp(
-                            r"[a-zA-Zа-яА-ЯёЁўЎқҚғҒҳҲ0-9\s.,!?:;\-''" "()]")),
-                      ],
-                      style: AppTypography.input(context).copyWith(
-                        fontSize: 14.sp,
-                        color: context.colors.textPrimary,
+                        ],
                       ),
-                      decoration: InputDecoration(
-                        hintText:
-                            "Izoh kiriting (qo'shiladi yaratilgandan keyin)",
-                        filled: true,
-                        fillColor: context.colors.surfaceVariant,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.inputPaddingHorizontal,
-                          vertical: AppSpacing.inputPaddingVertical,
+                      if (detailVm.polygonArea != null &&
+                          detailVm.polygonArea! > 0)
+                        Text(
+                          "Poligon maydoni: ${formatHectares(detailVm.polygonArea!)}",
+                          style: AppTypography.secondary(context)
+                              .copyWith(color: c.textTertiary),
                         ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.input),
-                          borderSide: BorderSide(
-                            color: context.colors.isDark
-                                ? context.colors.border
-                                : context.colors.border.withValues(alpha: 0.5),
-                            width: 1.2,
+                      if (detailVm.areaMismatchPercent(ref) case final diff?)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            "Farq ${DetailVM.formatPercent(diff)}% — 15% dan oşmasligi kerak",
+                            style: AppTypography.secondary(context)
+                                .copyWith(color: c.statusPendingText),
                           ),
                         ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.input),
-                          borderSide: BorderSide(
-                            color: design_colors.AppColors.accentGreen,
-                            width: 1.6,
-                          ),
-                        ),
-                        hintStyle: AppTypography.bodySmall(context).copyWith(
-                          fontSize: 14.sp,
-                          color: context.colors.textSecondary,
-                        ),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxl),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: detailVm.postLoading
-                            ? null
-                            : () async {
-                                String? validationMessage =
-                                    detailVm.validateFields(ref);
-                                if (validationMessage == null) {
-                                  final responseServer =
-                                      await detailVm.createPt(ref);
-                                  if (responseServer && context.mounted) {
-                                    Utils.fireTopSnackBar(
-                                        detailVm.errorMessage ?? "",
-                                        design_colors.AppColors.accentGreen,
-                                        context,
-                                        duration: const Duration(seconds: 5));
-
-                                    // Обновляем список плантаций на главной странице перед переходом
-                                    try {
-                                      // Получаем доступ к HomePageVm через provider
-                                      final homeVM = ref.read(homePageVM);
-                                      homeVM.getPlantationsModel(
-                                          isLoadMore: false);
-                                    } catch (e) {
-                                      // Если не удалось обновить, продолжаем без обновления
-                                    }
-
-                                    context.go('/');
-                                  } else {
-                                    if (context.mounted) {
-                                      Utils.fireTopSnackBar(
-                                          detailVm.errorMessage ??
-                                              "Xatolik yuz berdi",
-                                          design_colors.AppColors.error,
-                                          context);
-                                      _scrollToErroredField(
-                                          detailVm.erroredField);
-                                    }
-                                  }
-                                } else {
-                                  Utils.fireTopSnackBar(validationMessage,
-                                      design_colors.AppColors.error, context);
-                                }
-                              },
-                        icon: detailVm.postLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white),
-                                ),
-                              )
-                            : const Icon(Icons.upload_outlined, size: 20),
-                        label: Text(
-                          detailVm.postLoading
-                              ? "Yuklanyapti..."
-                              : "Ma'lumotlarni yuklash",
-                        ),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.lg,
-                          ),
-                          backgroundColor: design_colors.AppColors.accentGreen,
+                    ],
+                  ),
+                  FormSection(
+                    children: [
+                      MergeSemantics(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const FormFieldLabel("Izoh"),
+                            TextField(
+                              controller: detailVm.commentsController,
+                              maxLines: 4,
+                              maxLength: 1000,
+                              textCapitalization: TextCapitalization.sentences,
+                              keyboardType: TextInputType.multiline,
+                              textInputAction: TextInputAction.newline,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(
+                                    ValidationUtils.commentCharsetFormatter),
+                              ],
+                              style: AppTypography.input(context)
+                                  .copyWith(color: c.textPrimary),
+                              decoration: formInputDecoration(context,
+                                  hintText:
+                                      "Plantatsiya yaratilgaç izoh sifatida qöşiladi"),
+                            ),
+                          ],
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  SafeArea(
+                    top: false,
+                    child: MainButton(
+                      text: "Maʼlumotlarni yuboriş",
+                      isLoading: detailVm.postLoading,
+                      onTap: _submit,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

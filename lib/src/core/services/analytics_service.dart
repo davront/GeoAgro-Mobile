@@ -1,4 +1,5 @@
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 
 class AnalyticsService {
   static final FirebaseAnalytics _analytics = FirebaseAnalytics.instance;
@@ -28,4 +29,15 @@ class AnalyticsService {
 
   static Future<void> setUserId(int userId) =>
       _analytics.setUserId(id: userId.toString());
+
+  /// При выходе: события и краши больше не приписываются прошлому
+  /// пользователю. Best-effort — Firebase может быть не инициализирован.
+  static Future<void> clearUser() async {
+    try {
+      await _analytics.setUserId(id: null);
+    } catch (_) {}
+    try {
+      await FirebaseCrashlytics.instance.setUserIdentifier('');
+    } catch (_) {}
+  }
 }

@@ -1,22 +1,11 @@
 import 'package:flutter/material.dart';
-import '../theme/colors.dart';
-import '../theme/spacing.dart';
-import '../theme/radius.dart';
-import '../theme/typography.dart';
-import 'buttons.dart';
+import '../tokens/colors.dart';
+import '../tokens/radii.dart';
+import '../tokens/spacing.dart';
+import '../tokens/typography.dart';
 
-/// Design System Banner Components
-/// 
-/// Inline notifications for feedback:
-/// - AppBanner - Base banner
-/// - AppErrorBanner - Error message with retry
-/// - AppWarningBanner - Warning message
-/// - AppInfoBanner - Info message
-/// - AppSuccessBanner - Success message
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// BASE BANNER
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+/// Тосты внизу экрана. Заливки держат белый текст ≥4,5:1:
+/// error #DC2626 4,8 · warning #B45309 5,0 · info #0369A1 5,9 · success #0F7A36 5,4.
 
 enum AppBannerType {
   error,
@@ -25,279 +14,16 @@ enum AppBannerType {
   success,
 }
 
-class AppBanner extends StatelessWidget {
-  final AppBannerType type;
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final VoidCallback? onDismiss;
-  final EdgeInsetsGeometry? margin;
-  final IconData? icon;
-
-  const AppBanner({
-    super.key,
-    required this.type,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-    this.onDismiss,
-    this.margin,
-    this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final config = _getBannerConfig(type);
-
-    return Container(
-      margin: margin ?? const EdgeInsets.all(AppSpacing.md),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: config.backgroundColor,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(
-          color: config.borderColor,
-          width: 1,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Icon
-          Icon(
-            icon ?? config.icon,
-            size: 24,
-            color: config.iconColor,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          
-          // Content
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  message,
-                  style: AppTypography.bodyMedium(context).copyWith(
-                    color: config.textColor,
-                  ),
-                ),
-                
-                if (actionLabel != null && onAction != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  AppButtonText(
-                    text: actionLabel!,
-                    onPressed: onAction,
-                    padding: EdgeInsets.zero,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          
-          // Dismiss button
-          if (onDismiss != null) ...[
-            const SizedBox(width: AppSpacing.sm),
-            IconButton(
-              icon: Icon(
-                Icons.close,
-                size: 20,
-                color: config.iconColor,
-              ),
-              onPressed: onDismiss,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(
-                minWidth: 32,
-                minHeight: 32,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  _BannerConfig _getBannerConfig(AppBannerType type) {
-    switch (type) {
-      case AppBannerType.error:
-        return _BannerConfig(
-          backgroundColor: AppColors.error.withValues(alpha: 0.1),
-          borderColor: AppColors.error.withValues(alpha: 0.3),
-          textColor: AppColors.errorDark,
-          iconColor: AppColors.error,
-          icon: Icons.error_outline,
-        );
-      case AppBannerType.warning:
-        return _BannerConfig(
-          backgroundColor: AppColors.warning.withValues(alpha: 0.1),
-          borderColor: AppColors.warning.withValues(alpha: 0.3),
-          textColor: AppColors.warningDark,
-          iconColor: AppColors.warning,
-          icon: Icons.warning_amber_outlined,
-        );
-      case AppBannerType.info:
-        return _BannerConfig(
-          backgroundColor: AppColors.info.withValues(alpha: 0.1),
-          borderColor: AppColors.info.withValues(alpha: 0.3),
-          textColor: AppColors.infoDark,
-          iconColor: AppColors.info,
-          icon: Icons.info_outline,
-        );
-      case AppBannerType.success:
-        return _BannerConfig(
-          backgroundColor: AppColors.success.withValues(alpha: 0.1),
-          borderColor: AppColors.success.withValues(alpha: 0.3),
-          textColor: AppColors.successDark,
-          iconColor: AppColors.success,
-          icon: Icons.check_circle_outline,
-        );
-    }
-  }
-}
-
-class _BannerConfig {
-  final Color backgroundColor;
-  final Color borderColor;
-  final Color textColor;
-  final Color iconColor;
-  final IconData icon;
-
-  _BannerConfig({
-    required this.backgroundColor,
-    required this.borderColor,
-    required this.textColor,
-    required this.iconColor,
-    required this.icon,
-  });
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// SPECIALIZED BANNERS
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-class AppErrorBanner extends StatelessWidget {
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onRetry;
-  final VoidCallback? onDismiss;
-  final EdgeInsetsGeometry? margin;
-
-  const AppErrorBanner({
-    super.key,
-    required this.message,
-    this.actionLabel,
-    this.onRetry,
-    this.onDismiss,
-    this.margin,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBanner(
-      type: AppBannerType.error,
-      message: message,
-      actionLabel: actionLabel ?? (onRetry != null ? "Qayta urinish" : null),
-      onAction: onRetry,
-      onDismiss: onDismiss,
-      margin: margin,
-    );
-  }
-}
-
-class AppWarningBanner extends StatelessWidget {
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final VoidCallback? onDismiss;
-  final EdgeInsetsGeometry? margin;
-
-  const AppWarningBanner({
-    super.key,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-    this.onDismiss,
-    this.margin,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBanner(
-      type: AppBannerType.warning,
-      message: message,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      onDismiss: onDismiss,
-      margin: margin,
-    );
-  }
-}
-
-class AppInfoBanner extends StatelessWidget {
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final VoidCallback? onDismiss;
-  final EdgeInsetsGeometry? margin;
-
-  const AppInfoBanner({
-    super.key,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-    this.onDismiss,
-    this.margin,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBanner(
-      type: AppBannerType.info,
-      message: message,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      onDismiss: onDismiss,
-      margin: margin,
-    );
-  }
-}
-
-class AppSuccessBanner extends StatelessWidget {
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final VoidCallback? onDismiss;
-  final EdgeInsetsGeometry? margin;
-
-  const AppSuccessBanner({
-    super.key,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-    this.onDismiss,
-    this.margin,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBanner(
-      type: AppBannerType.success,
-      message: message,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      onDismiss: onDismiss,
-      margin: margin,
-    );
-  }
-}
-
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // SNACKBAR HELPERS
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 class AppSnackBar {
-  static void show(
+  /// Единственный тост приложения. Новый сразу заменяет текущий;
+  /// контекст после await может быть уже снят — тогда молча выходим.
+  /// Тост с действием тоже закрывается по [duration]; с TalkBack он ждёт
+  /// действия, иначе до кнопки не успеть добраться.
+  static ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? show(
     BuildContext context, {
     required String message,
     AppBannerType type = AppBannerType.info,
@@ -305,9 +31,14 @@ class AppSnackBar {
     VoidCallback? onAction,
     Duration duration = const Duration(seconds: 4),
   }) {
+    if (!context.mounted) return null;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return null;
     final config = _getSnackBarConfig(type);
-    
-    ScaffoldMessenger.of(context).showSnackBar(
+    final hasAction = actionLabel != null && onAction != null;
+
+    messenger.hideCurrentSnackBar();
+    return messenger.showSnackBar(
       SnackBar(
         content: Row(
           children: [
@@ -316,11 +47,12 @@ class AppSnackBar {
               color: config.iconColor,
               size: 20,
             ),
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpacing.ms),
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(color: AppColors.white),
+                style: AppTypography.secondary(context)
+                    .copyWith(color: AppColors.white),
               ),
             ),
           ],
@@ -334,9 +66,10 @@ class AppSnackBar {
               )
             : null,
         duration: duration,
+        persist: hasAction && MediaQuery.accessibleNavigationOf(context),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadii.input),
         ),
       ),
     );
@@ -412,7 +145,7 @@ class AppSnackBar {
         );
       case AppBannerType.success:
         return _SnackBarConfig(
-          backgroundColor: AppColors.success,
+          backgroundColor: AppColors.accentGreenDark,
           iconColor: AppColors.white,
           icon: Icons.check_circle_outline,
         );

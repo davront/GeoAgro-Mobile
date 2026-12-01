@@ -1,9 +1,11 @@
 import 'package:agro_employee_public/src/feature/home/view/pages/natification_page.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../design_system/tokens/motion.dart';
+
 import '../../feature/fermers/view/pages/farmer_plantations_page.dart';
-import '../../feature/fermers/view/pages/test_plantations_page.dart';
 import '../../feature/edit/view/page/edit_page.dart';
 import '../../feature/edit/view/page/edit_remote_page.dart';
 import '../setting/setup.dart';
@@ -15,8 +17,8 @@ import '../../feature/home/view/pages/plantation_view_page.dart';
 import '../../feature/home/view/pages/pending_page.dart';
 import '../../feature/auth/view/pages/login_page.dart';
 import '../../feature/fermers/view/pages/fermers_page.dart';
-// import '../../feature/home/view/pages/description_page.dart';
 import '../../feature/detail_page/view/pages/detail_page.dart';
+import '../../data/model/plantation/new_plantation_model.dart';
 import '../../feature/fermers/view/pages/fermer_create_page.dart';
 import '../../feature/fermers/view/pages/fermer_edit_page.dart';
 import '../../feature/google_map/view/pages/create_map_page.dart';
@@ -30,26 +32,69 @@ import '../../../dev/dev_menu_page.dart';
 
 GlobalKey<NavigatorState> parentNavigatorKey = GlobalKey<NavigatorState>();
 
+/// Карточка плантации раскрывается «зумом»: растёт из 0.92 и
+/// проявляется; без анимаций — простой fade.
+Page<dynamic> zoomTransitionPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<Object>(
+    key: state.pageKey,
+    transitionDuration: AppMotion.page,
+    reverseTransitionDuration: AppMotion.pageReverse,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      if (MediaQuery.of(context).disableAnimations) {
+        return FadeTransition(opacity: curved, child: child);
+      }
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween(begin: 0.92, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+    // Стёкла экрана размываются одним проходом (GlassSurface).
+    child: BackdropGroup(child: child),
+  );
+}
+
+/// Экран въезжает справа, уходящий сдвигается влево на треть;
+/// без анимаций — fade.
 Page<dynamic> customEachTransitionAnimation(
     BuildContext context, GoRouterState state, Widget child) {
   return CustomTransitionPage<Object>(
-    transitionsBuilder: (
-      BuildContext context,
-      Animation<double> animation,
-      Animation<double> secondaryAnimation,
-      Widget child,
-    ) {
-      var begin = const Offset(1.0, 0.0); // From right
-      var end = Offset.zero;
-      var tween = Tween(begin: begin, end: end);
-      var offsetAnimation = animation.drive(tween);
-
+    key: state.pageKey,
+    transitionDuration: AppMotion.page,
+    reverseTransitionDuration: AppMotion.pageReverse,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      if (MediaQuery.of(context).disableAnimations) {
+        return FadeTransition(opacity: curved, child: child);
+      }
+      final pushedAway = CurvedAnimation(
+        parent: secondaryAnimation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
       return SlideTransition(
-        position: offsetAnimation,
-        child: child,
+        position: Tween(begin: Offset.zero, end: const Offset(-0.3, 0))
+            .animate(pushedAway),
+        child: SlideTransition(
+          position: Tween(begin: const Offset(1, 0), end: Offset.zero)
+              .animate(curved),
+          child: child,
+        ),
       );
     },
-    child: child,
+    // Стёкла экрана размываются одним проходом (GlassSurface).
+    child: BackdropGroup(child: child),
   );
 }
 
@@ -78,23 +123,36 @@ final class RouterConfigService {
     // debugLogDiagnostics: true,
     navigatorKey: parentNavigatorKey,
     initialLocation: _initialLocation,
+    // MainActivity экспортирована: маршрут из intent (extra `route`) не
+    // должен перебивать initialLocation, а без токена пускаем только на логин.
+    overridePlatformDefaultLocation: true,
+    redirect: (context, state) {
+      final path = state.matchedLocation;
+      if (accessToken != null || path == AppRouteNames.login) return null;
+      if (kDebugMode && path == '/dev-menu') return null;
+      return AppRouteNames.login;
+    },
     routes: <RouteBase>[
-      // Dev Menu (only in debug mode)
-      GoRoute(
-        path: '/dev-menu',
-        builder: (context, state) => const DevMenuPage(),
-      ),
+      // Dev Menu: kDebugMode — константа, в release маршрут и DevMenuPage
+      // вырезает tree-shaking.
+      if (kDebugMode)
+        GoRoute(
+          path: '/dev-menu',
+          builder: (context, state) => const DevMenuPage(),
+        ),
 
       // Login
       GoRoute(
         path: AppRouteNames.login,
-        builder: (context, state) => const LoginPage(),
+        pageBuilder: (context, state) =>
+            customEachTransitionAnimation(context, state, const LoginPage()),
       ),
 
       // Home
       GoRoute(
         path: AppRouteNames.home,
-        builder: (context, state) => const HomePage(),
+        pageBuilder: (context, state) =>
+            customEachTransitionAnimation(context, state, const HomePage()),
         routes: [
           // Approved Plantations Page
           GoRoute(
@@ -116,18 +174,28 @@ final class RouterConfigService {
           ),
           GoRoute(
             path: AppRouteNames.plantationView,
-            pageBuilder: (context, state) => customEachTransitionAnimation(
-              context,
+            redirect: _requireIntExtra,
+            pageBuilder: (context, state) => zoomTransitionPage(
               state,
               PlantationViewPage(id: state.extra as int),
             ),
           ),
           GoRoute(
             path: AppRouteNames.plantationMapView,
+            redirect: (context, state) => state.extra is int ||
+                    state.extra is (int, Map<String, dynamic>?)
+                ? null
+                : AppRouteNames.home,
             pageBuilder: (context, state) => customEachTransitionAnimation(
               context,
               state,
-              PlantationMapViewPage(plantationId: state.extra as int),
+              // extra: id или (id, JSON детали) — с мини-карты.
+              switch (state.extra) {
+                (int id, Map<String, dynamic>? detail) =>
+                  PlantationMapViewPage(plantationId: id, detailJson: detail),
+                final extra =>
+                  PlantationMapViewPage(plantationId: extra as int),
+              },
             ),
           ),
           // Recheck (Rejected) Plantations Page
@@ -162,6 +230,7 @@ final class RouterConfigService {
               // Edit Farmer page
               GoRoute(
                 path: AppRouteNames.editFarmer,
+                redirect: _requireIntExtra,
                 pageBuilder: (context, state) => customEachTransitionAnimation(
                     context,
                     state,
@@ -174,9 +243,6 @@ final class RouterConfigService {
                 pageBuilder: (context, state) {
                   final farmerId =
                       int.tryParse(state.uri.queryParameters['id'] ?? '0') ?? 0;
-                  final farmerInn =
-                      int.tryParse(state.uri.queryParameters['inn'] ?? '0') ??
-                          0;
                   final farmerName =
                       state.uri.queryParameters['name'] ?? 'Fermer';
                   return customEachTransitionAnimation(
@@ -185,27 +251,6 @@ final class RouterConfigService {
                     FarmerPlantationsPage(
                       farmerId:
                           farmerId, // Идёт в API: /api/mymap/plantations/?farmer_id=
-                      farmerInn: farmerInn,
-                      farmerName: farmerName,
-                    ),
-                  );
-                },
-              ),
-
-              // Test Plantations page
-              GoRoute(
-                path: AppRouteNames.testPlantations,
-                pageBuilder: (context, state) {
-                  final farmerInn =
-                      int.tryParse(state.uri.queryParameters['inn'] ?? '0') ??
-                          0;
-                  final farmerName =
-                      state.uri.queryParameters['name'] ?? 'Fermer';
-                  return customEachTransitionAnimation(
-                    context,
-                    state,
-                    TestPlantationsPage(
-                      farmerInn: farmerInn,
                       farmerName: farmerName,
                     ),
                   );
@@ -229,6 +274,12 @@ final class RouterConfigService {
               // Google Map
               GoRoute(
                 path: AppRouteNames.googleMaps,
+                // Redirect родителя срабатывает и для detailPage (тот же
+                // extra-Map) — дочерний маршрут проверяет свой extra сам.
+                redirect: (context, state) =>
+                    state.uri.path != state.matchedLocation
+                        ? null
+                        : _requireIntExtra(context, state),
                 pageBuilder: (context, state) => customEachTransitionAnimation(
                     context,
                     state,
@@ -236,6 +287,15 @@ final class RouterConfigService {
                 routes: [
                   GoRoute(
                     path: AppRouteNames.detailPage,
+                    // Страница кастит farmerId и coordinates без проверки.
+                    redirect: (context, state) => switch (state.extra) {
+                      <String, dynamic>{
+                        'farmerId': int _,
+                        'coordinates': List<Coordinate> _,
+                      } =>
+                        null,
+                      _ => AppRouteNames.home,
+                    },
                     pageBuilder: (context, state) =>
                         customEachTransitionAnimation(
                             context,
@@ -248,15 +308,10 @@ final class RouterConfigService {
             ],
           ),
 
-          // Plantation Description page
-          // GoRoute(
-          //   path: AppRouteNames.descriptionPage,
-          //   pageBuilder: (context, state) => customEachTransitionAnimation(context, state, DescriptionPage(id: state.extra as int)),
-          // ),
-
           // Plantation Edit page
           GoRoute(
             path: AppRouteNames.editPage,
+            redirect: _requireIntExtra,
             pageBuilder: (context, state) => customEachTransitionAnimation(
                 context,
                 state,
@@ -268,6 +323,7 @@ final class RouterConfigService {
           // Plantation Remote Edit page (без GPS, только административные поля)
           GoRoute(
             path: AppRouteNames.editRemotePage,
+            redirect: _requireIntExtra,
             pageBuilder: (context, state) => customEachTransitionAnimation(
                 context,
                 state,
@@ -279,6 +335,7 @@ final class RouterConfigService {
           // Task detail (список задач — вкладка на home)
           GoRoute(
             path: AppRouteNames.taskDetail,
+            redirect: _requireIntExtra,
             pageBuilder: (context, state) => customEachTransitionAnimation(
               context,
               state,
@@ -297,3 +354,8 @@ final class RouterConfigService {
     ],
   );
 }
+
+/// extra теряется при восстановлении после смерти процесса и в диплинке —
+/// без id экран не построить, уводим на главную.
+String? _requireIntExtra(BuildContext context, GoRouterState state) =>
+    state.extra is int ? null : AppRouteNames.home;

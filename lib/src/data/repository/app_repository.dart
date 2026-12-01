@@ -9,9 +9,6 @@ abstract class AppRepo {
 
   Future<String?> getPlantationsList({int? page, String? search});
 
-  Future<String?> deletePlantationModel(
-      {required int id, required Map<String, dynamic> model});
-
   Future<String?> deletePlantation({required int id, String? reason});
 
   Future<String?> getPlantationDetail({required int id});

@@ -1,24 +1,53 @@
 import 'package:flutter/material.dart';
 
 /// Color tokens for the application
-/// Dark theme by default with #16A34A green accent
+/// iOS system palette (light + dark), #16A34A fill accent
 class AppColors {
   AppColors._();
 
-  // ===== DARK THEME (DEFAULT) =====
-  static const Color darkBackground = Color(0xFF021024); // Deep Navy Blue
-  static const Color darkSurface = Color(0xFF051933); // Navy surface
-  static const Color darkSurfaceVariant =
-      Color(0xFF1E293B); // Slate-800 (cards)
-  static const Color darkTextPrimary = Color(0xFFF9FAFB); // Slate-50
-  static const Color darkTextSecondary = Color(0xFFE2E8F0); // Slate-200
-  static const Color darkTextTertiary = Color(0xFF94A3B8); // Slate-400
-  static const Color darkBorder = Color(0xFF2D3A4D); // Subtle navy-slate border
-  static const Color darkDivider = Color(0xFF27324A); // Navy divider
-  static const Color darkSurfaceElevated =
-      Color(0xFF283548); // Chips on cards (slightly lighter)
-  static const Color darkMuted = Color(0xFF334155); // Slate-700
-  static const Color darkHighlight = Color(0xFF0B1120); // Deep navy
+  // ===== DARK THEME =====
+  // Системная тёмная палитра iOS: чёрный фон, карточки #1C1C1E,
+  // вложенные поверхности #2C2C2E, разделитель #38383A.
+  static const Color darkBackground = Color(0xFF000000);
+  static const Color darkSurface = Color(0xFF1C1C1E);
+  static const Color darkSurfaceVariant = Color(0xFF1C1C1E); // cards
+  static const Color darkTextPrimary = Color(0xFFFFFFFF);
+  static const Color darkTextSecondary = Color(0xFFE5E5EA);
+  // #98989F: 4,9:1 на #2C2C2E (iOS #8E8E93 даёт 4,3:1).
+  static const Color darkTextTertiary = Color(0xFF98989F);
+  static const Color darkBorder = Color(0xFF38383A);
+  // Разделитель заметен на карточке #1C1C1E (#38383A сливался).
+  static const Color darkDivider = Color(0xFF48484A);
+  static const Color darkSurfaceElevated = Color(0xFF2C2C2E);
+  static const Color darkMuted = Color(0xFF48484A);
+  static const Color darkHighlight = Color(0xFF2C2C2E);
+
+  // ===== TINT (iOS system green) =====
+  // Точки статусов, переключатели, выбранная вкладка. Заливка кнопок с
+  // белым текстом остаётся accentGreen: у системного зелёного контраст
+  // с белым 2,2:1.
+  static const Color tint = Color(0xFF34C759);
+  static const Color tintDark = Color(0xFF30D158);
+
+  // ===== STATUS (iOS system colors, light / dark) =====
+  static const Color statusPending = Color(0xFFFF9500);
+  static const Color statusPendingDark = Color(0xFFFF9F0A);
+  static const Color statusRejected = Color(0xFFFF3B30);
+  static const Color statusRejectedDark = Color(0xFFFF453A);
+  static const Color statusRecheck = Color(0xFF007AFF);
+  static const Color statusRecheckDark = Color(0xFF0A84FF);
+  static const Color statusReview = Color(0xFF30B0C7); // iOS teal
+  static const Color statusReviewDark = Color(0xFF40C8E0);
+
+  // ===== ТЕКСТОВЫЕ ВАРИАНТЫ (≥4,5:1 на #FFF/#F2F2F7 и #1C1C1E/#2C2C2E) =====
+  static const Color statusPendingText = Color(0xFFA35200);
+  static const Color statusRejectedText = Color(0xFFC81E1E);
+  static const Color statusRejectedTextDark = Color(0xFFFF6961);
+  static const Color statusRecheckText = Color(0xFF0062CC);
+  static const Color statusRecheckTextDark = Color(0xFF409CFF);
+  static const Color statusReviewText = Color(0xFF0E7490);
+  static const Color destructive = Color(0xFFD70015);
+  static const Color infoDark = Color(0xFF60A5FA);
 
   // ===== ACCENT COLOR (Green #16A34A) =====
   static const Color accentGreen = Color(0xFF16A34A); // Primary accent
@@ -32,7 +61,8 @@ class AppColors {
   // были рассчитаны Apple под алерты на белом фоне и выглядели слишком
   // ярко/кричаще на картах и статусных чипах в B2B agro-приложении.
   static const Color success = Color(0xFF16A34A); // Same as accent
-  static const Color warning = Color(0xFFD97706); // Amber-600
+  // Белый текст на #D97706 давал 3,2:1 — заливка темнее, 5:1.
+  static const Color warning = Color(0xFFB45309); // Amber-700
   static const Color error = Color(0xFFDC2626); // Red-600
   static const Color info = Color(0xFF0369A1); // Sky-700
 
@@ -60,7 +90,7 @@ class AppColors {
   static const Color lightTextSecondary =
       Color(0xFF3C3C43); // iOS secondary label
   static const Color lightTextTertiary =
-      Color(0xFF8E8E93); // iOS tertiary label
+      Color(0xFF6E6E73); // 5:1 на белом (iOS #8E8E93 даёт 3,3:1)
   static const Color lightBorder = Color(0xFFE5E5EA); // iOS separator
   static const Color lightDivider = Color(0xFFC6C6C8); // iOS opaque separator
   static const Color lightSurfaceElevated = Color(0xFFFFFFFF); // White

@@ -31,9 +31,31 @@ class TaskDetailVm extends ChangeNotifier {
 
   TaskDetailVm(this._repo, this.taskId);
 
+  /// Провайдер autoDispose: ушли с экрана во время запроса — finally не
+  /// должен звать notifyListeners у уничтоженного объекта.
+  bool _disposed = false;
+
+  /// Номер последнего load/apply: ответ load, начатого до смены статуса,
+  /// не перетирает новый статус старым.
+  int _seq = 0;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   TaskDetail? task;
   bool isLoading = false;
-  bool isSubmitting = false;
+
+  /// Действие, которое сейчас уходит на сервер: спиннер — только на его кнопке.
+  TaskAction? submittingAction;
+  bool get isSubmitting => submittingAction != null;
   String? errorMessage;
 
   /// Кнопки действий рисуем только исполнителю. Бэкенд всё равно перепроверит.
@@ -43,13 +65,20 @@ class TaskDetailVm extends ChangeNotifier {
     return executorActionsFor(current.status);
   }
 
-  Future<void> load() async {
+  /// Возвращает текст ошибки: при обновлении уже открытой карточки экран
+  /// показывает его тостом, иначе ошибку не видно за старыми данными.
+  Future<String?> load() async {
+    // Pull-to-refresh во время смены статуса: GET мог уйти раньше PATCH и
+    // вернуть старый статус после него. Свежую карточку даст сам apply.
+    if (isSubmitting) return null;
+    final seq = ++_seq;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
 
     try {
       final data = await _repo.getTaskDetail(id: taskId);
+      if (seq != _seq) return null;
       if (data == null) {
         errorMessage =
             AppRepositoryImpl.lastErrorMessage ?? AppStrings.taskLoadFailed;
@@ -58,11 +87,16 @@ class TaskDetailVm extends ChangeNotifier {
             Map<String, dynamic>.from(jsonDecode(data) as Map));
       }
     } catch (e) {
+      if (seq != _seq) return null;
       errorMessage = DioErrorUtils.messageFromAny(e);
     } finally {
-      isLoading = false;
-      notifyListeners();
+      // Устаревший load флаг не трогает: им владеет новый запрос.
+      if (seq == _seq) {
+        isLoading = false;
+        notifyListeners();
+      }
     }
+    return errorMessage;
   }
 
   /// Смена статуса. Повторный tap во время submit → [TaskApplyResult.ignored]
@@ -70,7 +104,9 @@ class TaskDetailVm extends ChangeNotifier {
   /// `is_rejected`; в body уходит `user_location`.
   Future<TaskApplyResult> apply(TaskAction action, {String? comment}) async {
     if (isSubmitting) return const TaskApplyResult.ignored();
-    isSubmitting = true;
+    _seq++; // ответ load в полёте уже устарел
+    isLoading = false;
+    submittingAction = action;
     notifyListeners();
 
     try {
@@ -95,12 +131,18 @@ class TaskDetailVm extends ChangeNotifier {
         task = TaskDetail.fromJson(Map<String, dynamic>.from(data));
         return const TaskApplyResult.ok();
       }
+      // Текстовое тело 5xx — служебная страница сервера/прокси, не для
+      // экрана. Map при 5xx — и наш текст о сбое сети из ApiService.post.
+      // 401/403/404: detail у DRF по-английски/по-русски — свой текст.
+      final code = response.statusCode;
+      final own = code == 401 || code == 403 || code == 404;
+      final raw = own || (code >= 500 && data is! Map);
       return TaskApplyResult.error(
-          _messageFrom(data) ?? _fallbackFor(response.statusCode));
+          (raw ? null : _messageFrom(data)) ?? _fallbackFor(code));
     } catch (e) {
       return TaskApplyResult.error(DioErrorUtils.messageFromAny(e));
     } finally {
-      isSubmitting = false;
+      submittingAction = null;
       notifyListeners();
     }
   }
@@ -134,14 +176,12 @@ class TaskDetailVm extends ChangeNotifier {
           AppStrings.taskPlantationNoCoords;
     }
 
-    final map =
-        Map<String, dynamic>.from(jsonDecode(detailJson) as Map);
+    final map = Map<String, dynamic>.from(jsonDecode(detailJson) as Map);
     final plantation = EditPlantationModel.fromJson(map);
 
     // Fail-closed: без ключа is_rejected статус неизвестен → блок.
-    final bool? rejectedFlag = map.containsKey('is_rejected')
-        ? plantation.isRejected == true
-        : null;
+    final bool? rejectedFlag =
+        map.containsKey('is_rejected') ? plantation.isRejected == true : null;
     final rejectedError = TaskSubmitGate.rejectIfPlantationStillRejected(
       isRejected: rejectedFlag,
     );
@@ -169,9 +209,15 @@ class TaskDetailVm extends ChangeNotifier {
 
 /// Тело ошибки задач — либо `{"detail": "..."}`, либо ошибки по полям
 /// `{"status": ["..."], "comment": ["..."]}`. Имя поля пользователю не
-/// показываем: бэкенд присылает уже готовую фразу.
+/// показываем: бэкенд присылает уже готовую фразу. Сырой текст ответа
+/// (HTML страницы 502 и т.п.) не показываем.
 String? _messageFrom(dynamic data) {
-  if (data is String && data.trim().isNotEmpty) return data.trim();
+  if (data is String) {
+    final text = data.trim();
+    final readable =
+        text.isNotEmpty && text.length <= 200 && !text.startsWith('<');
+    return readable ? text : null;
+  }
   if (data is! Map) return null;
 
   for (final key in const ['detail', 'message', 'error']) {

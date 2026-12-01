@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import 'package:agro_employee_public/design_system/tokens/colors.dart';
+
 class MarkerIconUtils {
   /// Синяя точка текущего местоположения юзера на карте (стиль как в
   /// стандартном Google Maps "My Location"). Раньше грузилась из
@@ -10,7 +12,7 @@ class MarkerIconUtils {
   /// не PNG) — rootBundle.load читал его "успешно", BitmapDescriptor.bytes
   /// не валидирует содержимое на Dart-стороне, и краш вылезал только
   /// глубоко в нативном слое Google Maps при рендере маркера, необрабатываемо
-  /// из Dart. Генерация тем же canvas-путём, что и createRulerIcon ниже,
+  /// из Dart. Генерация тем же canvas-путём, что и createPolygonVertexIcon ниже,
   /// убирает зависимость от asset-файла вообще.
   ///
   /// Рендерится в 4x логического размера — на маркерах Google Maps
@@ -61,68 +63,8 @@ class MarkerIconUtils {
     );
   }
 
-  static Future<BitmapDescriptor> createRulerIcon() async {
-    final ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
-    final Canvas canvas = Canvas(pictureRecorder);
-
-    // Размер иконки
-    const double size = 60.0;
-    const double strokeWidth = 3.0;
-
-    // Рисуем белый круг
-    final Paint circlePaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-
-    // Рисуем черную обводку
-    final Paint strokePaint = Paint()
-      ..color = Colors.black
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth + 2.0;
-
-    final double center = size / 2;
-    final double radius = (size - strokeWidth) / 2;
-
-    // Сначала рисуем черную обводку
-    canvas.drawCircle(Offset(center, center), radius + 1, strokePaint);
-
-    // Затем белый круг
-    canvas.drawCircle(Offset(center, center), radius, circlePaint);
-
-    // Рисуем крестик в центре
-    final Paint crossPaint = Paint()
-      ..color = Colors.black
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-
-    const double crossSize = 8.0;
-    // Горизонтальная линия
-    canvas.drawLine(
-      Offset(center - crossSize, center),
-      Offset(center + crossSize, center),
-      crossPaint,
-    );
-    // Вертикальная линия
-    canvas.drawLine(
-      Offset(center, center - crossSize),
-      Offset(center, center + crossSize),
-      crossPaint,
-    );
-
-    final ui.Picture picture = pictureRecorder.endRecording();
-    final ui.Image image = await picture.toImage(
-      size.toInt(),
-      size.toInt(),
-    );
-    final ByteData? data =
-        await image.toByteData(format: ui.ImageByteFormat.png);
-
-    return BitmapDescriptor.bytes(data!.buffer.asUint8List());
-  }
-
   /// Маркер вершины полигона при рисовании плантации — номерованный
-  /// кружок в цвете AppColors.info (согласован с линией/заливкой
+  /// кружок в цвете MapColors.drawing (согласован с линией/заливкой
   /// рисуемого полигона в create_map_page_vm.dart). Раньше вершины
   /// рисовались стандартной жёлтой Google-каплей
   /// (BitmapDescriptor.defaultMarkerWithHue(hueYellow)) — родовая форма,
@@ -150,9 +92,9 @@ class MarkerIconUtils {
       ..style = PaintingStyle.fill;
     canvas.drawCircle(const Offset(center, center), 11 * scale, outlinePaint);
 
-    // Заливка цветом линии рисования (AppColors.info).
+    // Заливка цветом линии рисования (MapColors.drawing).
     final Paint fillPaint = Paint()
-      ..color = const Color(0xFF0369A1)
+      ..color = AppColors.infoDark
       ..style = PaintingStyle.fill;
     canvas.drawCircle(const Offset(center, center), 9 * scale, fillPaint);
 
@@ -162,7 +104,8 @@ class MarkerIconUtils {
       text: TextSpan(
         text: '$number',
         style: TextStyle(
-          color: Colors.white,
+          // Белый на #60A5FA — 2,5:1, тёмный — ≥7:1.
+          color: const Color(0xFF0B1220),
           fontSize: 11 * scale,
           fontWeight: FontWeight.w700,
         ),

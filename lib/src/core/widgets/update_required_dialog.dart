@@ -1,14 +1,19 @@
+import 'dart:io';
+
 import 'package:android_intent_plus/android_intent.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import 'package:agro_employee_public/design_system/tokens/spacing.dart';
+import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
 
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
+const _apkChannel = MethodChannel('uz.geoagro.mobile/apk');
 
 class UpdateRequiredDialog extends StatefulWidget {
   /// Диалог сейчас на экране — VersionCheckService не покажет второй.
@@ -20,11 +25,20 @@ class UpdateRequiredDialog extends StatefulWidget {
   final String requiredVersion;
   final String downloadUrl;
 
+  /// SHA-256 APK (hex) из Remote Config `apk_sha256`. Задан — файл
+  /// сверяется, не 64 hex — не ставим. Пусто — ставим без сверки: диалог
+  /// обязательный, и незаведённый ключ не должен запереть всех
+  /// пользователей. Хеш защищает от подмены файла на хосте, но не ссылки:
+  /// он приходит из того же Remote Config, что и [downloadUrl]. Подпись
+  /// чужим ключом поверх установленного приложения Android не поставит.
+  final String sha256;
+
   const UpdateRequiredDialog({
     super.key,
     required this.currentVersion,
     required this.requiredVersion,
     required this.downloadUrl,
+    required this.sha256,
   });
 
   @override
@@ -44,154 +58,89 @@ class _UpdateRequiredDialogState extends State<UpdateRequiredDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final caption = AppTypography.secondary(context);
+    final fill = c.dialogFieldFill;
+    Widget versionRow(String label, String version, Color color) => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            // textTertiary на dialogFieldFill в тёмной теме — 3,96:1.
+            Text(label, style: caption.copyWith(color: c.textSecondary)),
+            Text(
+              "v$version",
+              style: caption.copyWith(fontWeight: FontWeight.w600, color: color),
+            ),
+          ],
+        );
+
+    // Форма, цвета и заголовок — из dialogTheme.
     return PopScope(
       canPop: false, // Запрещаем закрытие диалога
       child: AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16.r),
-        ),
-        title: Row(
-          children: [
-            Icon(
-              Icons.system_update,
-              color: Colors.orange,
-              size: 28.sp,
-            ),
-            12.horizontalSpace,
-            Expanded(
-              child: Text(
-                "Dastur eski",
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
+        icon: Icon(Icons.system_update_rounded, color: c.accent),
+        title: const Text(AppStrings.updateTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Yangilang",
-              style: TextStyle(
-                fontSize: 16.sp,
-                fontWeight: FontWeight.w600,
-                color: context.colors.textPrimary,
-              ),
+              AppStrings.updateMessage,
+              style: AppTypography.secondary(context)
+                  .copyWith(color: c.textSecondary),
             ),
-            16.verticalSpace,
-            Text(
-              "Ilovangizning yangi versiyasi mavjud. Eng so'nggi funksiyalar va xavfsizlik yangilanishlaridan foydalanish uchun ilovani yangilang.",
-              style: TextStyle(
-                fontSize: 14.sp,
-                color: context.colors.textTertiary,
-                height: 1.4,
-              ),
-            ),
-            16.verticalSpace,
+            const SizedBox(height: AppSpacing.md),
             Container(
-              padding: REdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpacing.ms),
               decoration: BoxDecoration(
-                color: context.colors.surface,
-                borderRadius: BorderRadius.circular(8.r),
+                color: fill,
+                borderRadius: BorderRadius.circular(AppRadii.input),
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Joriy versiya:",
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          color: context.colors.textTertiary,
-                        ),
-                      ),
-                      Text(
-                        "v${widget.currentVersion}",
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.red,
-                        ),
-                      ),
-                    ],
-                  ),
-                  4.verticalSpace,
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Kerakli versiya:",
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          color: context.colors.textTertiary,
-                        ),
-                      ),
-                      Text(
-                        "v${widget.requiredVersion}",
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.w600,
-                          color: design_colors.AppColors.accentGreen,
-                        ),
-                      ),
-                    ],
-                  ),
+                  // Красный на этой заливке в тёмной теме — 4,0:1.
+                  versionRow(AppStrings.updateCurrentVersion,
+                      widget.currentVersion, c.textPrimary),
+                  const SizedBox(height: AppSpacing.xs),
+                  versionRow(AppStrings.updateRequiredVersion,
+                      widget.requiredVersion, c.accent),
                 ],
               ),
             ),
             if (_isDownloading) ...[
-              16.verticalSpace,
+              const SizedBox(height: AppSpacing.md),
               ClipRRect(
-                borderRadius: BorderRadius.circular(4.r),
+                borderRadius: BorderRadius.circular(AppRadii.full),
                 child: LinearProgressIndicator(
                   value: _progress > 0 ? _progress : null,
-                  minHeight: 6.h,
-                  backgroundColor: context.colors.surface,
-                  color: design_colors.AppColors.accentGreen,
+                  minHeight: 6,
+                  backgroundColor: fill,
+                  color: c.accent,
                 ),
               ),
-              6.verticalSpace,
-              Text(
-                "${(_progress * 100).toStringAsFixed(0)}%",
-                style: TextStyle(
-                  fontSize: 12.sp,
-                  color: context.colors.textTertiary,
+              // Размер неизвестен — полоса бегает, «0%» под ней не пишем.
+              if (_progress > 0) ...[
+                const SizedBox(height: AppSpacing.xs + 2),
+                Text(
+                  "${(_progress * 100).toStringAsFixed(0)}%",
+                  style: caption.copyWith(color: c.textTertiary),
                 ),
-              ),
+              ],
             ],
             if (_error != null) ...[
-              12.verticalSpace,
-              Text(
-                _error!,
-                style: TextStyle(fontSize: 12.sp, color: Colors.red),
+              const SizedBox(height: AppSpacing.ms),
+              Semantics(
+                liveRegion: true,
+                child: Text(_error!, style: caption.copyWith(color: c.error)),
               ),
             ],
           ],
         ),
         // Обновления обязательные: без «Keyinroq», закрыть диалог нельзя.
         actions: [
-          ElevatedButton(
+          FilledButton(
             onPressed: _isDownloading ? null : _downloadAndInstall,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: design_colors.AppColors.accentGreen,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8.r),
-              ),
-              padding: REdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            ),
             child: Text(
-              _isDownloading ? "Yuklanmoqda..." : "Yangilash",
-              style: TextStyle(
-                fontSize: 14.sp,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+                _isDownloading ? AppStrings.loading : AppStrings.updateButton),
           ),
         ],
       ),
@@ -199,8 +148,16 @@ class _UpdateRequiredDialogState extends State<UpdateRequiredDialog> {
   }
 
   Future<void> _downloadAndInstall() async {
-    if (widget.downloadUrl.isEmpty) {
-      setState(() => _error = "Yuklab olish havolasi topilmadi");
+    // APK ставится из этой ссылки — только https, сверка хеша (если задан)
+    // и пакета. ponytail: хост ссылки не ограничен — allowlist
+    // `Uri.parse(url).host == <const>`, когда будет известен реальный хост.
+    if (Uri.tryParse(widget.downloadUrl)?.scheme != 'https') {
+      setState(() => _error = AppStrings.updateNoLink);
+      return;
+    }
+    final expected = widget.sha256.trim().toLowerCase();
+    if (expected.isNotEmpty && !RegExp(r'^[0-9a-f]{64}$').hasMatch(expected)) {
+      setState(() => _error = AppStrings.updateNoChecksum);
       return;
     }
 
@@ -214,7 +171,12 @@ class _UpdateRequiredDialogState extends State<UpdateRequiredDialog> {
       final dir = await getTemporaryDirectory();
       final savePath = "${dir.path}/geoagro_update.apk";
 
-      await Dio().download(
+      // Без таймаутов подвисшая связь держала бы обязательный диалог
+      // в «Yuklanmoqda…» до перезапуска.
+      await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 60),
+      )).download(
         widget.downloadUrl,
         savePath,
         onReceiveProgress: (received, total) {
@@ -225,7 +187,28 @@ class _UpdateRequiredDialogState extends State<UpdateRequiredDialog> {
 
       if (!mounted) return;
 
+      final file = File(savePath);
+      // Хеш приходит из того же Remote Config, что и ссылка, — поэтому ещё
+      // и пакет APK должен быть нашим (MainActivity.kt).
+      if ((expected.isNotEmpty &&
+              (await crypto.sha256.bind(file.openRead()).first).toString() !=
+                  expected) ||
+          await _isOwnPackage(savePath) == false) {
+        await file.delete().catchError((_) => file);
+        if (mounted) {
+          setState(() {
+            _isDownloading = false;
+            _error = AppStrings.updateFileCorrupted;
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+
       final result = await OpenFilex.open(savePath);
+      // Установщик могли отменить — кнопка снова должна работать,
+      // иначе обязательный диалог блокирует приложение.
+      if (mounted) setState(() => _isDownloading = false);
       if (result.type == ResultType.permissionDenied) {
         // "Install unknown apps" не разрешён для этого приложения —
         // системный APK-installer отказывает ещё до показа своего
@@ -235,32 +218,37 @@ class _UpdateRequiredDialogState extends State<UpdateRequiredDialog> {
         // для этого приложения-источника.
         await _openUnknownSourcesSettings();
         if (mounted) {
-          setState(() {
-            _isDownloading = false;
-            _error =
-                "Noma'lum manbalardan o'rnatishga ruxsat bering va qayta urinib ko'ring";
-          });
+          setState(() => _error = AppStrings.updateAllowUnknownSources);
         }
       } else if (result.type != ResultType.done && mounted) {
-        setState(() {
-          _isDownloading = false;
-          _error = "O'rnatishni ochib bo'lmadi: ${result.message}";
-        });
+        setState(() => _error = AppStrings.updateInstallerFailed);
       }
     } on DioException {
       if (mounted) {
         setState(() {
           _isDownloading = false;
-          _error = "Yuklab olishda xatolik yuz berdi";
+          _error = AppStrings.updateDownloadFailed;
         });
       }
     } catch (e) {
+      debugPrint('Update install failed: $e');
       if (mounted) {
         setState(() {
           _isDownloading = false;
-          _error = "Xatolik: $e";
+          _error = AppStrings.updateInstallFailed;
         });
       }
+    }
+  }
+
+  /// false — APK точно чужого пакета. null — проверить не удалось (канал не
+  /// зарегистрирован, прошивка не разобрала APK): не запираем обязательный
+  /// диалог, подпись всё равно сверит установщик Android.
+  Future<bool?> _isOwnPackage(String path) async {
+    try {
+      return await _apkChannel.invokeMethod<bool>('isOwnPackage', path);
+    } catch (_) {
+      return null;
     }
   }
 

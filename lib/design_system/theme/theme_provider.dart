@@ -7,12 +7,24 @@ import 'app_theme.dart';
 const String _themeModeKey = 'theme_mode';
 
 /// Theme provider for managing app theme
-/// Default: Dark theme
+/// По умолчанию — как в системе. Сохранённый режим читается в setup()
+/// через [preload] до runApp, поэтому первый кадр без вспышки.
 class AppThemeProvider extends ChangeNotifier {
-  ThemeMode _themeMode = ThemeMode.dark; // Default to dark theme
+  static ThemeMode _initialMode = ThemeMode.system;
 
-  AppThemeProvider() {
-    _loadThemeMode();
+  ThemeMode _themeMode = _initialMode;
+
+  static Future<void> preload() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _initialMode = switch (prefs.getString(_themeModeKey)) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+    } catch (e) {
+      developer.log('Error loading theme mode: $e');
+    }
   }
 
   ThemeMode get themeMode => _themeMode;
@@ -31,31 +43,6 @@ class AppThemeProvider extends ChangeNotifier {
     _themeMode = mode;
     notifyListeners();
     await _saveThemeMode();
-  }
-
-  /// Load theme mode from storage
-  Future<void> _loadThemeMode() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final savedMode = prefs.getString(_themeModeKey);
-      if (savedMode != null) {
-        switch (savedMode) {
-          case 'light':
-            _themeMode = ThemeMode.light;
-            break;
-          case 'dark':
-            _themeMode = ThemeMode.dark;
-            break;
-          case 'system':
-          default:
-            _themeMode = ThemeMode.system;
-            break;
-        }
-        notifyListeners();
-      }
-    } catch (e) {
-      developer.log('Error loading theme mode: $e');
-    }
   }
 
   /// Save theme mode to storage
@@ -77,18 +64,6 @@ class AppThemeProvider extends ChangeNotifier {
       await prefs.setString(_themeModeKey, modeString);
     } catch (e) {
       developer.log('Error saving theme mode: $e');
-    }
-  }
-
-  /// Toggle between light and dark theme
-  Future<void> toggleTheme() async {
-    if (_themeMode == ThemeMode.light) {
-      await setThemeMode(ThemeMode.dark);
-    } else if (_themeMode == ThemeMode.dark) {
-      await setThemeMode(ThemeMode.light);
-    } else {
-      // If system, toggle to light
-      await setThemeMode(ThemeMode.light);
     }
   }
 }

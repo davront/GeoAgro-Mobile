@@ -76,7 +76,7 @@ class OrginfoService {
       l.e('OrginfoService: response for INN $inn does not look like '
           'a search page — markup may have changed');
       throw OrginfoParseException(
-          "orginfo.uz sahifa tuzilishi o'zgargan bo'lishi mumkin");
+          "orginfo.uz sahifa tuzilişi özgargan bölişi mumkin");
     }
 
     final document = parse(rawHtml);
@@ -137,7 +137,14 @@ class OrginfoService {
     while (node != null) {
       if (node.localName == 'a') {
         final href = node.attributes['href'];
-        if (href != null && href.contains('/organization/')) return href;
+        if (href != null && href.contains('/organization/')) {
+          // href из чужого HTML — ходим только на сам orginfo.uz.
+          final uri = Uri.tryParse(href);
+          final sameSite = uri != null &&
+              (uri.host.isEmpty || uri.host == 'orginfo.uz') &&
+              (!uri.hasScheme || uri.scheme == 'https');
+          return sameSite ? href : null;
+        }
       }
       node = node.parent;
     }

@@ -2,16 +2,19 @@ import 'dart:convert';
 
 import 'package:agro_employee_public/design_system/tokens/colors.dart'
     as design_colors;
+import 'package:agro_employee_public/design_system/components/banners.dart';
+import 'package:agro_employee_public/design_system/components/controls.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/radii.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:agro_employee_public/src/core/utils/area_format.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../../localization/app_strings.dart';
@@ -21,23 +24,36 @@ import '../../../../data/model/plantation/comment_model.dart';
 import '../../../../data/repository/app_repository_impl.dart';
 import 'package:agro_employee_public/src/feature/google_map/vm/plantation_map_view_vm.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import '../../../../core/utils/date_utils.dart' show plantedDateLabel;
 import '../pages/home_page.dart';
 import '../widgets/delete_confirmation_dialog.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
+import 'package:agro_employee_public/design_system/components/glass.dart';
+import '../../../../core/widgets/custom_app_bar_widget.dart';
+import '../../../../core/widgets/error_state_widget.dart';
+import '../widgets/edit_mode_sheet.dart';
 
 final plantationViewVM = ChangeNotifierProvider.autoDispose
     .family<_PlantationViewVm, int>((ref, id) {
   return _PlantationViewVm(id);
 });
 
+// dispose зовёт сам ChangeNotifierProvider — ref.onDispose дал бы второй.
 final plantationMapMiniVM = ChangeNotifierProvider.autoDispose
-    .family<PlantationMapViewVm, int>((ref, id) {
-  final vm = PlantationMapViewVm(id);
-  ref.onDispose(vm.dispose);
-  return vm;
-});
+    .family<PlantationMapViewVm, int>(
+        (ref, id) => PlantationMapViewVm(id, loadBoundaries: false));
+
+// Только иконки статус-бара: навбар не трогаем.
+const _lightStatusBar = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+);
+const _darkStatusBar = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+);
 
 /// Локальный класс секции (замена DetailSection из screen_shells)
 class _DetailSection {
@@ -60,6 +76,9 @@ class _PlantationViewVm extends ChangeNotifier {
   String? errorMessage;
   EditPlantationModel? plantation;
 
+  /// Сырой ответ детали — из него сразу рисуется контур на мини-карте.
+  Map<String, dynamic>? rawJson;
+
   /// Имена пользователей: создатель и модератор
   String? createdByName;
   String? moderatedByName;
@@ -76,14 +95,17 @@ class _PlantationViewVm extends ChangeNotifier {
 
       final data = await _repo.getPlantationDetail(id: plantationId);
       if (data == null) {
-        errorMessage = "Ma'lumotlar topilmadi";
+        errorMessage =
+            "Maʼlumotlarni yuklab bölmadi. Internetni tekşirib, qayta urinib köring";
       } else {
         plantation = editPlantationModelFromJson(data);
+        rawJson = jsonDecode(data) as Map<String, dynamic>;
         // Загружаем имена пользователей асинхронно
         _loadUserNames();
       }
     } catch (e) {
-      errorMessage = "Xatolik yuz berdi: $e";
+      debugPrint('Plantation detail load error: $e');
+      errorMessage = "Maʼlumotlarni qayta işlaşda xatolik yuz berdi";
     } finally {
       isLoading = false;
       notifyListeners();
@@ -145,6 +167,20 @@ class _PlantationViewVm extends ChangeNotifier {
   }
 
   void retry() => _loadPlantation();
+
+  // Загрузка может закончиться после ухода со страницы.
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 }
 
 class PlantationViewPage extends ConsumerStatefulWidget {
@@ -156,149 +192,67 @@ class PlantationViewPage extends ConsumerStatefulWidget {
 }
 
 class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
-  bool _hasTriedToLoadMapCoordinates = false;
   bool _hasTriedToInitializeFromDetail = false;
+
+  /// Карта-шапка ушла под статус-бар — показываем компактный app bar.
+  final _collapsed = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _collapsed.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    // Деталь грузит сам VM при создании; здесь — только соседи для карты.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Перезагружаем данные плантации при открытии страницы
-      ref.read(plantationViewVM(widget.id)).retry();
-      // Перезагружаем координаты для карты только один раз
-      if (!_hasTriedToLoadMapCoordinates) {
-        _hasTriedToLoadMapCoordinates = true;
-        ref.read(plantationMapMiniVM(widget.id)).loadRelatedPlantations();
-      }
+      if (!mounted) return;
+      ref.read(plantationMapMiniVM(widget.id)).loadRelatedPlantations();
     });
   }
 
-  /// Пытается инициализировать карту с координатами из детальной информации
-  Future<void> _tryInitializeMapFromDetail(int? plantationId) async {
-    if (plantationId == null) {
-      debugPrint("[PlantationViewPage] Plantation ID is null");
-      return;
-    }
-
-    try {
-      debugPrint(
-          "[PlantationViewPage] Trying to initialize map from detail for ID: $plantationId");
-      final repo = AppRepositoryImpl();
-      final data = await repo.getPlantationDetail(id: plantationId);
-      if (data != null) {
-        debugPrint(
-            "[PlantationViewPage] Got detail data, length: ${data.length}");
-        final jsonData = jsonDecode(data);
-        debugPrint("[PlantationViewPage] Parsed JSON, keys: ${jsonData.keys}");
-
-        if (jsonData['coordinates'] != null) {
-          debugPrint("[PlantationViewPage] Coordinates found in response");
-          final mapVm = ref.read(plantationMapMiniVM(widget.id));
-          mapVm.initializeFromDetailData(jsonData);
-        } else {
-          debugPrint("[PlantationViewPage] No coordinates in detail response");
-        }
-      } else {
-        debugPrint("[PlantationViewPage] Detail data is null");
-      }
-    } catch (e, stackTrace) {
-      debugPrint("[PlantationViewPage] Error initializing map from detail: $e");
-      debugPrint("[PlantationViewPage] Stack trace: $stackTrace");
-    }
-  }
-
-  Widget _buildSummaryHighlights(
-    BuildContext context,
-    List<_InfoEntry> entries,
-  ) {
+  /// Ключевые цифры: 2 колонки, подпись 13 sp над значением 22 sp.
+  Widget _buildFigures(BuildContext context, List<_InfoEntry> entries) {
     if (entries.isEmpty) return const SizedBox.shrink();
-
-    return Row(
-      children: [
-        for (int i = 0; i < entries.length; i++) ...[
-          Expanded(
-            child: Container(
-              margin: EdgeInsets.only(
-                right: i == entries.length - 1 ? 0 : AppSpacing.md,
-              ),
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (entries[i].icon != null) ...[
-                    Icon(
-                      entries[i].icon,
-                      size: 18,
-                      color: Colors.white.withValues(alpha: 0.85),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                  ],
-                  Text(
-                    entries[i].label,
-                    style: AppTypography.caption(context).copyWith(
-                      color: Colors.white.withValues(alpha: 0.72),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    entries[i].value,
-                    style: AppTypography.bodyLarge(context).copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
+    final c = context.colors;
+    final rows = <Widget>[];
+    for (var i = 0; i < entries.length; i += 2) {
+      if (i > 0) {
+        rows.add(Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Divider(height: 0.5, thickness: 0.5, color: c.cardDivider),
+        ));
+      }
+      final pair = entries.skip(i).take(2).toList();
+      // Подпись одной ячейки может перенестись (ts 1,3) — значения в паре
+      // всё равно стоят на одной линии, по нижнему краю.
+      rows.add(IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final e in pair) Expanded(child: _Figure(entry: e)),
+            if (pair.length == 1) const Spacer(),
+          ],
+        ),
+      ));
+    }
+    return _buildFilledCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(children: rows),
     );
   }
 
-  String _formatNumber(dynamic value) {
-    if (value == null) return "0";
+  /// Площадь в гектарах; нет значения — прочерк, а не «0».
+  String _area(num? value) => value == null ? "—" : formatHectares(value);
 
-    String intPart;
-    String decPart = '';
-
-    if (value is double) {
-      if (value == value.toInt().toDouble()) {
-        intPart = value.toInt().toString();
-      } else {
-        final parts = value.toStringAsFixed(2).split('.');
-        intPart = parts[0];
-        decPart = '.${parts[1]}';
-      }
-    } else if (value is int) {
-      intPart = value.toString();
-    } else {
-      return value.toString();
-    }
-
-    // Добавляем разделитель тысяч (пробел)
-    final isNegative = intPart.startsWith('-');
-    if (isNegative) intPart = intPart.substring(1);
-
-    final buffer = StringBuffer();
-    for (int i = 0; i < intPart.length; i++) {
-      if (i > 0 && (intPart.length - i) % 3 == 0) {
-        buffer.write(' ');
-      }
-      buffer.write(intPart[i]);
-    }
-
-    return '${isNegative ? '-' : ''}$buffer$decPart';
-  }
+  /// Неизвестно — прочерк, а не «Yöq».
+  String _yesNo(bool? v) => v == null ? "—" : (v ? "Ha" : "Yöq");
 
   /// Форматирует ISO 8601 дату в читаемый формат: "dd.MM.yyyy HH:mm"
   String _formatDateTime(String? isoString) {
-    if (isoString == null || isoString.isEmpty) return "Noma'lum";
+    if (isoString == null || isoString.isEmpty) return "Nomaʼlum";
     try {
       final dt = DateTime.parse(isoString).toLocal();
       final day = dt.day.toString().padLeft(2, '0');
@@ -312,180 +266,107 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     }
   }
 
-  Widget _buildCommentsList(
-      BuildContext context, List<Comment> comments, bool isDark) {
+  Widget _buildCommentsList(BuildContext context, List<Comment> comments) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ...comments
-            .map((comment) => _buildCommentCard(context, comment, isDark)),
+        ...comments.map((comment) => _buildCommentCard(context, comment)),
       ],
     );
   }
 
-  Widget _buildModerationCommentsList(BuildContext context,
-      List<_ModerationCommentDisplay> comments, bool isDark) {
+  Widget _buildModerationCommentsList(
+      BuildContext context, List<_ModerationCommentDisplay> comments) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ...comments.map(
-            (comment) => _buildModerationCommentCard(context, comment, isDark)),
+        ...comments
+            .map((comment) => _buildModerationCommentCard(context, comment)),
       ],
     );
   }
 
   Widget _buildModerationCommentCard(
-      BuildContext context, _ModerationCommentDisplay comment, bool isDark) {
-    String formattedDate = '';
-    if (comment.timestamp != null) {
-      try {
-        final date = DateTime.parse(comment.timestamp!);
-        formattedDate = DateFormat('dd.MM.yyyy HH:mm').format(date);
-      } catch (e) {
-        formattedDate = comment.timestamp!;
-      }
-    }
-
-    return Container(
-      margin: EdgeInsets.only(bottom: 12.h),
-      padding: EdgeInsets.all(16.h),
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.circular(16.r),
-        border: Border.all(
-          color: design_colors.AppColors.warning.withValues(alpha: 0.5),
-          width: 1.5,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-                decoration: BoxDecoration(
-                  color: design_colors.AppColors.warning.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(4.r),
-                ),
-                child: Text(
-                  "Moderatsiya",
-                  style: TextStyle(
-                    fontSize: 12.sp,
-                    color: design_colors.AppColors.warning,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (formattedDate.isNotEmpty) ...[
-                SizedBox(width: 8.w),
-                Expanded(
-                  child: Text(
-                    formattedDate,
-                    style: AppTypography.caption(context).copyWith(
-                      fontSize: 12.sp,
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          if (comment.author != null && comment.author!.isNotEmpty) ...[
-            SizedBox(height: 4.h),
-            Text(
-              comment.author!,
-              style: AppTypography.caption(context).copyWith(
-                fontSize: 12.sp,
-                color: context.colors.textSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-          SizedBox(height: 8.h),
-          Text(
-            comment.text,
-            style: AppTypography.bodySmall(context).copyWith(
-              fontSize: 14.sp,
-              color: context.colors.textPrimary,
-            ),
-          ),
-        ],
-      ),
+      BuildContext context, _ModerationCommentDisplay comment) {
+    // Как даты создания/модерации: ISO со смещением → местное время.
+    return _buildCommentBlock(
+      context,
+      moderation: true,
+      date: comment.timestamp == null ? '' : _formatDateTime(comment.timestamp),
+      author: comment.author,
+      text: comment.text,
     );
   }
 
-  Widget _buildCommentCard(BuildContext context, Comment comment, bool isDark) {
-    String formattedDate = '';
-    try {
-      final date = DateTime.parse(comment.createdAt);
-      formattedDate = DateFormat('dd.MM.yyyy HH:mm').format(date);
-    } catch (e) {
-      formattedDate = comment.createdAt;
-    }
+  Widget _buildCommentCard(BuildContext context, Comment comment) {
+    return _buildCommentBlock(
+      context,
+      moderation: comment.isModeration,
+      date: comment.createdAt.isEmpty ? '' : _formatDateTime(comment.createdAt),
+      author: comment.createdBy?.fullName,
+      text: comment.body,
+    );
+  }
 
-    return Container(
-      margin: EdgeInsets.only(bottom: 12.h),
-      padding: EdgeInsets.all(16.h),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(16.r),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (comment.isModeration)
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(4.r),
-                  ),
-                  child: Text(
-                    "Moderatsiya",
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      color: Colors.orange,
-                      fontWeight: FontWeight.w600,
+  Widget _buildCommentBlock(
+    BuildContext context, {
+    required bool moderation,
+    required String date,
+    required String? author,
+    required String text,
+  }) {
+    final c = context.colors;
+    final hasAuthor = author != null && author.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: _buildFilledCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: hasAuthor
+                      ? Text(
+                          author,
+                          style: AppTypography.labelSmall(context).copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                if (date.isNotEmpty)
+                  Text(
+                    date,
+                    style: AppTypography.caption(context).copyWith(
+                      color: c.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
-              if (comment.isModeration) SizedBox(width: 8.w),
-              Expanded(
-                child: Text(
-                  formattedDate,
-                  style: AppTypography.caption(context).copyWith(
-                    fontSize: 12.sp,
-                    color: context.colors.textSecondary,
-                  ),
-                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              text,
+              style: AppTypography.bodyLarge(context).copyWith(
+                color: c.textPrimary,
+              ),
+            ),
+            if (moderation) ...[
+              const SizedBox(height: 8),
+              // Метка автора, не статус: без «жёлтого» цвета ожидания,
+              // который спорил бы со статусом «Rad etilgan».
+              const AppStatusChip(
+                label: "Moderatsiya",
+                status: AppStatus.review,
+                icon: Icons.shield_outlined,
               ),
             ],
-          ),
-          if (comment.createdBy != null) ...[
-            SizedBox(height: 4.h),
-            Text(
-              comment.createdBy!.fullName,
-              style: AppTypography.caption(context).copyWith(
-                fontSize: 12.sp,
-                color: context.colors.textSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
           ],
-          SizedBox(height: 8.h),
-          Text(
-            comment.body,
-            style: AppTypography.bodySmall(context).copyWith(
-              fontSize: 14.sp,
-              color: context.colors.textPrimary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -494,41 +375,30 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   Widget build(BuildContext context) {
     final detailVm = ref.watch(plantationViewVM(widget.id));
     final mapVm = ref.watch(plantationMapMiniVM(widget.id));
+    final c = context.colors;
 
-    final isLoading = detailVm.isLoading;
-    final hasError = detailVm.errorMessage != null;
     final plantation = detailVm.plantation;
+    // Повторная загрузка (после редактирования) идёт поверх старых данных.
+    final isLoading = detailVm.isLoading && plantation == null;
+    final hasError = detailVm.errorMessage != null && plantation == null;
     // Используем статус из currentPlantation, если доступен, иначе из plantation
-    final statusData = _resolveStatus(
-      mapVm.currentPlantation,
-      plantation,
-      Theme.of(context).colorScheme,
-    );
+    final statusData = _resolveStatus(mapVm.currentPlantation, plantation);
 
     Widget? summaryCard;
     List<_InfoEntry> baseEntries = const [];
     List<_DetailSection> sections = const [];
 
     if (!isLoading && !hasError && plantation != null) {
-      // Пытаемся использовать координаты из детальной информации для немедленного отображения
-      // Только если еще не пытались инициализировать и карта не загружена
+      // Контур из ответа детали — сразу, не дожидаясь related-map.
+      final raw = detailVm.rawJson;
       if (!_hasTriedToInitializeFromDetail &&
-          mapVm.currentPlantation == null &&
-          !mapVm.isLoading) {
+          raw != null &&
+          mapVm.currentPlantation == null) {
         _hasTriedToInitializeFromDetail = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          // Пытаемся получить координаты из ответа API детальной информации
-          _tryInitializeMapFromDetail(plantation.id);
-
-          // Также загружаем координаты через стандартный endpoint, если инициализация не удалась
-          Future.delayed(AppMotion.slow, () {
-            if (mapVm.currentPlantation == null &&
-                !mapVm.isLoading &&
-                !_hasTriedToLoadMapCoordinates) {
-              _hasTriedToLoadMapCoordinates = true;
-              mapVm.loadRelatedPlantations();
-            }
-          });
+          if (mapVm.currentPlantation == null) {
+            mapVm.initializeFromDetailData(raw);
+          }
         });
       }
 
@@ -544,106 +414,178 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
         plantation: plantation,
         mapVm: mapVm,
         baseEntries: baseEntries,
-        statusData: statusData,
         detailVm: detailVm,
       );
     }
 
-    return Scaffold(
-      backgroundColor: context.colors.background,
-      appBar: AppBar(
-        title: const Text("Plantatsiya ma'lumotlari"),
-        backgroundColor: context.colors.surface,
-        foregroundColor: context.colors.textPrimary,
-      ),
-      body: hasError
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.error_outline,
-                        size: 48, color: design_colors.AppColors.error),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      detailVm.errorMessage ?? "Xatolik yuz berdi",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: context.colors.textSecondary),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    FilledButton(
-                      onPressed: detailVm.retry,
-                      child: const Text("Qayta urinish"),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          : isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : Center(
-                  child: ConstrainedBox(
-                    // Шире общего Responsive.getMaxContentWidth: эта
-                    // страница — сплошные короткие label+value плитки
-                    // (_buildInfoGrid), которые с обычным лимитом
-                    // оставляли пустое поле по бокам на планшете вместо
-                    // того, чтобы разложить больше плиток в строку.
-                    constraints: BoxConstraints(
-                      maxWidth: Responsive.isCompact(context)
-                          ? Responsive.getMaxContentWidth(context)
-                          : 1400,
-                    ),
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Responsive.isCompact(context) ? 16 : 8,
-                        vertical: AppSpacing.md,
+    final Widget body;
+    final String stateKey;
+    if (hasError) {
+      stateKey = 'error';
+      body = ErrorStateWidget(
+        errorMessage: detailVm.errorMessage!,
+        onTap: detailVm.retry,
+      );
+    } else if (isLoading) {
+      stateKey = 'loading';
+      body = Center(child: CircularProgressIndicator(color: c.accent));
+    } else {
+      stateKey = 'content';
+      final compact = Responsive.isCompact(context);
+      final topInset = MediaQuery.of(context).padding.top;
+      final name = mapVm.currentPlantation?.name?.trim();
+      body = Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              // Карта — 300 dp: бар появляется, когда она почти ушла.
+              if (n.depth == 0) _collapsed.value = n.metrics.pixels > 236;
+              return false;
+            },
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Карта — от края до края, под статус-баром.
+                  _buildMiniMap(context, mapVm),
+                  Center(
+                    child: ConstrainedBox(
+                      // Шире общего Responsive.getMaxContentWidth: эта
+                      // страница — сплошные короткие label+value строки
+                      // (_buildInfoGrid), которые на планшете раскладываются
+                      // в несколько колонок вместо пустых полей по бокам.
+                      constraints: BoxConstraints(
+                        maxWidth: compact
+                            ? Responsive.getMaxContentWidth(context)
+                            : 1400,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (summaryCard != null) ...[
-                            summaryCard,
-                            const SizedBox(height: AppSpacing.lg),
-                          ],
-                          if (sections.isNotEmpty)
-                            ...sections.map((section) => Padding(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? AppSpacing.screenPadding : 8,
+                          0,
+                          compact ? AppSpacing.screenPadding : 8,
+                          AppSpacing.lg + MediaQuery.of(context).padding.bottom,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (summaryCard != null) summaryCard,
+                            for (int i = 0; i < sections.length; i++)
+                              _Rise(
+                                index: i,
+                                child: Padding(
                                   padding: const EdgeInsets.only(
                                     bottom: AppSpacing.lg,
                                   ),
-                                  child: _buildSectionWidget(context, section),
-                                )),
-                        ],
+                                  child:
+                                      _buildSectionWidget(context, sections[i]),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+          // Подложка статус-бара и заголовок: контент не идёт под системные
+          // иконки, кнопка «назад» не лежит поверх строк.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _collapsed,
+              builder: (context, on, child) => IgnorePointer(
+                ignoring: !on,
+                child: AnimatedOpacity(
+                  opacity: on ? 1 : 0,
+                  duration: AppMotion.of(context, AppMotion.fast),
+                  curve: AppMotion.easeOut,
+                  child: child,
                 ),
+              ),
+              child: Container(
+                height: topInset + 64,
+                padding: EdgeInsets.fromLTRB(72, topInset, 72, 0),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.background,
+                  border: Border(
+                    bottom: BorderSide(color: c.cardDivider, width: 0.5),
+                  ),
+                ),
+                child: Text(
+                  name != null && name.isNotEmpty
+                      ? name
+                      : "Plantatsiya maʼlumotlari",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.headlineSmall(context)
+                      .copyWith(color: c.textPrimary),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            left: 16,
+            child: GlassIconButton(
+              icon: Icons.arrow_back_ios_new_rounded,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => context.pop(),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Без app bar иконки статус-бара — по теме; над картой-шапкой их
+    // перекрывает светлый стиль самой карты (_buildMiniMap).
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: c.isDark ? _lightStatusBar : _darkStatusBar,
+      child: Scaffold(
+        backgroundColor: c.background,
+        appBar: stateKey == 'content'
+            ? null
+            : const CustomAppBarWidget(
+                title: "Plantatsiya maʼlumotlari", canPop: true),
+        body: AnimatedSwitcher(
+          duration: AppMotion.of(context, AppMotion.page),
+          child: KeyedSubtree(key: ValueKey(stateKey), child: body),
+        ),
+      ),
     );
   }
 
   Widget _buildSectionWidget(BuildContext context, _DetailSection section) {
+    final c = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            if (section.icon != null) ...[
-              Icon(
-                section.icon,
-                size: 20,
-                color: design_colors.AppColors.accentGreen,
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Row(
+            children: [
+              if (section.icon != null) ...[
+                Icon(section.icon, size: 20, color: c.accent),
+                const SizedBox(width: AppSpacing.sm),
+              ],
+              Expanded(
+                child: Text(
+                  section.title,
+                  style: AppTypography.headlineMedium(context).copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
               ),
-              const SizedBox(width: AppSpacing.sm),
             ],
-            Text(
-              section.title,
-              style: AppTypography.title(context).copyWith(
-                color: context.colors.textPrimary,
-              ),
-            ),
-          ],
+          ),
         ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 10),
         section.content,
       ],
     );
@@ -663,7 +605,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
         ),
       if (plantation.gardenEstablishedYear != null)
         _InfoEntry(
-          "Bog' tashkil topgan yil",
+          AppStrings.fieldGardenYear,
           plantation.gardenEstablishedYear.toString(),
           Icons.calendar_month_outlined,
         ),
@@ -671,64 +613,55 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
         _InfoEntry(
           "Plantatsiya turi",
           AppLocalizedMaps.plantationTypes[plantation.plantationType] ??
-              "Noma'lum",
+              "Nomaʼlum",
           Icons.category_outlined,
         ),
       if (_resolveTypeChoiceLabel(plantation) != null)
         _InfoEntry(
-          "Yo'nalish",
+          "Yönaliş",
           _resolveTypeChoiceLabel(plantation)!,
           Icons.style_outlined,
         ),
       if (_resolveSubtypeLabel(plantation) != null)
         _InfoEntry(
-          "Subtype",
+          "Intensiv boğ turi",
           _resolveSubtypeLabel(plantation)!,
           Icons.bubble_chart_outlined,
         ),
+      // Umumiy va sug'oriladigan maydon — в ключевых цифрах над секциями.
       _InfoEntry(
-        "Umumiy maydon",
-        "${_formatNumber(plantation.totalArea)} GA",
-        Icons.square_foot_outlined,
-      ),
-      _InfoEntry(
-        "Sug'oriladigan maydon",
-        "${_formatNumber(plantation.irrigationArea)} GA",
-        Icons.water_drop_outlined,
-      ),
-      _InfoEntry(
-        "Bo'sh maydon",
-        "${_formatNumber(plantation.emptyArea)} GA",
+        "Böş maydon",
+        _area(plantation.emptyArea),
         Icons.crop_square_outlined,
       ),
       _InfoEntry(
         "Yaroqsiz maydon",
-        "${_formatNumber(plantation.notUsableArea)} GA",
+        _area(plantation.notUsableArea),
         Icons.block_outlined,
       ),
       if (plantation.landType != null)
         _InfoEntry(
           "Yer turi",
-          AppLocalizedMaps.yerTuri[plantation.landType] ?? "Noma'lum",
+          AppLocalizedMaps.yerTuri[plantation.landType] ?? "Nomaʼlum",
           Icons.terrain_outlined,
         ),
       if (plantation.fertilityScore != null)
         _InfoEntry(
-          "Banitet bali",
-          plantation.fertilityScore!.toStringAsFixed(1),
+          AppStrings.fieldFertilityScore,
+          plantation.fertilityScore!.toStringAsFixed(1).replaceAll('.', ','),
           Icons.leaderboard_outlined,
         ),
       _InfoEntry(
         "Unumdormi",
-        plantation.isFertile == true ? "Ha" : "Yo'q",
+        _yesNo(plantation.isFertile),
         plantation.isFertile == true
             ? Icons.check_circle
             : Icons.cancel_outlined,
       ),
       if (plantation.irrigationSystemsCount != null)
         _InfoEntry(
-          "Sug'orish tizimlari",
-          plantation.irrigationSystemsCount.toString(),
+          "Suğoriş tizimlari",
+          formatAmount(plantation.irrigationSystemsCount),
           Icons.precision_manufacturing_outlined,
         ),
       if (plantation.konturNumber != null &&
@@ -747,12 +680,12 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     required BuildContext context,
     required EditPlantationModel plantation,
     required PlantationMapViewVm mapVm,
-    required MapEntry<String, Color> statusData,
+    required (String, AppStatus) statusData,
   }) {
     final name = mapVm.currentPlantation?.name?.trim();
     final title = (name != null && name.isNotEmpty)
         ? name
-        : "Plantatsiya #${plantation.id ?? widget.id}";
+        : AppStrings.plantationTitle(plantation.id ?? widget.id);
 
     final descriptionParts = <String>[];
     final typeLabel =
@@ -767,93 +700,54 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     final highlightEntries = <_InfoEntry>[
       _InfoEntry(
         "Umumiy maydon",
-        "${_formatNumber(plantation.totalArea)} GA",
+        _area(plantation.totalArea),
         Icons.square_foot_outlined,
       ),
       _InfoEntry(
-        "Sug'oriladigan maydon",
-        "${_formatNumber(plantation.irrigationArea)} GA",
+        "Suğoriladigan maydon",
+        _area(plantation.irrigationArea),
         Icons.water_drop_outlined,
       ),
-      if (mapVm.currentPlantation?.coordinates.isNotEmpty ?? false)
-        _InfoEntry(
-          "Koordinatalar",
-          mapVm.currentPlantation!.coordinates.length.toString(),
-          Icons.straighten_outlined,
-        ),
     ];
 
-    final gradientColors = [
-      design_colors.AppColors.accentGreenDark.withValues(alpha: 0.9),
-      design_colors.AppColors.accentGreen.withValues(alpha: 0.75),
-    ];
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: gradientColors,
-        ),
-        borderRadius: BorderRadius.circular(AppRadii.card),
-      ),
-      padding: const EdgeInsets.all(AppSpacing.cardPadding),
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTypography.headline3(context).copyWith(
-                        color: Colors.white,
-                      ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.headline3(context).copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                if (descriptionParts.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    descriptionParts.join(" • "),
+                    style: AppTypography.bodyLarge(context).copyWith(
+                      color: c.textSecondary,
                     ),
-                    if (descriptionParts.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        descriptionParts.join(" • "),
-                        style: AppTypography.bodySmall(context).copyWith(
-                          color: Colors.white.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.sm),
+                AppStatusChip(
+                  label: statusData.$1,
+                  status: statusData.$2,
+                  fill: c.surface,
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(AppRadii.button),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.verified, size: 18, color: Colors.white),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      statusData.key,
-                      style: AppTypography.bodySmall(context).copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          _buildSummaryHighlights(context, highlightEntries),
+          const SizedBox(height: AppSpacing.md),
+          _buildFigures(context, highlightEntries),
         ],
       ),
     );
@@ -864,11 +758,14 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     required EditPlantationModel plantation,
     required PlantationMapViewVm mapVm,
     required List<_InfoEntry> baseEntries,
-    required MapEntry<String, Color> statusData,
     required _PlantationViewVm detailVm,
   }) {
-    final isDark = context.colors.isDark;
     final sections = <_DetailSection>[];
+    // Отклонённая: секция — «Moderatsiya», её комментарии — сразу под ней.
+    final isRejected = plantation.isRejected == true;
+    final moderationColor = isRejected
+        ? context.colors.statusRejectedText
+        : context.colors.statusApprovedText;
 
     // Секция с информацией о подтверждении/модерации — первой
     if (plantation.moderatedAt != null ||
@@ -897,24 +794,29 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
           ),
         if (moderatedByDisplay != null)
           _InfoEntry(
-            "Tasdiqlagan",
+            isRejected ? "Rad etgan" : "Tasdiqlagan",
             moderatedByDisplay,
             Icons.verified_user_outlined,
-            design_colors.AppColors.success,
+            moderationColor,
           ),
         if (plantation.moderatedAt != null)
           _InfoEntry(
-            "Tasdiqlangan vaqt",
+            isRejected ? "Rad etilgan vaqt" : "Tasdiqlangan vaqt",
             _formatDateTime(plantation.moderatedAt),
             Icons.schedule_outlined,
-            design_colors.AppColors.success,
+            moderationColor,
           ),
       ];
 
       if (moderationEntries.isNotEmpty) {
         sections.add(
           _DetailSection(
-            title: "Tasdiqlash ma'lumotlari",
+            title: isRejected
+                ? "Moderatsiya"
+                : _resolveStatus(mapVm.currentPlantation, plantation).$2 ==
+                        AppStatus.approved
+                    ? "Tasdiqlaş maʼlumotlari"
+                    : "Yaratiliş maʼlumotlari",
             icon: Icons.verified_outlined,
             content: _buildMetricsCard(context, moderationEntries),
           ),
@@ -922,16 +824,15 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
       }
     }
 
-    // Карта и статус
+    // Контур: площадь по чертежу, периметр, точки (статус — под заголовком)
     sections.add(
       _DetailSection(
-        title: "Xarita va holat",
+        title: "Çegara",
         icon: Icons.map_outlined,
         content: _buildMapCard(
           context: context,
           plantation: plantation,
           mapVm: mapVm,
-          statusData: statusData,
         ),
       ),
     );
@@ -939,7 +840,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     // Основная информация
     sections.add(
       _DetailSection(
-        title: "Asosiy ma'lumotlar",
+        title: "Asosiy maʼlumotlar",
         icon: Icons.info_outline,
         content: _buildMetricsCard(context, baseEntries),
       ),
@@ -948,26 +849,26 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     if (plantation.trellises?.isNotEmpty == true) {
       sections.add(
         _DetailSection(
-          title: "Shpaller",
+          title: "Şpaller",
           icon: Icons.account_tree_outlined,
           content: _buildGroupedCard(
             context,
             plantation.trellises!
                 .map((trellis) => [
                       _InfoEntry(
-                        "Shpaller turi",
+                        "Şpaller turi",
                         _resolveTrellisType(trellis.trellisType),
                         Icons.account_tree_outlined,
                       ),
                       _InfoEntry(
                         "Maydon",
-                        "${_formatNumber(trellis.trellisInstalledArea)} GA",
+                        _area(trellis.trellisInstalledArea),
                         Icons.square_foot_outlined,
                       ),
                       if (trellis.trellisCount != null)
                         _InfoEntry(
                           "Soni",
-                          trellis.trellisCount.toString(),
+                          formatAmount(trellis.trellisCount),
                           Icons.countertops_outlined,
                         ),
                     ])
@@ -993,7 +894,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                       ),
                       _InfoEntry(
                         "Hajm",
-                        "${reservoir.reservoirVolume ?? 0} m³",
+                        _withUnit(reservoir.reservoirVolume, "m³"),
                         Icons.opacity_outlined,
                       ),
                     ])
@@ -1019,7 +920,9 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                       ),
                       _InfoEntry(
                         "Miqdor",
-                        "${_formatNumber(investment.investmentAmount)} ${investment.investType == 1 ? 'UZS' : 'USD'}",
+                        // Единицы — как в формах: söm и $.
+                        _withUnit(investment.investmentAmount,
+                            investment.investType == 1 ? "söm" : "\$"),
                         Icons.attach_money_outlined,
                       ),
                     ])
@@ -1040,9 +943,9 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                 .map((subsidy) => [
                       if (subsidy.direction != null)
                         _InfoEntry(
-                          "Yo'nalish",
+                          "Yönaliş",
                           AppLocalizedMaps.subsidyTypes[subsidy.direction] ??
-                              "Noma'lum",
+                              "Nomaʼlum",
                           Icons.category_outlined,
                         ),
                       if (subsidy.year != null)
@@ -1054,19 +957,19 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                       if (subsidy.contractNumber != null &&
                           subsidy.contractNumber!.isNotEmpty)
                         _InfoEntry(
-                          "Shartnoma raqami",
+                          "Şartnoma raqami",
                           subsidy.contractNumber!,
                           Icons.description_outlined,
                         ),
                       if (subsidy.amount != null)
                         _InfoEntry(
                           "Miqdor",
-                          "${_formatNumber(subsidy.amount)} UZS",
+                          _withUnit(subsidy.amount, "söm"),
                           Icons.payments_outlined,
                         ),
                       _InfoEntry(
                         "Samaradorlik",
-                        subsidy.efficiency == true ? "Ha" : "Yo'q",
+                        _yesNo(subsidy.efficiency),
                         subsidy.efficiency == true
                             ? Icons.check_circle_outline
                             : Icons.cancel_outlined,
@@ -1087,7 +990,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
         _DetailSection(
           title: "Izohlar (yaratilganda)",
           icon: Icons.comment_outlined,
-          content: _buildCommentsList(context, regularComments, isDark),
+          content: _buildCommentsList(context, regularComments),
         ),
       );
     }
@@ -1128,14 +1031,17 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     }
 
     if (allModerationComments.isNotEmpty) {
-      sections.add(
-        _DetailSection(
-          title: "Moderatsiya izohlari",
-          icon: Icons.gavel_outlined,
-          content: _buildModerationCommentsList(
-              context, allModerationComments, isDark),
-        ),
+      final section = _DetailSection(
+        title: "Moderatsiya izohlari",
+        icon: Icons.gavel_outlined,
+        content: _buildModerationCommentsList(context, allModerationComments),
       );
+      // Причину отказа — на первый экран, до карты и данных.
+      if (isRejected) {
+        sections.insert(0, section);
+      } else {
+        sections.add(section);
+      }
     }
 
     if (plantation.fruitAreas?.isNotEmpty == true) {
@@ -1162,7 +1068,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                     .map((fruit) => [
                           _InfoEntry(
                             "Meva",
-                            fruit.fruitName ?? "Noma'lum",
+                            fruit.fruitName ?? "Nomaʼlum",
                             Icons.eco_outlined,
                           ),
                           if (fruit.varietyName != null)
@@ -1179,7 +1085,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                             ),
                           _InfoEntry(
                             "Maydon",
-                            "${_formatNumber(fruit.area)} GA",
+                            _area(fruit.area),
                             Icons.square_foot_outlined,
                           ),
                           // У iqtisodiy samarasiz дата условная (бэк ставит 2023-01-01).
@@ -1194,14 +1100,14 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                             ),
                           if (fruit.schema != null && fruit.schema!.isNotEmpty)
                             _InfoEntry(
-                              "Ekilish sxemasi",
+                              "Ekiliş sxemasi",
                               fruit.schema!,
                               Icons.grid_view_outlined,
                             ),
                           if (fruit.kochatSoni != null)
                             _InfoEntry(
-                              "Ko'chat soni",
-                              fruit.kochatSoni.toString(),
+                              "Köçat soni",
+                              formatAmount(fruit.kochatSoni),
                               Icons.spa_outlined,
                             ),
                         ])
@@ -1227,16 +1133,6 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
       );
     }
 
-    if (sections.isEmpty) {
-      sections.add(
-        _DetailSection(
-          title: "Ma'lumotlar",
-          icon: Icons.info_outline,
-          content: _buildMetricsCard(context, baseEntries),
-        ),
-      );
-    }
-
     // Add action buttons section
     sections.add(
       _DetailSection(
@@ -1249,15 +1145,10 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     return sections;
   }
 
-  MapEntry<String, Color> _resolveStatus(
+  (String, AppStatus) _resolveStatus(
     RelatedPlantation? relatedPlantation,
     EditPlantationModel? editPlantation,
-    ColorScheme scheme,
   ) {
-    if (editPlantation == null && relatedPlantation == null) {
-      return MapEntry("Ma'lumot yo'q", scheme.onSurfaceVariant);
-    }
-
     // Объединяем данные из обоих источников через ||:
     // если ХОТЯ БЫ ОДИН источник подтверждает статус, используем его.
     // Это решает проблему, когда detail API возвращает is_checked: false,
@@ -1268,27 +1159,18 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     final bool isChecked = (editPlantation?.isChecked == true) ||
         (relatedPlantation?.isChecked == true);
 
-    debugPrint('_resolveStatus: isChecked=$isChecked, isRejected=$isRejected, '
-        'isDeleting=$isDeleting');
-
     if (isDeleting) {
-      return MapEntry(
-          "O'chirish so'rovi yuborilgan", design_colors.AppColors.error);
+      return ("Öçiriş sörovi yuborilgan", AppStatus.rejected);
     }
-    if (isRejected) {
-      return MapEntry("Rad etilgan", design_colors.AppColors.error);
-    }
-    if (isChecked) {
-      return MapEntry("Tasdiqlangan", design_colors.AppColors.success);
-    }
-    return MapEntry("Ko'rib chiqilmoqda", design_colors.AppColors.warning);
+    if (isRejected) return (AppStrings.rejected, AppStatus.rejected);
+    if (isChecked) return (AppStrings.approved, AppStatus.approved);
+    return (AppStrings.pending, AppStatus.pending);
   }
 
   Widget _buildMapCard({
     required BuildContext context,
     required EditPlantationModel plantation,
     required PlantationMapViewVm mapVm,
-    required MapEntry<String, Color> statusData,
   }) {
     final perimeter = mapVm.currentPlantation == null
         ? null
@@ -1299,22 +1181,16 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
 
     final metrics = <_InfoEntry>[
       _InfoEntry(
-        "Holat",
-        statusData.key,
-        Icons.verified_outlined,
-        statusData.value,
-      ),
-      _InfoEntry(
-        "Chegara maydon",
-        chegaraAreaValue != null && chegaraAreaValue > 0
-            ? "${_formatNumber(chegaraAreaValue)} GA"
-            : "${_formatNumber(plantation.totalArea)} GA",
+        "Çegara maydon",
+        _area(chegaraAreaValue != null && chegaraAreaValue > 0
+            ? chegaraAreaValue
+            : plantation.totalArea),
         Icons.landscape_outlined,
       ),
       if (perimeter != null && perimeter > 0)
         _InfoEntry(
           "Perimetr",
-          "${perimeter.toStringAsFixed(2)} m",
+          formatMeters(perimeter),
           Icons.timeline_outlined,
         ),
       if (mapVm.currentPlantation?.coordinates.isNotEmpty ?? false)
@@ -1325,125 +1201,124 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
         ),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.cardPadding),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildMiniMap(context, mapVm, statusData),
-          const SizedBox(height: AppSpacing.lg),
-          _buildInfoGrid(context, metrics),
-          // Блок координат убран по запросу пользователя
-        ],
-      ),
-    );
+    // Сама карта — в шапке страницы (_buildMiniMap), здесь только цифры.
+    return _buildMetricsCard(context, metrics);
   }
 
-  Widget _buildMiniMap(
-    BuildContext context,
-    PlantationMapViewVm mapVm,
-    MapEntry<String, Color> statusData,
-  ) {
-    final borderRadius = BorderRadius.circular(AppRadii.card);
-    final colorScheme = Theme.of(context).colorScheme;
+  /// Шапка-карта от края до края, под статус-баром. Статичная (lite mode):
+  /// жесты отдаёт скроллу страницы, тап открывает полноэкранную карту.
+  Widget _buildMiniMap(BuildContext context, PlantationMapViewVm mapVm) {
+    final c = context.colors;
+    final topInset = MediaQuery.of(context).padding.top;
+    final height = 300.0 + topInset;
 
-    if (mapVm.isLoading) {
-      return ClipRRect(
-        borderRadius: borderRadius,
-        child: Container(
-          height: 220,
-          color: colorScheme.surfaceContainerHighest,
+    Widget placeholder(Widget child) => Container(
+          height: height,
+          color: c.surfaceElevated,
           alignment: Alignment.center,
-          child: CircularProgressIndicator(
-            valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
-          ),
-        ),
-      );
-    }
+          padding: EdgeInsets.only(top: topInset),
+          child: child,
+        );
 
-    if (mapVm.errorMessage != null) {
-      return ClipRRect(
-        borderRadius: borderRadius,
-        child: Container(
-          height: 220,
-          color: colorScheme.surfaceContainerHighest,
-          alignment: Alignment.center,
-          child: Column(
+    final hasGeometry = mapVm.polygons.isNotEmpty ||
+        mapVm.polylines.isNotEmpty ||
+        mapVm.circles.isNotEmpty;
+
+    // Контур из детали уже есть — ошибка соседей карту не прячет.
+    if (!hasGeometry) {
+      if (mapVm.isLoading) {
+        return placeholder(CircularProgressIndicator(color: c.accent));
+      }
+      if (mapVm.errorMessage != null) {
+        return placeholder(
+          Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.map_outlined,
-                  size: 36, color: colorScheme.onSurfaceVariant),
+              Icon(Icons.map_outlined, size: 36, color: c.textSecondary),
               const SizedBox(height: AppSpacing.sm),
               Text(
                 mapVm.errorMessage!,
                 textAlign: TextAlign.center,
-                style: AppTypography.caption(context),
+                style: AppTypography.bodySmall(context)
+                    .copyWith(color: c.textSecondary),
               ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton.tonal(
+              const SizedBox(height: AppSpacing.sm),
+              TextButton(
                 onPressed: mapVm.loadRelatedPlantations,
-                child: const Text("Qayta urinish"),
+                child: const Text(AppStrings.buttonTryAgain),
               ),
             ],
           ),
+        );
+      }
+      return placeholder(
+        Text(
+          "Koordinatalar topilmadi",
+          style:
+              AppTypography.bodySmall(context).copyWith(color: c.textSecondary),
         ),
       );
     }
 
-    final hasGeometry = mapVm.polygons.isNotEmpty ||
-        mapVm.polylines.isNotEmpty ||
-        mapVm.markers.isNotEmpty ||
-        mapVm.circles.isNotEmpty;
+    void openMap() => context.push(
+          "${AppRouteNames.home}${AppRouteNames.plantationMapView}",
+          // С JSON детали полноэкранная карта покажет контур и без related-map.
+          extra: (widget.id, ref.read(plantationViewVM(widget.id)).rawJson),
+        );
 
-    if (!hasGeometry) {
-      return ClipRRect(
-        borderRadius: borderRadius,
-        child: Container(
-          height: 220,
-          color: colorScheme.surfaceContainerHighest,
-          alignment: Alignment.center,
-          child: Text(
-            "Koordinatalar topilmadi",
-            style: AppTypography.bodySmall(context),
-          ),
-        ),
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: borderRadius,
+    // Над спутником иконки статус-бара всегда светлые.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _lightStatusBar,
       child: SizedBox(
-        height: 220,
-        child: _MapGestureHandler(
-          child: GoogleMap(
-            onMapCreated: mapVm.onMapCreated,
-            initialCameraPosition: CameraPosition(
-              target: mapVm.initialPosition,
-              zoom: 15,
+        height: height,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: GoogleMap(
+                  onMapCreated: mapVm.onMapCreated,
+                  initialCameraPosition: CameraPosition(
+                    target: mapVm.initialPosition,
+                    zoom: 15,
+                  ),
+                  // Контент карты не прячется под статус-бар и стеклянную кнопку.
+                  padding: EdgeInsets.only(top: topInset),
+                  mapType: MapType.satellite,
+                  polygons: mapVm.polygons,
+                  polylines: mapVm.polylines,
+                  circles: mapVm.circles,
+                  liteModeEnabled: true,
+                  zoomControlsEnabled: false,
+                  myLocationButtonEnabled: false,
+                  myLocationEnabled: false,
+                  mapToolbarEnabled: false,
+                  rotateGesturesEnabled: false,
+                  tiltGesturesEnabled: false,
+                  scrollGesturesEnabled: false,
+                  zoomGesturesEnabled: false,
+                  buildingsEnabled: false,
+                  trafficEnabled: false,
+                ),
+              ),
             ),
-            mapType: MapType.satellite,
-            polygons: mapVm.polygons,
-            polylines: mapVm.polylines,
-            markers: mapVm.markers,
-            circles: mapVm.circles,
-            zoomControlsEnabled: true,
-            myLocationButtonEnabled: false,
-            myLocationEnabled: false,
-            mapToolbarEnabled: false,
-            rotateGesturesEnabled: true,
-            tiltGesturesEnabled: true,
-            scrollGesturesEnabled: true,
-            zoomGesturesEnabled: true,
-            liteModeEnabled: false,
-            buildingsEnabled: false,
-            trafficEnabled: false,
-          ),
+            // Тап по всей карте; для экранного диктора — кнопка ниже.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: openMap,
+              ),
+            ),
+            Positioned(
+              right: 16,
+              bottom: 12,
+              child: GlassIconButton(
+                icon: Icons.open_in_full_rounded,
+                tooltip: "Xaritani oçiş",
+                onPressed: openMap,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1451,12 +1326,22 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
 
   // Метод _buildCoordinateSection удален по запросу пользователя
 
+  /// push, а не go: «назад» с редактирования возвращает сюда — и деталь
+  /// перечитывается, если там что-то сохранили.
+  Future<void> _openEdit(String route, int id) async {
+    // Экран правки возвращает true только после сохранения.
+    final saved = await context.push("${AppRouteNames.home}$route", extra: id);
+    if (saved != true || !mounted) return;
+    ref.read(plantationViewVM(widget.id)).retry();
+    ref.read(plantationMapMiniVM(widget.id)).loadRelatedPlantations();
+  }
+
   Widget _buildActionButtons(
     BuildContext context,
     EditPlantationModel plantation,
     PlantationMapViewVm mapVm,
   ) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final c = context.colors;
     // TODO: Disabled — allow editing/deleting even for confirmed plantations
     // final isChecked = plantation.isChecked ?? mapVm.currentPlantation?.isChecked ?? false;
     // if (isChecked) {
@@ -1466,42 +1351,62 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _EditModeButton(
-          icon: Icons.edit_location_alt_outlined,
-          label: "Tahrirlash (joyida)",
-          subtitle: "Maydon, tur, rasmlar — joyida turib to'ldiriladi",
-          onPressed: plantation.id == null
-              ? null
-              : () => context.go(
-                    "${AppRouteNames.home}${AppRouteNames.editPage}",
-                    extra: plantation.id,
-                  ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _EditModeButton(
-          icon: Icons.edit_note_outlined,
-          label: "Tahrirlash (masofadan)",
-          subtitle: "Subsidiya, investitsiya va h.k. — istalgan joydan",
-          onPressed: plantation.id == null
-              ? null
-              : () => context.go(
-                    "${AppRouteNames.home}${AppRouteNames.editRemotePage}",
-                    extra: plantation.id,
-                  ),
+        _buildFilledCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              EditModeButton(
+                icon: Icons.edit_location_alt_outlined,
+                label: "Tahrirlaş (joyida)",
+                subtitle: "Maydon, tur, rasmlar — joyida turib töldiriladi",
+                onPressed: plantation.id == null
+                    ? null
+                    : () => _openEdit(AppRouteNames.editPage, plantation.id!),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 52),
+                child:
+                    Divider(height: 0.5, thickness: 0.5, color: c.cardDivider),
+              ),
+              EditModeButton(
+                icon: Icons.edit_note_outlined,
+                label: "Tahrirlaş (masofadan)",
+                subtitle: "Subsidiya, investitsiya va h.k. — istalgan joydan",
+                onPressed: plantation.id == null
+                    ? null
+                    : () =>
+                        _openEdit(AppRouteNames.editRemotePage, plantation.id!),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: AppSpacing.md),
-        FilledButton.tonalIcon(
-          onPressed: plantation.id == null
-              ? null
-              : () => _handleDelete(context, plantation, mapVm),
-          icon: const Icon(Icons.delete_outline, size: 20),
-          label: const Text("O'chirish"),
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(
-              vertical: AppSpacing.lg,
+        _buildFilledCard(
+          padding: EdgeInsets.zero,
+          child: InkWell(
+            onTap: plantation.id == null
+                ? null
+                : () => _handleDelete(context, plantation, mapVm),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_outline_rounded,
+                        size: 22, color: c.destructive),
+                    const SizedBox(width: 14),
+                    Text(
+                      AppStrings.buttonDelete,
+                      style: AppTypography.bodyLarge(context).copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: c.destructive,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            backgroundColor: colorScheme.errorContainer,
-            foregroundColor: colorScheme.onErrorContainer,
           ),
         ),
       ],
@@ -1513,8 +1418,10 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     EditPlantationModel plantation,
     PlantationMapViewVm mapVm,
   ) {
-    final isChecked =
-        plantation.isChecked ?? mapVm.currentPlantation?.isChecked ?? false;
+    // Тот же || двух источников, что и в шапке (_resolveStatus): иначе
+    // шапка «Tasdiqlangan», а удаление открывается.
+    final isChecked = plantation.isChecked == true ||
+        mapVm.currentPlantation?.isChecked == true;
 
     if (isChecked) {
       // Подтверждённую плантацию удалить нельзя — показываем модальное окно
@@ -1532,16 +1439,16 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.block, size: 48),
-        iconColor: Theme.of(context).colorScheme.error,
-        title: const Text("O'chirib bo'lmaydi"),
+        iconColor: context.colors.destructive,
+        title: const Text("Öçirib bölmaydi"),
         content: const Text(
-          "Tasdiqlangan plantatsiyani o'chirib bo'lmaydi. "
-          "Iltimos, administrator bilan bog'laning.",
+          "Tasdiqlangan plantatsiyani öçirib bölmaydi. "
+          "Iltimos, administrator bilan boğlaning.",
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text("Tushunarli"),
+            child: const Text("Tuşunarli"),
           ),
         ],
       ),
@@ -1553,90 +1460,75 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     BuildContext context,
     EditPlantationModel plantation,
   ) {
+    // Диалог открыт до ответа: спиннер на кнопке, повторный тап невозможен.
+    var deleting = false;
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) {
-        return DeleteConfirmationDialog(
-          onConfirm: (reason) async {
-            Navigator.of(dialogContext).pop();
-            if (!context.mounted) return;
-            _deletePlantationWithReason(context, plantation.id, reason);
-          },
-          onCancel: () => Navigator.of(dialogContext).pop(),
-        );
-      },
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => PopScope(
+          canPop: !deleting,
+          child: DeleteConfirmationDialog(
+            isDeleting: deleting,
+            onConfirm: (reason) async {
+              setDialogState(() => deleting = true);
+              await _deletePlantationWithReason(context, plantation.id, reason,
+                  closeDialog: () {
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+              });
+            },
+            onCancel: () => Navigator.of(dialogContext).pop(),
+          ),
+        ),
+      ),
     );
   }
 
   Future<void> _deletePlantationWithReason(
     BuildContext context,
     int? plantationId,
-    String reason,
-  ) async {
-    if (plantationId == null) return;
+    String reason, {
+    required VoidCallback closeDialog,
+  }) async {
+    if (plantationId == null) return closeDialog();
 
+    final vm = ref.read(homePageVM.notifier);
+    var result = false;
     try {
-      final vm = ref.read(homePageVM.notifier);
-
-      final result = await vm.deletePlantationPermanently(
+      result = await vm.deletePlantationPermanently(
         id: plantationId,
         reason: reason,
       );
-
-      if (context.mounted) {
-        debugPrint("Delete: Result: $result, deletMessage: ${vm.deletMessage}");
-        if (result) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(vm.deletMessage ??
-                  "O'chirish so'rovi moderatsiyaga yuborildi"),
-              backgroundColor: design_colors.AppColors.success,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-          if (context.mounted) {
-            context.pop();
-          }
-        } else {
-          final errorMessage =
-              vm.deletMessage ?? "O'chirishda xatolik yuz berdi";
-          debugPrint("Delete: Showing error message: $errorMessage");
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(errorMessage),
-              backgroundColor: design_colors.AppColors.error,
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
-      }
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Xatolik: $e"),
-            backgroundColor: design_colors.AppColors.error,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      debugPrint("Delete error: $e");
+    }
+
+    // Ровно один pop диалога: после него его context ещё жив (анимация).
+    closeDialog();
+    if (!context.mounted) return;
+    if (result) {
+      AppSnackBar.success(context,
+          message: vm.deletMessage ?? "Öçiriş sörovi moderatsiyaga yuborildi");
+      context.pop();
+    } else {
+      AppSnackBar.error(context,
+          message: vm.deletMessage ?? "Öçirişda xatolik yuz berdi");
     }
   }
 
   // Метод _buildCoordinateChip удален по запросу пользователя
 
-  /// Хелпер для создания карточки с тёмным стилем (замена AppCardFilled)
-  Widget _buildFilledCard({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.cardPadding),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: child,
+  /// Inset-grouped карточка: `surfaceVariant`, радиус 24, без рамки и тени.
+  /// Material — чтобы InkWell строк внутри давал отклик в пределах радиуса.
+  Widget _buildFilledCard({
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 16),
+  }) {
+    return Material(
+      color: context.colors.surfaceVariant,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding, child: child),
     );
   }
 
@@ -1646,8 +1538,9 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   ) {
     if (entries.isEmpty) {
       return _buildFilledCard(
+        padding: const EdgeInsets.all(16),
         child: Text(
-          "Ma'lumot yo'q",
+          "Maʼlumot yöq",
           style: AppTypography.bodySmall(context).copyWith(
             color: context.colors.textSecondary,
           ),
@@ -1666,8 +1559,9 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   ) {
     if (groups.isEmpty) {
       return _buildFilledCard(
+        padding: const EdgeInsets.all(16),
         child: Text(
-          "Ma'lumot yo'q",
+          "Maʼlumot yöq",
           style: AppTypography.bodySmall(context).copyWith(
             color: context.colors.textSecondary,
           ),
@@ -1679,89 +1573,83 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ...groups.asMap().entries.map((entry) {
-            final index = entry.key;
-            final items = entry.value;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (index > 0)
-                  Divider(height: 32, color: context.colors.border),
-                _buildInfoGrid(context, items),
-              ],
-            );
-          }),
+          for (int index = 0; index < groups.length; index++) ...[
+            // Между группами — полная линия толще строковой.
+            if (index > 0)
+              Divider(
+                  height: 1, thickness: 1, color: context.colors.cardDivider),
+            _buildInfoGrid(context, groups[index]),
+          ],
         ],
       ),
     );
   }
 
+  String _photoTag(int index, String url) => 'plantation-photo-$index-$url';
+
   Widget _buildImagesCard(BuildContext context, List<String> images) {
+    final c = context.colors;
     if (images.isEmpty) {
       return _buildFilledCard(
+        padding: const EdgeInsets.all(16),
         child: Text(
           "Rasmlar mavjud emas",
           style: AppTypography.bodySmall(context).copyWith(
-            color: context.colors.textSecondary,
+            color: c.textSecondary,
           ),
         ),
       );
     }
 
+    final fill = c.fieldFill;
     return _buildFilledCard(
+      padding: const EdgeInsets.all(12),
       child: GridView.builder(
+        // Без явного padding GridView берёт отступы safe area из MediaQuery —
+        // пустая полоса над и под фото.
+        padding: EdgeInsets.zero,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: images.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          crossAxisSpacing: AppSpacing.md,
-          mainAxisSpacing: AppSpacing.md,
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 140,
+          crossAxisSpacing: AppSpacing.sm,
+          mainAxisSpacing: AppSpacing.sm,
         ),
         itemBuilder: (context, index) {
           final imageUrl = images[index];
           return Semantics(
             button: true,
-            label: "Rasmni ochish",
+            label: "Rasmni oçiş",
             child: GestureDetector(
-              onTap: () => _showImageDialog(context, imageUrl),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.sm),
-                  border: context.colors.isDark
-                      ? Border.all(color: context.colors.border, width: 1)
-                      : null,
-                  boxShadow:
-                      context.colors.isDark ? null : context.colors.cardShadow,
-                ),
+              onTap: () => _openGallery(context, images, index),
+              child: Hero(
+                tag: _photoTag(index, imageUrl),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.sm - 1),
+                  borderRadius: BorderRadius.circular(12),
                   child: CachedNetworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
-                    placeholder: (context, url) {
-                      return Container(
-                        color: context.colors.surface,
-                        alignment: Alignment.center,
+                    placeholder: (context, url) => Container(
+                      color: fill,
+                      alignment: Alignment.center,
+                      child: SizedBox.square(
+                        dimension: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            design_colors.AppColors.accentGreen,
-                          ),
+                          color: c.accent,
                         ),
-                      );
-                    },
-                    errorWidget: (context, url, error) {
-                      return Container(
-                        color: context.colors.surface,
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          color: context.colors.textSecondary,
-                          size: 32,
-                        ),
-                      );
-                    },
+                      ),
+                    ),
+                    errorWidget: (context, url, error) => Container(
+                      color: fill,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: c.textTertiary,
+                        size: 28,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1776,45 +1664,29 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     BuildContext context,
     double totalInefficientArea,
   ) {
+    final c = context.colors;
     return _buildFilledCard(
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: design_colors.AppColors.warning.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadii.sm),
-          border: Border.all(
-            color: design_colors.AppColors.warning.withValues(alpha: 0.3),
-            width: 1,
-          ),
-        ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
         child: Row(
           children: [
-            Icon(
-              Icons.warning_amber_rounded,
-              color: design_colors.AppColors.warning,
-              size: 24,
-            ),
-            const SizedBox(width: AppSpacing.md),
+            Icon(Icons.warning_amber_rounded,
+                color: c.statusPendingText, size: 22),
+            const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Iqtisodiy samarasiz maydon",
-                    style: AppTypography.bodySmall(context).copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: design_colors.AppColors.warning,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    "${_formatNumber(totalInefficientArea)} GA",
-                    style: AppTypography.bodyLarge(context).copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: design_colors.AppColors.warning,
-                    ),
-                  ),
-                ],
+              child: Text(
+                "Iqtisodiy samarasiz maydon",
+                style: AppTypography.bodyLarge(context).copyWith(
+                  color: c.textPrimary,
+                ),
+              ),
+            ),
+            Text(
+              _area(totalInefficientArea),
+              style: AppTypography.bodyLarge(context).copyWith(
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -1823,6 +1695,8 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     );
   }
 
+  /// Строки «подпись — значение» с волосяной линией между ними. На
+  /// широком экране — в несколько колонок, чтобы не было пустых полей.
   Widget _buildInfoGrid(BuildContext context, List<_InfoEntry> entries) {
     final effectiveEntries =
         entries.where((entry) => entry.value.trim().isNotEmpty).toList();
@@ -1831,30 +1705,25 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final spacing = AppSpacing.md;
+        const gap = 24.0;
         final availableWidth = constraints.maxWidth;
-
-        // Минимальная ширина плитки — дальше считаем, сколько таких
-        // плиток реально влезает в строку (а не только "1 или 2"), чтобы
-        // на широких экранах строка не оставалась пустой на 2/3 ширины.
-        const minTileWidth = 140.0;
-        final maxColumns = effectiveEntries.length.clamp(1, 4);
-        var columns = ((availableWidth + spacing) / (minTileWidth + spacing))
+        final columns = ((availableWidth + gap) / (340 + gap))
             .floor()
-            .clamp(1, maxColumns);
-
-        final tileWidth = (availableWidth - spacing * (columns - 1)) / columns;
+            .clamp(1, effectiveEntries.length.clamp(1, 3));
+        final tileWidth = (availableWidth - gap * (columns - 1)) / columns;
 
         return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          alignment: WrapAlignment.start,
-          children: effectiveEntries.map((entry) {
-            return SizedBox(
-              width: tileWidth,
-              child: _InfoTile(entry: entry),
-            );
-          }).toList(),
+          spacing: gap,
+          children: [
+            for (int i = 0; i < effectiveEntries.length; i++)
+              SizedBox(
+                width: tileWidth,
+                child: _InfoTile(
+                  entry: effectiveEntries[i],
+                  showDivider: i >= columns,
+                ),
+              ),
+          ],
         );
       },
     );
@@ -1888,11 +1757,11 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   String _resolveTrellisType(int? trellisType) {
     switch (trellisType) {
       case 1:
-        return "Temir shpaller";
+        return "Temir şpaller";
       case 2:
-        return "Beton shpaller";
+        return "Beton şpaller";
       default:
-        return "Noma'lum";
+        return "Nomaʼlum";
     }
   }
 
@@ -1903,74 +1772,240 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
       case 2:
         return "Qoplamali suv havzasi";
       default:
-        return "Noma'lum";
+        return "Nomaʼlum";
     }
   }
 
-  void _showImageDialog(BuildContext context, String imageUrl) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: Stack(
-          alignment: Alignment.center,
+  /// Полноэкранный просмотр с Hero от плитки сетки и листанием.
+  void _openGallery(BuildContext context, List<String> images, int initial) {
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: AppMotion.of(context, AppMotion.page),
+        reverseTransitionDuration: AppMotion.of(context, AppMotion.pageReverse),
+        pageBuilder: (context, animation, secondaryAnimation) => _PhotoViewer(
+          images: images,
+          initial: initial,
+          tagOf: _photoTag,
+        ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+            FadeTransition(opacity: animation, child: child),
+      ),
+    );
+  }
+}
+
+/// Просмотр фото: всегда тёмный фон (как в прототипе), InteractiveViewer
+/// для зума, PageView для листания, стеклянная кнопка закрытия.
+class _PhotoViewer extends StatefulWidget {
+  final List<String> images;
+  final int initial;
+  final String Function(int, String) tagOf;
+
+  const _PhotoViewer({
+    required this.images,
+    required this.initial,
+    required this.tagOf,
+  });
+
+  @override
+  State<_PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<_PhotoViewer> {
+  late final PageController _controller =
+      PageController(initialPage: widget.initial);
+  late int _page = widget.initial;
+
+  /// Фото увеличено — свайп двигает его, а не листает страницы.
+  bool _zoomed = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.images.length;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _lightStatusBar,
+      child: Scaffold(
+        backgroundColor: design_colors.AppColors.darkBackground,
+        body: Stack(
           children: [
-            InteractiveViewer(
-              child: CachedNetworkImage(
-                imageUrl: imageUrl,
-                fit: BoxFit.contain,
-                placeholder: (context, url) {
-                  return Container(
-                    width: 240,
-                    height: 240,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(AppRadii.modal),
-                    ),
-                    child: const CircularProgressIndicator(color: Colors.white),
-                  );
-                },
-                errorWidget: (context, url, error) {
-                  return Container(
-                    width: 240,
-                    height: 240,
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(AppRadii.modal),
-                    ),
-                    alignment: Alignment.center,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.broken_image,
-                            size: 48, color: Colors.white),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          "Rasm yuklanmadi",
-                          style: AppTypography.bodySmall(context).copyWith(
-                            color: Colors.white,
+            PageView.builder(
+              controller: _controller,
+              physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+              onPageChanged: (i) => setState(() {
+                _page = i;
+                _zoomed = false;
+              }),
+              itemCount: count,
+              itemBuilder: (context, index) {
+                final imageUrl = widget.images[index];
+                return Center(
+                  child: Hero(
+                    tag: widget.tagOf(index, imageUrl),
+                    child: _ZoomablePhoto(
+                      onZoomChanged: (z) {
+                        if (z != _zoomed) setState(() => _zoomed = z);
+                      },
+                      child: CachedNetworkImage(
+                        imageUrl: imageUrl,
+                        fit: BoxFit.contain,
+                        placeholder: (context, url) => const SizedBox.square(
+                          dimension: 240,
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: design_colors.AppColors.darkTextPrimary,
+                            ),
                           ),
                         ),
-                      ],
+                        errorWidget: (context, url, error) => SizedBox.square(
+                          dimension: 240,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.broken_image_outlined,
+                                  size: 48,
+                                  color:
+                                      design_colors.AppColors.darkTextTertiary),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                "Rasm yuklanmadi",
+                                style:
+                                    AppTypography.bodySmall(context).copyWith(
+                                  color:
+                                      design_colors.AppColors.darkTextPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
             Positioned(
-              top: 16,
-              right: 16,
-              child: IconButton(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: 16,
+              child: GlassIconButton(
+                icon: Icons.close_rounded,
+                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                 onPressed: () => Navigator.of(context).pop(),
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.black54,
-                ),
-                icon: const Icon(Icons.close, color: Colors.white),
               ),
             ),
+            if (count > 1)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 8,
+                right: 16,
+                height: 48,
+                child: Center(
+                  child: Text(
+                    "${_page + 1} / $count",
+                    style: AppTypography.bodyLarge(context).copyWith(
+                      color: design_colors.AppColors.darkTextPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// InteractiveViewer, который сообщает, увеличено ли фото.
+class _ZoomablePhoto extends StatefulWidget {
+  final Widget child;
+  final ValueChanged<bool> onZoomChanged;
+
+  const _ZoomablePhoto({required this.child, required this.onZoomChanged});
+
+  @override
+  State<_ZoomablePhoto> createState() => _ZoomablePhotoState();
+}
+
+class _ZoomablePhotoState extends State<_ZoomablePhoto> {
+  final _transform = TransformationController();
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InteractiveViewer(
+      transformationController: _transform,
+      onInteractionEnd: (_) =>
+          widget.onZoomChanged(_transform.value.getMaxScaleOnAxis() > 1.01),
+      child: widget.child,
+    );
+  }
+}
+
+/// Ключевая цифра: подпись caption над значением title табличными цифрами.
+class _Figure extends StatelessWidget {
+  final _InfoEntry entry;
+  const _Figure({required this.entry});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          entry.label,
+          style: AppTypography.caption(context).copyWith(
+            color: c.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          entry.value,
+          style: AppTypography.title(context).copyWith(
+            fontWeight: FontWeight.w600,
+            color: c.textPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Появление секции: fade + подъём на 8 dp, 250 мс; первые три — с шагом
+/// 20 мс, чтобы вся волна укладывалась в 300 мс.
+class _Rise extends StatelessWidget {
+  final int index;
+  final Widget child;
+
+  const _Rise({required this.index, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations || index >= 3) return child;
+    final delay = index * 20;
+    final total = AppMotion.normal.inMilliseconds + delay;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: total),
+      curve: Interval(delay / total, 1, curve: AppMotion.easeOut),
+      child: child,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child:
+            Transform.translate(offset: Offset(0, 8 * (1 - t)), child: child),
       ),
     );
   }
@@ -1992,95 +2027,76 @@ class _InfoEntry {
 
 class _InfoTile extends StatelessWidget {
   final _InfoEntry entry;
+  final bool showDivider;
 
-  const _InfoTile({required this.entry});
+  const _InfoTile({required this.entry, this.showDivider = false});
 
   @override
   Widget build(BuildContext context) {
-    final accentColor =
-        entry.statusColor ?? design_colors.AppColors.accentGreen;
-    final backgroundColor = context.colors.surfaceElevated;
-    final labelStyle = AppTypography.caption(context).copyWith(
-      fontWeight: FontWeight.w500,
-      color: context.colors.textSecondary,
-    );
-    final valueStyle = AppTypography.bodyLarge(context).copyWith(
-      fontSize: 16,
-      fontWeight: FontWeight.w700,
-      color: entry.statusColor ?? context.colors.textPrimary,
-    );
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color:
-            context.colors.isDark ? backgroundColor : context.colors.background,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: context.colors.isDark
-            ? Border.all(color: context.colors.border)
-            : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (entry.icon != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.xs),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showDivider)
+          Divider(height: 0.5, thickness: 0.5, color: c.cardDivider),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            // Значение — по своей ширине (до 60 %) и вправо, метка — остаток:
+            // значения всех строк стоят на одном правом крае.
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.label,
+                      style: AppTypography.bodyLarge(context).copyWith(
+                        color: c.textPrimary,
+                      ),
+                    ),
                   ),
-                  child: Icon(entry.icon, size: 16, color: accentColor),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-              ],
-              Expanded(
-                child: Text(
-                  entry.label,
-                  style: labelStyle,
-                ),
+                  const SizedBox(width: AppSpacing.md),
+                  ConstrainedBox(
+                    constraints:
+                        BoxConstraints(maxWidth: constraints.maxWidth * 0.6),
+                    child: Text.rich(
+                      TextSpan(children: [
+                        // Точка статуса — в строке текста, у первой строки.
+                        if (entry.statusColor != null)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: entry.statusColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
+                          ),
+                        TextSpan(text: entry.value),
+                      ]),
+                      textAlign: TextAlign.end,
+                      textWidthBasis: TextWidthBasis.longestLine,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyLarge(context).copyWith(
+                        color: c.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            entry.value,
-            style: valueStyle,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MapGestureHandler extends StatefulWidget {
-  final Widget child;
-
-  const _MapGestureHandler({required this.child});
-
-  @override
-  State<_MapGestureHandler> createState() => _MapGestureHandlerState();
-}
-
-class _MapGestureHandlerState extends State<_MapGestureHandler> {
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onVerticalDragStart: (_) {
-        // Блокируем вертикальные жесты, чтобы они не передавались родительскому ScrollView
-      },
-      onVerticalDragUpdate: (_) {
-        // Блокируем вертикальные жесты
-      },
-      onVerticalDragEnd: (_) {
-        // Блокируем вертикальные жесты
-      },
-      behavior: HitTestBehavior.translucent,
-      child: widget.child,
+        ),
+      ],
     );
   }
 }
@@ -2089,58 +2105,6 @@ class _MapGestureHandlerState extends State<_MapGestureHandler> {
 /// «Tahrirlash (joyida)» и «Tahrirlash (masofadan)» иначе неотличимы для
 /// юзера без объяснения, какие поля где (см.
 /// docs/superpowers/specs/2026-08-13-remote-edit-design.md).
-class _EditModeButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String subtitle;
-  final VoidCallback? onPressed;
-
-  const _EditModeButton({
-    required this.icon,
-    required this.label,
-    required this.subtitle,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(
-          vertical: AppSpacing.md,
-          horizontal: AppSpacing.lg,
-        ),
-        alignment: Alignment.centerLeft,
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: colorScheme.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                Text(
-                  subtitle,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // Вспомогательный класс для отображения комментариев модерации
 class _ModerationCommentDisplay {
   final int? id;
@@ -2154,4 +2118,10 @@ class _ModerationCommentDisplay {
     this.timestamp,
     this.author,
   });
+}
+
+/// Сумма или объём с единицей; не число — «—» без единицы.
+String _withUnit(Object? value, String unit) {
+  final s = formatAmount(value);
+  return s == "—" ? s : "$s\u00A0$unit";
 }

@@ -15,14 +15,10 @@ final class AppRouteNames {
   static const String editFarmer = "editFarmer";
   static const String searchFarmers = "searchFarmer";
   static const String farmerPlantations = "farmerPlantations";
-  static const String testPlantations = "testPlantations";
 
-  // Home -> Description Plantation
-  static const String descriptionPage = "descriptionPage";
-
-  // Home -> Description Plantation
+  // Home -> Plantation view -> Edit
   static const String editPage = "editPage";
-  // Home -> Description Plantation -> Remote edit (без GPS, только
+  // Home -> Plantation view -> Remote edit (без GPS, только
   // административные поля — см. docs/superpowers/specs/2026-08-13-remote-edit-design.md)
   static const String editRemotePage = "editRemotePage";
 

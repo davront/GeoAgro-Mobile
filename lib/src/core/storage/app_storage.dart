@@ -2,6 +2,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:developer' as developer;
 
+import 'draft_store.dart';
+
 enum StorageKey {
   accessToken,
   refreshToken,
@@ -150,13 +152,53 @@ class AppStorage {
     await prefs.setString(key.name, value);
   }
 
+  // Галерея вместо камеры и допуск до полигона: в открытых prefs их
+  // правят на root одной строкой XML. В secure storage значение
+  // зашифровано ключом Keystore, а без записи — безопасный дефолт
+  // (камера, 1 км). Сервер всё равно должен проверять сам.
+  // ponytail: без миграции из prefs — setup() перечитывает с API на старте.
+  // Регрессия, принятая сознательно: после обновления, пока getUserInfo не
+  // ответил (нет сети/токен мёртв), спецпользователь без галереи, а допуск
+  // падает до 1 км. Мигрировать старое значение нельзя — его и подделывали.
+  static const Set<StorageKey> _secureFlags = {
+    StorageKey.isSpecialUser,
+    StorageKey.limitKm,
+  };
+
+  static Future<String?> _readSecureFlag(StorageKey key) async {
+    try {
+      return await _secureStorage.read(key: key.name);
+    } catch (e) {
+      developer.log('Error reading secure flag: $e');
+      return null;
+    }
+  }
+
+  static Future<void> _writeSecureFlag(StorageKey key, String value) async {
+    try {
+      await _secureStorage.write(key: key.name, value: value);
+    } catch (e) {
+      developer.log('Error writing secure flag: $e');
+    }
+    // Старое открытое значение больше не читается — убираем.
+    final prefs = await _getPrefs();
+    await prefs.remove(key.name);
+  }
+
   static Future<bool?> $readBool({required StorageKey key}) async {
+    if (_secureFlags.contains(key)) {
+      final raw = await _readSecureFlag(key);
+      return raw == null ? null : raw == 'true';
+    }
     final prefs = await _getPrefs();
     return prefs.getBool(key.name);
   }
 
   static Future<void> $writeBool(
       {required StorageKey key, required bool value}) async {
+    if (_secureFlags.contains(key)) {
+      return _writeSecureFlag(key, value.toString());
+    }
     final prefs = await _getPrefs();
     await prefs.setBool(key.name, value);
   }
@@ -173,6 +215,10 @@ class AppStorage {
   }
 
   static Future<double?> $readDouble({required StorageKey key}) async {
+    if (_secureFlags.contains(key)) {
+      final raw = await _readSecureFlag(key);
+      return raw == null ? null : double.tryParse(raw);
+    }
     final prefs = await _getPrefs();
     final value = prefs.getDouble(key.name);
     return value;
@@ -180,8 +226,25 @@ class AppStorage {
 
   static Future<void> $writeDouble(
       {required StorageKey key, required double value}) async {
+    if (_secureFlags.contains(key)) {
+      return _writeSecureFlag(key, value.toString());
+    }
     final prefs = await _getPrefs();
     await prefs.setDouble(key.name, value);
+  }
+
+  // ===== Кеш справочников (фрукты/сорта/подвои) для офлайн-создания =====
+  // Не секретные и не персональные данные — переживают выход (clearAllData),
+  // иначе после перелогина офлайн-создание снова невозможно.
+
+  static Future<String?> $readCache(String key) async {
+    final prefs = await _getPrefs();
+    return prefs.getString('cache_$key');
+  }
+
+  static Future<void> $writeCache(String key, String value) async {
+    final prefs = await _getPrefs();
+    await prefs.setString('cache_$key', value);
   }
 
   /// Clear all data (both secure and non-secure)
@@ -190,9 +253,18 @@ class AppStorage {
       // Full logout: wipe the whole secure storage, not just the token keys.
       await _secureStorage.deleteAll();
 
-      // Clear SharedPreferences
+      // Clear SharedPreferences, кроме кеша справочников (cache_*) и флага
+      // блокировки: иначе после выхода и запуска без сети она снимается.
       final prefs = await _getPrefs();
-      await prefs.clear();
+      for (final key in prefs.getKeys()) {
+        if (key.startsWith('cache_') || key == StorageKey.isBlocked.name) {
+          continue;
+        }
+        await prefs.remove(key);
+      }
+
+      // Черновики create/edit хранят комментарии и правки прошлого пользователя.
+      await DraftStore.instance.clearAll();
     } catch (e) {
       developer.log('Error clearing all data: $e');
     }
@@ -203,6 +275,13 @@ class AppStorage {
     if (key == StorageKey.accessToken || key == StorageKey.refreshToken) {
       await $deleteSecureTokens();
       return;
+    }
+    if (_secureFlags.contains(key)) {
+      try {
+        await _secureStorage.delete(key: key.name);
+      } catch (e) {
+        developer.log('Error deleting secure flag: $e');
+      }
     }
 
     // Non-sensitive data

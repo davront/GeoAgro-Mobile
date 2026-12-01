@@ -119,7 +119,7 @@ class RelatedPlantation {
     } else if (isChecked) {
       return 'Tasdiqlangan';
     } else {
-      return 'Ko\'rib chiqilmoqda';
+      return 'Körib çiqilmoqda';
     }
   }
 }

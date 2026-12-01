@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter/material.dart';
@@ -48,7 +49,12 @@ class DistrictBoundaryService {
 
   /// Загружает GeoJSON границы области по region_id (fallback метод)
   /// Возвращает список полигонов для отображения на карте
+  /// Разобранные границы по regionId: файл до 18 МБ, парсим один раз.
+  static final Map<int, List<Polygon>> _cache = {};
+
   static Future<List<Polygon>> loadRegionBoundaries(int regionId) async {
+    final cached = _cache[regionId];
+    if (cached != null) return cached;
     try {
       // Получаем название файла по region_id
       final geoJsonFileName = _regionToGeoJsonFile[regionId];
@@ -60,14 +66,18 @@ class DistrictBoundaryService {
       // Загружаем GeoJSON файл из assets
       final geoJsonPath = 'assets/uzb-geojson/$geoJsonFileName.geojson';
       final String geoJsonString = await rootBundle.loadString(geoJsonPath);
-      final Map<String, dynamic> geoJson = jsonDecode(geoJsonString);
-
-      return _parseGeoJsonToPolygons(geoJson);
+      // Файлы до 18 МБ: jsonDecode на UI-потоке давал ANR.
+      final polygons = await compute(_decodeAndParse, geoJsonString);
+      if (polygons.isNotEmpty) _cache[regionId] = polygons;
+      return polygons;
     } catch (e) {
       debugPrint('❌ DistrictBoundaryService: Error loading boundaries: $e');
       return [];
     }
   }
+
+  static List<Polygon> _decodeAndParse(String geoJsonString) =>
+      _parseGeoJsonToPolygons(jsonDecode(geoJsonString));
 
   /// Парсит GeoJSON и преобразует в полигоны для Google Maps
   static List<Polygon> _parseGeoJsonToPolygons(Map<String, dynamic> geoJson) {

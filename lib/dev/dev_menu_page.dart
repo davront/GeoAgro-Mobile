@@ -119,7 +119,7 @@ class DevMenuPage extends StatelessWidget {
               ),
               _DevMenuItem(
                 title: 'Farmer Plantations',
-                route: '${AppRouteNames.home}/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}?inn=123456789&name=Test',
+                route: '${AppRouteNames.home}/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}?id=1&name=Test',
                 icon: Icons.agriculture,
               ),
               _DevMenuItem(

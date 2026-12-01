@@ -50,7 +50,7 @@ class RemoteListiner extends ConsumerWidget {
             colorFilter: ColorFilter.mode(Colors.white, BlendMode.srcIn),
           ),
           content: Text(
-            "Ilova Yaratuvchilari Tomonidan Block Holatiga Tushdi",
+            "Ilova yaratuvçilari tomonidan bloklandi",
             style: TextStyle(
                 color: Colors.white,
                 fontSize: 16.sp,

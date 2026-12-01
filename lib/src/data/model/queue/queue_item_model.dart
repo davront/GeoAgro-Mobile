@@ -66,6 +66,8 @@ class QueueItem {
   final Map<String, String> namedFiles;
   final String? comment;
   final DateTime collectedAt;
+  /// Автор записи; null — записи до появления поля. Чужие не отправляются.
+  final int? userId;
   int attemptCount;
   String? lastError;
   DateTime? lastAttemptAt;
@@ -83,6 +85,7 @@ class QueueItem {
     this.namedFiles = const {},
     this.comment,
     required this.collectedAt,
+    this.userId,
     this.attemptCount = 0,
     this.lastError,
     this.lastAttemptAt,
@@ -110,6 +113,7 @@ class QueueItem {
         namedFiles: Map<String, String>.from(json["named_files"] as Map? ?? {}),
         comment: json["comment"] as String?,
         collectedAt: DateTime.parse(json["collected_at"] as String),
+        userId: json["user_id"] as int?,
         attemptCount: json["attempt_count"] as int? ?? 0,
         lastError: json["last_error"] as String?,
         lastAttemptAt: json["last_attempt_at"] == null
@@ -130,6 +134,7 @@ class QueueItem {
         "named_files": namedFiles,
         "comment": comment,
         "collected_at": collectedAt.toIso8601String(),
+        "user_id": userId,
         "attempt_count": attemptCount,
         "last_error": lastError,
         "last_attempt_at": lastAttemptAt?.toIso8601String(),

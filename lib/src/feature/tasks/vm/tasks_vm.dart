@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 
 import '../../../../localization/app_strings.dart';
 import '../../../core/setting/setup.dart';
@@ -17,6 +16,21 @@ class TasksVm extends ChangeNotifier {
   final AppRepositoryImpl _repo;
 
   TasksVm(this._repo);
+
+  /// При разлогине провайдер invalidate'ят, пока запрос ещё в полёте —
+  /// ответ не должен звать notifyListeners у уничтоженного объекта.
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   final List<TaskListItem> tasks = [];
   final Set<TaskStatus> statusFilter = {};
@@ -38,6 +52,19 @@ class TasksVm extends ChangeNotifier {
 
   int _page = 1;
 
+  /// Номер последнего запроса списка: ответ на устаревший фильтр отбрасываем.
+  int _seq = 0;
+
+  /// [_seq] загрузки, начатой сменой фильтра.
+  int _filterSeq = -1;
+
+  /// Грузится именно фильтр, не pull-to-refresh: у того свой спиннер.
+  bool get isFiltering => isLoading && _filterSeq == _seq;
+
+  /// Фильтр, с которым загружен список на экране, — к нему откатываемся.
+  Set<TaskStatus> _loadedStatuses = {};
+  bool _loadedOverdue = false;
+
   bool get hasFilters => statusFilter.isNotEmpty || overdueOnly;
 
   int get activeCount => overallStats?.activeCount ?? 0;
@@ -51,62 +78,90 @@ class TasksVm extends ChangeNotifier {
   bool? get _overdueParam => overdueOnly ? true : null;
 
   /// [withStats] выключают там, где счётчики заведомо не изменились —
-  /// фильтр по статусу на них не влияет.
-  Future<void> load({bool isLoadMore = false, bool withStats = true}) async {
-    if (isLoadMore && (!canLoadNext || isFetchingMore || isLoading)) return;
+  /// фильтр по статусу на них не влияет. Возвращает текст ошибки: если
+  /// список уже на экране, экран покажет его тостом.
+  Future<String?> load({bool isLoadMore = false, bool withStats = true}) async {
+    if (isLoadMore && (!canLoadNext || isFetchingMore || isLoading)) {
+      return null;
+    }
 
+    final seq = isLoadMore ? _seq : ++_seq;
+    // _page меняем только после успеха: при ошибке на экране старый список,
+    // и «ещё» должно догрузить его следующую страницу, а не первую.
+    final page = isLoadMore ? _page : 1;
     if (isLoadMore) {
       isFetchingMore = true;
     } else {
-      _page = 1;
       isLoading = true;
+      isFetchingMore = false;
       errorMessage = null;
     }
     notifyListeners();
 
+    String? error;
     try {
       final data = await _repo.getTasks(
-        page: _page,
+        page: page,
         statuses: _statusParam,
         overdue: _overdueParam,
         executor: userId,
       );
+      if (seq != _seq) return null;
       if (data == null) {
-        errorMessage =
-            AppRepositoryImpl.lastErrorMessage ?? AppStrings.networkError;
+        error = AppRepositoryImpl.lastErrorMessage ?? AppStrings.networkError;
       } else {
         final response = TasksListResponse.fromDecoded(jsonDecode(data));
         if (!isLoadMore) tasks.clear();
         tasks.addAll(response.results);
         canLoadNext = response.hasNext;
-        _page++;
+        _page = page + 1;
+        _loadedStatuses = {...statusFilter};
+        _loadedOverdue = overdueOnly;
       }
     } catch (e, stack) {
-      debugPrint('getTasks parse/load error: $e\n$stack');
-      errorMessage = DioErrorUtils.messageFromAny(e);
+      if (seq != _seq) return null;
+      // В тексте ошибки разбора — куски ответа API (имена, районы):
+      // в logcat release-сборки не пишем.
+      if (kDebugMode) debugPrint('getTasks parse/load error: $e\n$stack');
+      error = DioErrorUtils.messageFromAny(e);
     } finally {
-      isLoading = false;
-      isFetchingMore = false;
-      notifyListeners();
+      // Устаревший запрос флаги не трогает: ими владеет новый.
+      if (seq == _seq) {
+        errorMessage = error;
+        isLoading = false;
+        isFetchingMore = false;
+        notifyListeners();
+      }
     }
 
-    if (!isLoadMore && withStats) await loadStats();
+    if (!isLoadMore && withStats && error == null) await loadStats();
+    return error;
   }
 
-  Future<void> refresh() => load();
+  Future<String?> refresh() => load();
 
   /// Ошибку счётчиков не показываем — список уже сообщит о проблеме со связью.
+  /// Без сети оставляем прежние счётчики, а не обнуляем чипы.
   Future<void> loadStats() async {
+    // Вызовы пересекаются (вкладка, load, applyUpdated): применяем только
+    // последний, и только если фильтр просрочки не сменился по пути.
+    final seq = ++_statsSeq;
+    final overdue = overdueOnly;
     final overall = await _fetchStats();
-    if (overall != null) overallStats = overall;
+    if (overall == null || seq != _statsSeq) return;
 
     // Без фильтра просрочки распределение по статусам совпадает с общим,
     // второй запрос не нужен.
-    statusStats =
-        overdueOnly ? (await _fetchStats(overdue: true) ?? overall) : overall;
+    final byStatus =
+        overdue ? (await _fetchStats(overdue: true) ?? overall) : overall;
+    if (seq != _statsSeq || overdue != overdueOnly) return;
 
+    overallStats = overall;
+    statusStats = byStatus;
     notifyListeners();
   }
+
+  int _statsSeq = 0;
 
   Future<TaskStats?> _fetchStats({bool? overdue}) async {
     try {
@@ -119,25 +174,47 @@ class TasksVm extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleStatus(TaskStatus status) {
-    if (!statusFilter.remove(status)) statusFilter.add(status);
-    return load(withStats: false);
-  }
+  Future<String?> toggleStatus(TaskStatus status) => _applyFilter(
+        () {
+          if (!statusFilter.remove(status)) statusFilter.add(status);
+        },
+        withStats: false,
+      );
 
-  Future<void> toggleOverdue() {
-    overdueOnly = !overdueOnly;
-    return load();
-  }
+  Future<String?> toggleOverdue() =>
+      _applyFilter(() => overdueOnly = !overdueOnly);
 
-  Future<void> clearFilters() {
-    statusFilter.clear();
-    overdueOnly = false;
-    return load();
+  Future<String?> clearFilters() => _applyFilter(() {
+        statusFilter.clear();
+        overdueOnly = false;
+      });
+
+  /// Фильтр не загрузился (нет сети), а на экране старый список — откатываем
+  /// фильтр к тому, с которым этот список загружен, чтобы чипы совпадали
+  /// со списком (даже если до этого был ещё один, устаревший запрос).
+  Future<String?> _applyFilter(
+    VoidCallback change, {
+    bool withStats = true,
+  }) async {
+    final hadList = tasks.isNotEmpty;
+    final seq = _filterSeq = _seq + 1;
+    change();
+    final error = await load(withStats: withStats);
+    if (error != null && hadList && seq == _seq) {
+      statusFilter
+        ..clear()
+        ..addAll(_loadedStatuses);
+      overdueOnly = _loadedOverdue;
+      errorMessage = null;
+      notifyListeners();
+    }
+    return error;
   }
 
   /// После смены статуса на карточке — обновить строку в списке, не
   /// перезапрашивая всю страницу; счётчики пересчитываем.
   void applyUpdated(TaskDetail task) {
+    if (_disposed) return;
     final index = tasks.indexWhere((t) => t.id == task.id);
     if (index != -1) tasks[index] = task;
     notifyListeners();

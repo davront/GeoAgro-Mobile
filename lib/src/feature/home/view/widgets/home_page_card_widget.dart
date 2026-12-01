@@ -1,107 +1,39 @@
+import 'package:agro_employee_public/src/core/utils/area_format.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/setting/setup.dart';
 import '../../../../core/utils/date_utils.dart' as app_date;
-import '../../../../core/widgets/custom_card_widget.dart';
 import '../../../../data/model/plantation/plantations_list_model.dart';
-import '../../../../../design_system/tokens/colors.dart' as design_colors;
+import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import '../../../../../design_system/tokens/radii.dart';
-import '../../../../../design_system/tokens/spacing.dart';
-import '../../../../../design_system/tokens/typography.dart';
-import '../../vm/home_page_vm.dart';
+import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import 'package:agro_employee_public/design_system/tokens/spacing.dart';
+import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import '../pages/home_page.dart';
 import 'delete_confirmation_dialog.dart';
+import 'edit_mode_sheet.dart';
 
 class HomePageCardWidget extends StatelessWidget {
   final Result plantation;
   final bool showEditButton;
-  final ChangeNotifierProvider<HomePageVm>? customProvider;
-  final VoidCallback? onDeleteSuccess; // Callback for successful deletion
+
+  /// Запись изменили или отправили на удаление — список перезагружается.
+  final VoidCallback? onChanged;
 
   const HomePageCardWidget({
     super.key,
     required this.plantation,
     this.showEditButton = false,
-    this.customProvider, // Optional custom provider
-    this.onDeleteSuccess, // Optional callback
+    this.onChanged,
   });
-
-  // void onDeleteButtonTap(BuildContext context) async {
-  //   showDialog(
-  //     context: context,
-  //     barrierDismissible: false,
-  //     builder: (BuildContext context) {
-  //       return AlertDialog(
-  //         backgroundColor: AppColors.white,
-  //         title: Icon(Icons.info_sharp, color: AppColors.accentGreen, size: 20.sp),
-  //         content: Text(
-  //           "Haqiqatdan o'chirib tashlamoqchimisiz",
-  //           style: TextStyle(color: AppColors.c1E1E1E70, fontSize: 14.sp),
-  //           textAlign: TextAlign.center,
-  //         ),
-  //         actionsAlignment: MainAxisAlignment.spaceEvenly,
-  //         actions: [
-  //           MaterialButton(
-  //             minWidth: MediaQuery.of(context).size.width * 0.3,
-  //             onPressed: () async {
-  //               final result =
-  //                   await vm.deletePlantation(id: plantation.id ?? 0);
-  //               if (result && context.mounted) {
-  //                 Utils.fireTopSnackBar(
-  //                     vm.deletMessage ??
-  //                         "Malumotlar o'chirish uchun yuborildi.",
-  //                     AppColors.accentGreen,
-  //                     context);
-  //                 context.pop();
-  //               } else {
-  //                 if (context.mounted) {
-  //                   Utils.fireTopSnackBar(
-  //                       vm.deletMessage ?? "Xatolik yuz berdi",
-  //                       AppColors.error,
-  //                       context);
-  //                   context.pop();
-  //                 }
-  //               }
-  //             },
-  //             color: AppColors.accentGreen,
-  //             shape: RoundedRectangleBorder(
-  //                 borderRadius: BorderRadius.circular(8.r)),
-  //             elevation: 0,
-  //             highlightElevation: 0,
-  //             child: Text(
-  //               "Ha",
-  //               style: TextStyle(color: AppColors.white, fontSize: 16.sp),
-  //             ),
-  //           ),
-  //           MaterialButton(
-  //             minWidth: MediaQuery.of(context).size.width * 0.3,
-  //             onPressed: () {
-  //               context.pop();
-  //             },
-  //             color: AppColors.error,
-  //             shape: RoundedRectangleBorder(
-  //                 borderRadius: BorderRadius.circular(8.r)),
-  //             elevation: 0,
-  //             highlightElevation: 0,
-  //             child: Text(
-  //               "Yoq",
-  //               style: TextStyle(color: AppColors.white, fontSize: 16.sp),
-  //             ),
-  //           ),
-  //         ],
-  //       );
-  //     },
-  //   );
-  // }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     // Determine if current user is creator
     final matchesById =
         plantation.createdById != null && userId == plantation.createdById;
@@ -111,357 +43,245 @@ class HomePageCardWidget extends StatelessWidget {
     final isChecked = plantation.isChecked ?? false;
     final canEdit =
         showEditButton && (matchesById || matchesByUsername) && !isChecked;
-    // return InkWell(
-    //   onTap: onPressed,
-    //   child: CustomCardWidget(
-    final farmerName = plantation.farmerName ?? "Noma'lum fermer";
+    final farmerName = plantation.farmerName ?? "Nomaʼlum fermer";
     final farmerInn = plantation.farmerInn?.toString();
-    final plantationId = plantation.id?.toString() ?? "N/A";
-    final areaText = "${_formatNumber(plantation.totalArea)} ga";
+    final plantationId = plantation.id?.toString();
+    final areaText = plantation.totalArea == null
+        ? null
+        : formatHectares(plantation.totalArea!);
     final chegaraAreaText =
         (plantation.chegaraArea != null && plantation.chegaraArea! > 0)
-            ? "${plantation.chegaraArea!.toStringAsFixed(2)} ga"
+            ? formatHectares(plantation.chegaraArea!)
             : null;
     final createdAt = plantation.createdAt != null
         ? _formatCreatedAt(plantation.createdAt!)
         : null;
+    final district = plantation.district?.name;
+    final (statusLabel, statusColor) = _status(c);
+    final comments = (plantation.moderationComments ?? [])
+        .map((comment) => comment.text ?? '')
+        .where((text) => text.isNotEmpty)
+        .toList();
 
-    return CustomCardWidget(
-      horizontal: AppSpacing.lg,
-      vertical: AppSpacing.lg,
-      variant: CardVariant.elevated,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      farmerName,
-                      style: AppTypography.title(context).copyWith(
-                        fontSize: 20.sp,
-                        fontWeight: FontWeight.w700,
-                        color: context.colors.textPrimary,
-                        height: 1.2,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 2,
-                    ),
-                    if (farmerInn != null) ...[
-                      SizedBox(height: AppSpacing.xs),
-                      Text(
-                        "ИНН: $farmerInn",
-                        style: AppTypography.bodySmall(context).copyWith(
-                          color: context.colors.textSecondary,
-                          fontWeight: FontWeight.w500,
+    const tabular = [FontFeature.tabularFigures()];
+    final titleStyle =
+        AppTypography.headlineSmall(context).copyWith(color: c.textPrimary);
+    final secondary = AppTypography.secondary(context)
+        .copyWith(color: c.textSecondary, fontFeatures: tabular);
+    final meta = AppTypography.caption(context)
+        .copyWith(color: c.textTertiary, fontFeatures: tabular);
+
+    return InkWell(
+      onTap: plantation.id == null
+          ? null
+          : () => context.push(
+                "${AppRouteNames.home}${AppRouteNames.plantationView}",
+                extra: plantation.id,
+              ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.ms,
+            AppSpacing.sm, canEdit ? 0 : AppSpacing.ms),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          farmerName,
+                          style: titleStyle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
+                      ),
+                      if (areaText != null) ...[
+                        const SizedBox(width: AppSpacing.ms),
+                        Text(
+                          areaText,
+                          style: titleStyle.copyWith(fontFeatures: tabular),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (district != null && district.isNotEmpty) district,
+                      if (plantationId != null)
+                        AppStrings.plantationNo(plantationId),
+                    ].join(" · "),
+                    style: secondary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (farmerInn != null)
+                        "${AppStrings.fieldInn}\u00A0$farmerInn",
+                      if (chegaraAreaText != null)
+                        // Подпись и значение не разрываются переносом.
+                        "Çegara\u00A0maydoni:\u00A0"
+                            "${chegaraAreaText.replaceAll(' ', '\u00A0')}",
+                    ].join(" · "),
+                    style: meta,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  // Дата — своей строкой: на ts 1,3 не обрезается.
+                  if (createdAt != null)
+                    Text(
+                      // Дата и время не разрываются переносом.
+                      "Qöşilgan: ${createdAt.replaceAll(' ', '\u00A0')}",
+                      style: meta,
+                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        statusLabel,
+                        style: AppTypography.caption(context)
+                            .copyWith(color: c.textSecondary),
                       ),
                     ],
-                    SizedBox(height: AppSpacing.xs),
-                    if (createdAt != null)
-                      Text(
-                        "Qo'shilgan: $createdAt",
-                        style: AppTypography.bodySmall(context).copyWith(
-                          color: context.colors.textTertiary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
+                  ),
+                  if (comments.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    _moderationNote(
+                      context: context,
+                      messages: comments,
+                      color: statusColor,
+                    ),
                   ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _idBadge(context: context, id: plantationId),
-                  SizedBox(height: AppSpacing.xs),
-                  _statusBadge(context: context, plantation: plantation),
-                ],
-              ),
-            ],
-          ),
-          SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.sm,
-            children: [
-              _infoChip(
-                context: context,
-                icon: Icons.square_foot_outlined,
-                label: "Maydon",
-                value: areaText,
-              ),
-              if (chegaraAreaText != null)
-                _infoChip(
-                  context: context,
-                  icon: Icons.border_color_outlined,
-                  label: "Chegara maydon",
-                  value: chegaraAreaText,
-                ),
-            ],
-          ),
-          if ((plantation.moderationComments?.isNotEmpty ?? false)) ...[
-            SizedBox(height: AppSpacing.lg),
-            _moderationNote(
-              context: context,
-              messages: plantation.moderationComments!
-                  .map((comment) => comment.text ?? '')
-                  .where((text) => text.isNotEmpty)
-                  .toList(),
-            ),
-          ],
-          SizedBox(height: AppSpacing.lg),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonal(
-                  onPressed: plantation.id == null
-                      ? null
-                      : () => context.go(
-                            "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                            extra: plantation.id,
+                  if (canEdit)
+                    // Текст «Tahrirlaş» — по левому краю строк выше: сдвиг на
+                    // внутренний отступ кнопки, зона касания 48 dp остаётся.
+                    Transform.translate(
+                      offset: const Offset(-AppSpacing.sm, 0),
+                      child: Row(
+                        children: [
+                          TextButton(
+                            onPressed: () async {
+                              if (plantation.id == null) return;
+                              // Вдали от плантации «joyida» не сохранится —
+                              // режим выбирают до заполнения формы.
+                              final route = await showEditModeSheet(context);
+                              if (route == null || !context.mounted) return;
+                              final saved = await context.push<bool>(
+                                "${AppRouteNames.home}$route",
+                                extra: plantation.id,
+                              );
+                              if (saved == true) onChanged?.call();
+                            },
+                            style: _textButton(context, c.accent),
+                            child: const Text("Tahrirlaş"),
                           ),
-                  style: FilledButton.styleFrom(
-                    padding: EdgeInsets.symmetric(vertical: 14.h),
-                  ),
-                  child: const Text("Ko'rish"),
-                ),
-              ),
-              if (canEdit) ...[
-                SizedBox(width: 12.w),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () {
-                      if (plantation.id != null) {
-                        context.go(
-                          "${AppRouteNames.home}${AppRouteNames.editPage}",
-                          extra: plantation.id,
-                        );
-                      }
-                    },
-                    style: FilledButton.styleFrom(
-                      padding: EdgeInsets.symmetric(vertical: 14.h),
-                      backgroundColor: design_colors.AppColors.accentGreen,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: const Text("Tahrirlash"),
-                  ),
-                ),
-                // Показываем кнопку удаления только для неподтвержденных плантаций
-                if (!isChecked) ...[
-                  SizedBox(width: 12.w),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: plantation.id == null
-                          ? null
-                          : () => _handleDelete(
-                                context,
-                                plantation.id!,
-                                plantation.isChecked ?? false,
-                              ),
-                      style: FilledButton.styleFrom(
-                        padding: EdgeInsets.symmetric(vertical: 14.h),
-                        backgroundColor: design_colors.AppColors.error,
-                        foregroundColor: Colors.white,
+                          const SizedBox(width: AppSpacing.sm),
+                          TextButton(
+                            onPressed: plantation.id == null
+                                ? null
+                                : () => _showDeleteWithReasonDialog(
+                                      context,
+                                      plantation.id!,
+                                    ),
+                            style: _textButton(context, c.destructive),
+                            child: const Text("Öçiriş"),
+                          ),
+                        ],
                       ),
-                      child: const Text("O'chirish"),
                     ),
-                  ),
                 ],
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _idBadge({required BuildContext context, required String id}) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: context.colors.isDark
-            ? context.colors.surfaceElevated
-            : context.colors.background,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: context.colors.isDark
-            ? Border.all(color: context.colors.border)
-            : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            "ID",
-            style: AppTypography.caption(context).copyWith(
-              color: context.colors.textTertiary,
-              letterSpacing: 0.4,
+              ),
             ),
-          ),
-          Text(
-            id,
-            style: AppTypography.bodySmall(context).copyWith(
-              color: context.colors.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusBadge(
-      {required BuildContext context, required Result plantation}) {
-    Color statusColor;
-
-    // Проверяем сначала isRejected, потом isChecked
-    if (plantation.isRejected == true) {
-      statusColor = design_colors.AppColors.error;
-    } else if (plantation.isChecked == true) {
-      statusColor = design_colors.AppColors.success;
-    } else {
-      statusColor = design_colors.AppColors.warning;
-    }
-
-    return Container(
-      width: 12.w,
-      height: 12.w,
-      decoration: BoxDecoration(
-        color: statusColor,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: context.colors.border,
-          width: 1,
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
+          ],
         ),
       ),
     );
   }
 
-  Widget _infoChip({
-    required BuildContext context,
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: context.colors.isDark
-            ? context.colors.surfaceElevated
-            : context.colors.background,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: context.colors.isDark
-            ? Border.all(color: context.colors.border)
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 16.sp,
-            color: design_colors.AppColors.accentGreen,
-          ),
-          SizedBox(width: AppSpacing.sm),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: AppTypography.caption(context).copyWith(
-                  color: context.colors.textTertiary,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              SizedBox(height: AppSpacing.xs / 2),
-              Text(
-                value,
-                style: AppTypography.bodySmall(context).copyWith(
-                  color: context.colors.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+  ButtonStyle _textButton(BuildContext context, Color color) =>
+      TextButton.styleFrom(
+        foregroundColor: color,
+        minimumSize:
+            const Size(AppSpacing.minTouchTarget, AppSpacing.minTouchTarget),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        textStyle: AppTypography.secondary(context)
+            .copyWith(fontWeight: FontWeight.w600),
+      );
+
+  /// isRejected → «Rad etilgan», isChecked → «Tasdiqlangan», иначе
+  /// «Ko'rib chiqilmoqda» — те же подписи, что у разделов в боковом меню.
+  /// Цвета — текстовые варианты, как в AppStatusChip: точка держит 3:1.
+  (String, Color) _status(AdaptiveColors c) {
+    if (plantation.isRejected == true) {
+      return ("Rad etilgan", c.statusRejectedText);
+    }
+    if (plantation.isChecked == true) {
+      return ("Tasdiqlangan", c.statusApprovedText);
+    }
+    return ("Körib çiqilmoqda", c.statusPendingText);
   }
 
   Widget _moderationNote({
     required BuildContext context,
     required List<String> messages,
+    required Color color,
   }) {
+    final c = context.colors;
+    // Плашка цвета статуса: без неё причина отказа читалась как часть
+    // следующей карточки.
     return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.ms, AppSpacing.sm + 2, AppSpacing.ms, AppSpacing.sm + 2),
       decoration: BoxDecoration(
-        color: design_colors.AppColors.warning.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: Border.all(
-          color: design_colors.AppColors.warning.withValues(alpha: 0.3),
-        ),
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(AppRadii.input),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline,
-            size: 18.sp,
-            color: design_colors.AppColors.warning,
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child:
+                Icon(Icons.chat_bubble_outline_rounded, size: 16, color: color),
           ),
-          SizedBox(width: AppSpacing.sm),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Tafsilot",
-                  style: AppTypography.bodySmall(context).copyWith(
+                  "Moderator izohi",
+                  style: AppTypography.labelSmall(context).copyWith(
                     fontWeight: FontWeight.w600,
-                    color: context.colors.textPrimary,
+                    color: c.textPrimary,
                   ),
                 ),
-                SizedBox(height: AppSpacing.xs),
-                ...messages.map((message) {
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: AppSpacing.xs),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "• ",
-                          style: AppTypography.bodySmall(context).copyWith(
-                            color: context.colors.textSecondary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            message,
-                            style: AppTypography.bodySmall(context).copyWith(
-                              color: context.colors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
+                for (final message in messages)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      "• $message",
+                      style: AppTypography.caption(context)
+                          .copyWith(color: c.textSecondary),
                     ),
-                  );
-                }),
+                  ),
               ],
             ),
           ),
@@ -470,80 +290,18 @@ class HomePageCardWidget extends StatelessWidget {
     );
   }
 
+  /// Как в очереди: момент времени в часовом поясе устройства, с «Z» и
+  /// любым смещением одинаково.
   String _formatCreatedAt(String raw) {
     try {
-      final dt = DateTime.parse(raw);
-      if (raw.contains('+05:00')) {
-        final localTime = dt.add(const Duration(hours: 5));
-        return app_date.DateUtils.formatDateTime(localTime);
-      } else if (raw.contains('+')) {
-        final timezoneMatch = RegExp(r'\+(\d{2}):(\d{2})').firstMatch(raw);
-        if (timezoneMatch != null) {
-          final hours = int.parse(timezoneMatch.group(1)!);
-          final minutes = int.parse(timezoneMatch.group(2)!);
-          final offset = Duration(hours: hours, minutes: minutes);
-          final localTime = dt.add(offset);
-          return app_date.DateUtils.formatDateTime(localTime);
-        }
-      }
-      return app_date.DateUtils.formatDateTime(dt);
+      return app_date.DateUtils.formatDateTime(DateTime.parse(raw).toLocal());
     } catch (_) {
       return raw;
     }
   }
 
-  // Вспомогательная функция для форматирования чисел без .0
-  String _formatNumber(dynamic value) {
-    if (value == null) return "0.00";
-    if (value is double) {
-      return value.toStringAsFixed(2);
-    }
-    if (value is int) {
-      return value.toDouble().toStringAsFixed(2);
-    }
-    // Попытка преобразовать в число
-    try {
-      final numValue = double.parse(value.toString());
-      return numValue.toStringAsFixed(2);
-    } catch (e) {
-      return value.toString();
-    }
-  }
-
-  void _handleDelete(BuildContext context, int plantationId, bool isChecked) {
-    if (isChecked) {
-      // Подтверждённую плантацию удалить нельзя — модальное окно
-      _showCannotDeleteDialog(context);
-      return;
-    }
-
-    // Не подтверждённая — показываем диалог с комментарием
-    _showDeleteWithReasonDialog(context, plantationId);
-  }
-
-  /// Модальное окно: удалить нельзя (is_checked == true)
-  void _showCannotDeleteDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.block, size: 48),
-        iconColor: Theme.of(context).colorScheme.error,
-        title: const Text("O'chirib bo'lmaydi"),
-        content: const Text(
-          "Tasdiqlangan plantatsiyani o'chirib bo'lmaydi. "
-          "Iltimos, administrator bilan bog'laning.",
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text("Tushunarli"),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Диалог удаления с комментарием (is_checked == false)
+  /// Диалог удаления с причиной. Кнопка есть только у неподтверждённых
+  /// (canEdit требует !isChecked).
   void _showDeleteWithReasonDialog(BuildContext context, int plantationId) {
     showDialog(
       context: context,
@@ -566,63 +324,50 @@ class HomePageCardWidget extends StatelessWidget {
     int plantationId,
     String reason,
   ) async {
-    // Показываем индикатор загрузки
-    showDialog(
+    // Индикатор поверх экрана, пока идёт запрос. «Назад» его не закрывает.
+    // Снимаем именно этот маршрут, а не верхний: за время запроса сверху
+    // может лечь диалог обновления или router.go(login) снимет всё сам.
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final progress = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
+      builder: (_) => PopScope(
+        canPop: false,
+        child: Center(
+          child: Semantics(
+            label: "Öçirilmoqda",
+            liveRegion: true,
+            child: const CircularProgressIndicator(),
+          ),
+        ),
+      ),
     );
+    navigator.push(progress);
 
-    // Сохраняем Navigator до async-вызова, чтобы гарантированно закрыть диалог
-    final navigator = Navigator.of(context);
-    final scaffoldMessenger = ScaffoldMessenger.of(context);
-
+    final vm = ProviderScope.containerOf(context, listen: false)
+        .read(homePageVM.notifier);
+    bool result = false;
     try {
-      final provider = customProvider ?? homePageVM;
-      final container = ProviderScope.containerOf(context);
-      final vm = container.read(provider.notifier);
-
-      final result = await vm.deletePlantationPermanently(
+      result = await vm.deletePlantationPermanently(
         id: plantationId,
         reason: reason,
       );
-
-      navigator.pop(); // Закрываем индикатор загрузки
-
-      if (result) {
-        scaffoldMessenger.showSnackBar(
-          SnackBar(
-            content: Text(
-                vm.deletMessage ?? "O'chirish so'rovi moderatsiyaga yuborildi"),
-            backgroundColor: design_colors.AppColors.accentGreen,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-        onDeleteSuccess?.call();
-      } else {
-        scaffoldMessenger.showSnackBar(
-          SnackBar(
-            content: Text(vm.deletMessage ?? "O'chirishda xatolik yuz berdi"),
-            backgroundColor: design_colors.AppColors.error,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
     } catch (e) {
-      try {
-        navigator.pop(); // Закрываем индикатор загрузки
-      } catch (_) {
-        // Навигатор мог быть уже удалён
-      }
-      if (context.mounted) {
-        scaffoldMessenger.showSnackBar(
-          SnackBar(
-            content: Text("Kutilmagan xatolik: ${e.toString()}"),
-            backgroundColor: design_colors.AppColors.error,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      debugPrint("Delete plantation error: $e");
+    }
+    if (progress.isActive) navigator.removeRoute(progress);
+    // Успешное удаление убирает карточку из списка, и её context уже снят —
+    // тост показываем от навигатора, иначе результат не увидеть.
+    final toastContext = navigator.context;
+    if (result) onChanged?.call();
+    if (!toastContext.mounted) return;
+
+    if (result) {
+      AppSnackBar.success(toastContext,
+          message: vm.deletMessage ?? "Öçiriş sörovi moderatsiyaga yuborildi");
+    } else {
+      AppSnackBar.error(toastContext,
+          message: vm.deletMessage ?? "Öçirişda xatolik yuz berdi");
     }
   }
 }

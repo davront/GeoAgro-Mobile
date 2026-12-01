@@ -3,19 +3,13 @@
 class AppStrings {
   AppStrings._();
 
-  // ===== AUTH =====
-  static const String login = "Kirish";
-  static const String username = "Foydalanuvchi nomi";
-  static const String password = "Parol";
-  static const String loginError = "Bunday foydalanuvchi yo'q.";
-  static const String serverError = "Server ochib qolgan bo'lishi mumkin.";
+  // ===== ERRORS =====
+  static const String serverError = "Server öçib qolgan bölişi mumkin.";
   static const String networkError =
       "Internet yoki server bilan muammo yuz berdi.";
-  static const String loginRequired = "Kirish kerak";
 
   // ===== PLANTATION TYPES =====
-  static const String plantationType = "Plantatsiya turi";
-  static const String bog = "Bog`";
+  static const String bog = "Boğ";
   static const String uzumzor = "Uzumzor";
   static const String issiqxona = "Issiqxona";
 
@@ -28,8 +22,8 @@ class AppStrings {
   static const String bogYarimPakana = "Yarim pakana";
 
   // Uzum types
-  static const String uzumXoraki = "Xo`raki";
-  static const String uzumKishmish = "Kishmish bop";
+  static const String uzumXoraki = "Xöraki";
+  static const String uzumKishmish = "Kişmiş bop";
   static const String uzumSanoat = "Sanoat bop (vino bop)";
 
   // Issiqxona types
@@ -37,186 +31,215 @@ class AppStrings {
   static const String issiqxonaZamonaviy = "Zamonaviy";
 
   // ===== LAND TYPES =====
-  static const String yerTuri = "Yer turi";
   static const String yerLalmi = "Lalmi";
-  static const String yerTogoldi = "Tog`oldi";
+  static const String yerTogoldi = "Toğoldi";
   static const String yerAdir = "Adir";
   static const String yerSuvli = "Suvli maydon";
 
   // ===== SUBSIDY TYPES =====
   static const String subsidiyaTomchilatib =
-      "Tomchilatib sug'orish tizimlari uchun";
-  static const String subsidiyaQuduq = "Quduq/nasos stantsiyalari uchun";
-  static const String subsidiyaKochat = "Ko'chat uchun";
-  static const String subsidiyaShpalier = "Shpalier uchun";
-  static const String subsidiyaLimon = "Limon uchun";
-  static const String subsidiyaMuqobilenergiya = "Muqobil energiya uchun";
+      "Tomçilatib suğoriş tizimlari uçun";
+  static const String subsidiyaQuduq = "Quduq/nasos stantsiyalari uçun";
+  static const String subsidiyaKochat = "Köçat uçun";
+  static const String subsidiyaShpalier = "Şpaller uçun";
+  static const String subsidiyaLimon = "Limon uçun";
+  static const String subsidiyaMuqobilenergiya = "Muqobil energiya uçun";
 
   // ===== REGIONS =====
-  static const String regionTashkent = "Toshkent";
+  static const String regionTashkent = "Toşkent";
   static const String regionAndijan = "Andijon";
   static const String regionBukhara = "Buxoro";
-  static const String regionFergana = "Farg'ona";
+  static const String regionFergana = "Farğona";
   static const String regionJizzakh = "Jizzax";
-  static const String regionKashkadarya = "Qashqadaryo";
+  static const String regionKashkadarya = "Qaşqadaryo";
   static const String regionNavoi = "Navoiy";
   static const String regionNamangan = "Namangan";
   static const String regionSamarkand = "Samarqand";
   static const String regionSirdarya = "Sirdaryo";
   static const String regionSurkhandarya = "Surxondaryo";
-  static const String regionKarakalpakstan = "Qoraqalpog'iston";
+  static const String regionKarakalpakstan = "Qoraqalpoğiston";
   static const String regionKhorezm = "Xorazm";
 
   // ===== VALIDATION ERRORS =====
-  static const String errorRequired = "Bu maydon majburiy";
-  static const String errorTimeNotSelected =
-      "Vaqt tanlanmagan, vaqtni to`ldiring";
-  static const String errorPlantationTypeNotSelected =
-      "Plantatsiya turi tanlanmagan, tanlovni bajaring";
-  static const String errorBogTypeNotSelected =
-      "Bog turi tanlanmagan, tanlovni bajaring";
-  static const String errorUzumTypeNotSelected =
-      "Uzum turi tanlanmagan, tanlovni bajaring";
-  static const String errorIssiqxonaTypeNotSelected =
-      "Issiqxona turi tanlanmagan, tanlovni bajaring";
-  static const String errorYerTypeNotSelected =
-      "Yer turi tanlanmagan, tanlovni bajaring";
   static const String errorNotUsableAreaInvalid =
-      "Foydalanishga yaroqsiz yerlar noto'g'ri yoki bo'sh, to'ldiring";
-  static const String errorNotUsableAreaNegative =
-      "Foydalanishga yaroqsiz maydon manfiy bo'lishi mumkin emas";
+      "Foydalanişga yaroqsiz yerlar notöğri yoki böş, töldiring";
   static const String errorEmptyAreaInvalid =
-      "Ochiq maydon noto'g'ri yoki bo'sh, to'ldiring";
-  static const String errorEmptyAreaNegative =
-      "Ochiq maydon manfiy bo'lishi mumkin emas";
-
-  // ===== FORM LABELS =====
-  static const String labelYerTuri = "Yer turi";
-  static const String labelNotUsableArea = "Foydalanishga yaroqsiz maydon";
-  static const String hintYerTuriNotSelected = "yer turi tanlanmagan";
-  static const String hintYerTuriNotSelectedAlt = "yer turini tanlanmagan";
-  static const String hintIssiqxonaTypeNotSelected =
-      "issiqxona turi tanlanmagan";
-  static const String hintUzumTypeNotSelected = "uzumzor turi tanlanmagan";
-  static const String hintNotUsableArea = "yaroqsiz maydon kiritilmagan";
+      "Oçiq maydon notöğri yoki böş, töldiring";
 
   // ===== BUTTONS =====
-  static const String buttonAdd = "Qo'shish";
-  static const String buttonSave = "Saqlash";
-  static const String buttonCancel = "Bekor qilish";
-  static const String buttonDelete = "O'chirish";
-  static const String buttonEdit = "Tahrirlash";
-  static const String buttonSearch = "Qidirish";
-  static const String buttonTryAgain = "Qayta urinib ko'ring";
+  static const String buttonAdd = "Qöşiş";
+  static const String buttonSave = "Saqlaş";
+  static const String buttonCancel = "Bekor qiliş";
+  static const String buttonDelete = "Öçiriş";
+  static const String buttonSearch = "Qidiriş";
+  static const String buttonTryAgain = "Qayta urinib köring";
+  static const String buttonBack = "Orqaga";
+  static const String buttonSelect = "Tanlaş";
+  static const String loading = "Yuklanmoqda…";
 
-  // ===== MESSAGES =====
-  static const String messageUnexpectedError = "Kutilmagan xatolik";
-  static const String messageDataProcessingError =
-      "Ma'lumotlarni qayta ishlashda xatolik yuz berdi.";
-  static const String messageDeleteRequest = "O'chirish so'rovi";
+  // ===== SEARCH =====
+  static const String searchHint = "Qidiruv…";
+  static const String searchClear = "Qidiruvni tozalaş";
+
+  // ===== YEAR PICKER =====
+  static const String yearLabel = "Yil";
+  static const String yearHint = "Yilni tanlang";
+
+  // ===== DOCUMENT FILES =====
+  static const String fileUpload = "Yuklaş";
+  static const String fileReplace = "Almaştiriş";
+  static const String fileRemove = "Faylni olib taşlaş";
+
+  // ===== APP UPDATE =====
+  static const String updateTitle = "Ilovani yangilang";
+  static const String updateMessage =
+      "Ilovaning yangi versiyasi çiqdi. Işlaşni davom ettiriş uçun uni "
+      "örnating.";
+  static const String updateCurrentVersion = "Joriy versiya";
+  static const String updateRequiredVersion = "Kerakli versiya";
+  static const String updateButton = "Yangilaş";
+  static const String updateNoLink = "Yuklab oliş havolasi topilmadi";
+  static const String updateNoChecksum =
+      "Faylni tekşiriş uçun nazorat summasi notöğri";
+  static const String updateAllowUnknownSources =
+      "Nomaʼlum manbalardan örnatişga ruxsat bering va qayta urinib köring";
+  static const String updateInstallerFailed =
+      "Örnatiş oynasini oçib bölmadi. Qayta urinib köring";
+  static const String updateDownloadFailed = "Yuklab olişda xatolik yuz berdi";
+  static const String updateFileCorrupted =
+      "Yuklangan fayl buzilgan. Qayta urinib köring";
+  static const String updateInstallFailed =
+      "Yangilanişni örnatib bölmadi. Qayta urinib köring";
 
   // ===== HOME PAGE =====
-  static const String homeTitle = "GEO Agro";
   static const String approved = "Tasdiqlangan";
-  static const String pending = "Ko'rib chiqilmoqda";
-  static const String recheck = "Qayta ko'rib chiqish";
+  static const String pending = "Körib çiqilmoqda";
+  static const String rejected = "Rad etilgan";
 
   // ===== PLANTATION FIELDS =====
-  static const String fieldHudud = "Hudud";
-  static const String fieldFermer = "Fermer";
-  static const String fieldYerTuriField = "Yer turi";
-  static const String fieldYerMaydoni = "Yer maydoni";
-  static const String fieldId = "ID";
-  static const String fieldBogTashkilTopganYil = "Bog tashkil topgan yil";
-  static const String fieldQoshilganVaqt = "Qo'shilgan vaqt";
-  static const String fieldYil = "yil";
-  static const String fieldGa = "ga";
-
-  // ===== PLANTATION DATA =====
-  static String plantationYear(int year) => "$year ${AppStrings.fieldYil}";
+  static const String fieldInn = "INN";
+  static const String fieldGardenYear = "Boğ barpo etilgan yil";
+  static const String fieldFertilityScore = "Bonitet bali";
+  static const String fieldRootstockType = "Payvandtag turi";
 
   // ===== MAPS =====
-  static const String mapCreatePlantation = "Plantatsiya yaratish";
-  static const String mapViewPlantation = "Plantatsiyani ko'rish";
-
-  // ===== FARMERS =====
-  static const String farmers = "Fermerlar";
-  static const String farmerCreate = "Fermer yaratish";
-  static const String farmerSearch = "Fermer qidirish";
-  static const String farmerPlantations = "Fermer plantatsiyalari";
-  static const String farmerStatistics = "Fermerlar statistikasi";
-
-  // ===== NOTIFICATIONS =====
-  static const String notifications = "Xabarnomalar";
-  static const String notificationUnread = "O'qilmagan xabarnomalar";
+  static const String mapViewPlantation = "Plantatsiyani köriş";
 
   // ===== TASKS =====
   static const String tasks = "Vazifalar";
   static const String taskTitle = "Vazifa";
   static const String taskNotFound = "Vazifa topilmadi.";
-  static const String taskLoadFailed = "Vazifani yuklab bo'lmadi.";
+  static const String taskLoadFailed = "Vazifani yuklab bölmadi.";
   static const String taskStatusUpdated = "Vazifa holati yangilandi";
   static const String taskStatusChangeFailed =
-      "Vazifa holatini o'zgartirib bo'lmadi.";
-  static const String taskNoPermission = "Bu amal uchun ruxsat yo'q.";
-  static const String tasksEmpty = "Sizga biriktirilgan vazifa yo'q";
-  static const String tasksEmptyFiltered =
-      "Tanlangan filtr bo'yicha vazifa yo'q";
-  static const String tasksClearFilter = "Filtrni tozalash";
+      "Vazifa holatini özgartirib bölmadi.";
+  static const String taskNoPermission = "Bu amal uçun ruxsat yöq.";
+  static const String tasksEmpty = "Sizga biriktirilgan vazifa yöq";
+  static const String tasksEmptyFiltered = "Tanlangan filtr böyiça vazifa yöq";
+  static const String tasksClearFilter = "Filtrni tozalaş";
+  static const String tasksLoadMore = "Qolganlarini köriş";
   static const String pullToRefresh =
-      "Ma'lumotlarni yangilash uchun pastga torting";
-  static const String taskOverdue = "Muddati o'tgan";
+      "Maʼlumotlarni yangilaş uçun pastga torting";
+  static const String taskOverdue = "Muddati ötgan";
   static const String taskDeadline = "Muddat";
-  static const String taskAssignedBy = "Topshirdi";
+  static const String taskAssignedBy = "Biriktirgan";
   static const String taskDistrict = "Tuman";
   static const String taskCreatedAt = "Yaratilgan";
-  static const String taskStartedAt = "Boshlangan";
-  static const String taskCompletedAt = "Topshirilgan";
-  static const String taskReviewedAt = "Tekshirilgan";
-  static const String taskDescription = "Topshiriq";
-  static const String taskResultComment = "Bajaruvchi izohi";
-  static const String taskReviewComment = "Tekshiruvchi izohi";
+  static const String taskStartedAt = "Boşlangan";
+  static const String taskCompletedAt = "Topşirilgan";
+  static const String taskReviewedAt = "Tekşirilgan";
+  static const String taskDescription = "Tavsif";
+  static const String taskResultComment = "Bajaruvçi izohi";
+  static const String taskReviewComment = "Tekşiruvçi izohi";
   static const String taskFile = "Ilova qilingan fayl";
-  static const String taskFileOpen = "Ochish";
-  static const String taskFileOpenFailed = "Faylni ochib bo'lmadi";
+  static const String taskFileOpen = "Oçiş";
+  static const String taskFileOpenFailed = "Faylni oçib bölmadi";
   static const String taskComment = "Izoh";
-  static const String taskCommentRequired = "Izoh *";
+  static const String taskCommentRequired = "Izoh (majburiy)";
+
+  /// TalkBack-суффикс обязательного поля: «Yer turi, majburiy».
+  static const String requiredSuffix = "majburiy";
   static const String taskCommentHint = "Nima qilinganini yozing";
-  static const String taskCommentEmptyError = "Bajarilgan ish haqida yozing.";
-  static const String taskCommentSend = "Yuborish";
+  static const String taskCommentEmptyError = "Bajarilgan iş haqida yozing";
+  static const String taskCommentSend = "Yuboriş";
+  static const String konturLabel = "Kontur raqami";
+  static const String konturHint = "Masalan: 125A";
+  static const String taskCommentDiscardTitle = "Özgarişlar saqlanmagan";
+  static const String taskCommentDiscardBody =
+      "Çiqsangiz, yozilgan izoh yöqoladi.";
+  static const String taskCommentDiscardStay = "Qoliş";
+  static const String taskCommentDiscardLeave = "Çiqiş";
   static const String taskPlantationArea = "Maydon";
   static const String taskPlantationModeration = "Moderatsiya";
-  static String taskPlantationNumber(int id) => "Plantatsiya № $id";
+  static String taskPlantationNumber(int id) => plantationTitle(id);
+
+  /// Номер плантации — один формат на всех экранах: «№ 10234».
+  static String plantationNo(Object? id) => "№\u00A0$id";
+  static String plantationTitle(Object? id) =>
+      "Plantatsiya ${plantationNo(id)}";
 
   // Task statuses
   static const String taskStatusNew = "Yangi";
-  static const String taskStatusInProgress = "Ishda";
-  static const String taskStatusDone = "Bajarildi, tekshirilmoqda";
+  static const String taskStatusInProgress = "Işda";
+  static const String taskStatusDone = "Bajarildi, tekşirilmoqda";
   static const String taskStatusAccepted = "Qabul qilindi";
   static const String taskStatusRejected = "Qaytarildi";
 
   // Task actions
-  static const String taskActionStart = "Ishni boshlash";
-  static const String taskActionSubmit = "Topshirish";
-  static const String taskActionResume = "Ishni davom ettirish";
+  static const String taskActionStart = "Işni boşlaş";
+  static const String taskActionSubmit = "Topşiriş";
+  static const String taskActionResume = "Işni davom ettiriş";
 
   // Task submit gates (GPS + moderation)
   static const String taskLocationUnavailable =
-      "Joylashuvni aniqlab bo'lmadi. GPS yoqilganligini tekshiring va "
-      "qayta urinib ko'ring";
+      "Joylaşuvni aniqlab bölmadi. GPS yoqilganligini tekşiring va "
+      "qayta urinib köring";
   static String taskTooFarFromPlantation(String limitLabel) =>
       "Siz plantatsiyaning $limitLabel km radiusida emassiz. "
-      "Topshirish uchun yaqinroq boring";
+      "Topşiriş uçun yaqinroq boring";
   static const String taskMustResubmitPlantation =
       "Plantatsiya hali rad etilgan. Avval joyida tahrirlang va "
       "moderatsiyaga qayta yuboring.";
   static const String taskPlantationNoCoords =
-      "Plantatsiya koordinatalari topilmadi. Avval plantatsiyani ochib tekshiring.";
-  static const String taskEditOnSite = "Tahrirlash (joyida)";
+      "Plantatsiya koordinatalari topilmadi. Avval plantatsiyani oçib tekşiring.";
+  static const String taskEditOnSite = "Tahrirlaş (joyida)";
+
+  // ===== BLOCKED =====
+  static const String blockedTitle = "Ilova bloklangan";
+  static const String blockedMessage =
+      "Ilovadan foydalaniş vaqtinça çeklangan. Sababini biliş uçun "
+      "qöllab-quvvatlaş xizmatiga yozing.";
+  static const String blockedContactBot = "@geoagro_bot botiga yoziş";
+  static const String blockedRecheck = "Qayta tekşiriş";
+  static const String blockedStill = "Ilova hali ham bloklangan";
+  static const String telegramOpenFailed =
+      "Telegram oçilmadi. Telegramda @geoagro_bot botini qidiring.";
+
+  // ===== PROFILE =====
+  static const String logout = "Çiqiş";
+  static const String logoutTitle = "Akkauntdan çiqiş";
+  static const String logoutMessage = "Akkauntdan çiqmoqçimisiz?";
+  static const String loggingOut = "Çiqilmoqda…";
+  static String logoutQueueWarning(int count) =>
+      "Navbatda $count ta yuborilmagan yozuv bor. Çiqsangiz, ular "
+      "öçib ketadi.";
+  static const String profileLoadFailed = "Profil maʼlumotlari yuklanmadi";
+  static const String permissionDenied = "Ruxsat berilmadi";
+  static const String permissionOpenSettings = "Sozlamalar";
+  static const String permissionMediaTitle = "Kamera va galereya";
+  static const String permissionMediaSubtitle =
+      "Ilova sozlamalarida boşqariladi";
+
+  // ===== QUEUE =====
+  static const String queueHint =
+      "Internet paydo bölganda yozuvlar avtomatik yuboriladi.";
+  static const String queueOffline =
+      "Internet yöq. Yozuvlar navbatda kutib turibdi.";
+  static const String queueRetryStarted = "Qayta yuboriş boşlandi";
+  static const String queueDeleted = "Navbatdan öçirildi";
 
   // ===== EMPTY STATES =====
-  static const String emptyStateNoData = "Ma'lumot topilmadi";
-  static const String emptyStateNoResults = "Natijalar topilmadi";
+  static const String emptyStateNoData = "Maʼlumot topilmadi";
 }
 
 /// Helper class for getting localized values from maps

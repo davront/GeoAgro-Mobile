@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 
 import 'package:agro_employee_public/localization/app_strings.dart';
 import 'package:agro_employee_public/src/data/model/task/task_models.dart';
@@ -36,6 +37,7 @@ Future<void> _pump(WidgetTester tester, TaskListItem task,
     ScreenUtilInit(
       designSize: const Size(375, 812),
       child: MaterialApp(
+        theme: ThemeData(extensions: const [AdaptiveColors.light]),
         home: Scaffold(
           body: TaskCardWidget(task: task, onTap: onTap ?? () {}),
         ),
@@ -78,7 +80,7 @@ void main() {
   testWidgets('номер плантации показывается только когда она привязана',
       (tester) async {
     await _pump(tester, _task(plantationId: 104));
-    expect(find.text("№ 104"), findsOneWidget);
+    expect(find.text("№\u00A0104"), findsOneWidget);
 
     await _pump(tester, _task());
     expect(find.textContaining("№"), findsNothing);

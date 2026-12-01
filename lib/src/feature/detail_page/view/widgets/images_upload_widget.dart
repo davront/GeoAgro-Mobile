@@ -1,9 +1,9 @@
 import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:dotted_border/dotted_border.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'form_style.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import 'package:agro_employee_public/design_system/tokens/typography.dart';
 
 class ImageUploadListWidget extends StatelessWidget {
   final Function(BuildContext, int)
@@ -15,9 +15,10 @@ class ImageUploadListWidget extends StatelessWidget {
       pickImageFromGallery; // Выбрать из галереи
   final Future<void> Function(int, {BuildContext? context})?
       pickImageFromCamera; // Сфотографировать
-  final List<String>? images;
   final int itemCount; // Количество полей для отображения
   final bool isSpecialUser; // Флаг специального пользователя
+  /// Незаполненный обязательный слот: красная рамка при ошибке.
+  final int? errorSlot;
 
   const ImageUploadListWidget({
     super.key,
@@ -27,206 +28,182 @@ class ImageUploadListWidget extends StatelessWidget {
     this.getPhotoDescription,
     this.pickImageFromGallery,
     this.pickImageFromCamera,
-    this.images,
     this.itemCount = 4, // По умолчанию 4 поля
     this.isSpecialUser = false, // По умолчанию false
+    this.errorSlot,
   });
+
+  static const double _tileWidth = 160;
+  static const double _tileHeight = 120;
+
+  void _showOptions(BuildContext context, int index) {
+    showModalBottomSheet(
+      showDragHandle: true,
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Kameradan oliş'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                if (pickImageFromCamera != null) {
+                  pickImageFromCamera!(index, context: context);
+                } else {
+                  showImagePicker(context, index);
+                }
+              },
+            ),
+            // Галерея — только для специальных пользователей
+            if (isSpecialUser)
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Galereyadan tanlaş'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (pickImageFromGallery != null) {
+                    pickImageFromGallery!(index, context: context);
+                  } else {
+                    showImagePicker(context, index);
+                  }
+                },
+              ),
+            ListTile(
+              leading:
+                  Icon(Icons.delete_outline, color: context.colors.destructive),
+              title: Text("Öçiriş",
+                  style: TextStyle(color: context.colors.destructive)),
+              onTap: () async {
+                Navigator.pop(sheetContext);
+                final ok = await confirmFormAction(
+                  context,
+                  title: "Rasmni öçiriş",
+                  message: "Bu rasmni öçirmoqçimisiz?",
+                  confirmLabel: "Öçiriş",
+                );
+                if (ok) removeImage!(index);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 150.h, // Увеличена высота для подписей
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        itemCount: itemCount,
-        itemBuilder: (context, index) {
-          File? uploadedImage = getImageFile(index);
-          String? networkImage = (images != null && images!.length > index)
-              ? images![index]
-              : null;
-          final hasImage = uploadedImage != null || networkImage != null;
+    final c = context.colors;
+    // Row в горизонтальном скролле: высота — по содержимому, подписи
+    // при крупном шрифте не обрезаются.
+    return bleedToFormSectionEdges(SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(left: formSectionInset),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int index = 0; index < itemCount; index++)
+            Builder(builder: (context) {
+              final File? uploadedImage = getImageFile(index);
+              final hasImage = uploadedImage != null;
+              final String photoDescription = getPhotoDescription != null
+                  ? getPhotoDescription!(index)
+                  : 'Rasm ${index + 1}';
+              final radius = BorderRadius.circular(AppRadii.md);
+              // Одно действие и для InkWell, и для Semantics: excludeSemantics
+              // отбрасывает tap потомков, без него TalkBack не нажмёт плитку.
+              void onTap() => hasImage && removeImage != null
+                  ? _showOptions(context, index)
+                  : showImagePicker(context, index);
 
-          final photoDescription = getPhotoDescription != null
-              ? getPhotoDescription!(index)
-              : 'Rasm ${index + 1}';
-
-          return Padding(
-            padding: REdgeInsets.only(right: 16.0, left: 2),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Stack(
-                  children: [
-                    MaterialButton(
-                      onPressed: () {
-                        if (hasImage && removeImage != null) {
-                          // Показываем bottom sheet с опциями
-                          showModalBottomSheet(
-                            context: context,
-                            builder: (context) => SafeArea(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  ListTile(
-                                    leading: const Icon(Icons.delete_outline,
-                                        color: Colors.red),
-                                    title: const Text('O\'chirish'),
-                                    onTap: () {
-                                      Navigator.pop(context);
-                                      showDialog(
-                                        context: context,
-                                        builder: (context) => AlertDialog(
-                                          title:
-                                              const Text('Rasmni o\'chirish'),
-                                          content: const Text(
-                                              'Bu rasmni o\'chirmoqchimisiz?'),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(context),
-                                              child: const Text('Bekor qilish'),
-                                            ),
-                                            TextButton(
-                                              onPressed: () {
-                                                removeImage!(index);
-                                                Navigator.pop(context);
-                                              },
-                                              child: const Text('O\'chirish',
-                                                  style: TextStyle(
-                                                      color: Colors.red)),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  // Показываем опцию галереи только для специальных пользователей
-                                  if (isSpecialUser) ...[
-                                    const Divider(),
-                                    ListTile(
-                                      leading: const Icon(Icons.photo_library),
-                                      title: const Text('Galereyadan tanlash'),
-                                      onTap: () {
-                                        Navigator.pop(context);
-                                        if (pickImageFromGallery != null) {
-                                          pickImageFromGallery!(index,
-                                              context: context);
-                                        } else {
-                                          showImagePicker(context, index);
-                                        }
-                                      },
-                                    ),
-                                  ],
-                                  ListTile(
-                                    leading: const Icon(Icons.camera_alt),
-                                    title: const Text('Kameradan olish'),
-                                    onTap: () {
-                                      Navigator.pop(context);
-                                      if (pickImageFromCamera != null) {
-                                        pickImageFromCamera!(index,
-                                            context: context);
-                                      } else {
-                                        showImagePicker(context, index);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        } else {
-                          // Используем новый метод showImagePicker из VM
-                          showImagePicker(context, index);
-                        }
-                      },
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16.r),
-                      ),
-                      padding: EdgeInsets.zero,
-                      child: DottedBorder(
-                        options: RoundedRectDottedBorderOptions(
-                          radius: Radius.circular(16.r),
-                          color: Colors.grey,
-                          strokeWidth: 2,
-                          dashPattern: const [8, 4],
-                        ),
-                        child: Container(
-                          width: 160.w,
-                          height: 120.h,
-                          decoration: BoxDecoration(
-                            color: context.colors.surface,
-                            borderRadius: BorderRadius.circular(16.r),
+              return Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: SizedBox(
+                  width: _tileWidth,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: hasImage
+                            ? "$photoDescription: rasm yuklangan, özgartiriş"
+                            : "$photoDescription: rasm yuklaş",
+                        excludeSemantics: true,
+                        onTap: onTap,
+                        child: Material(
+                          color: formFieldFill(context),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: radius,
+                            side: index == errorSlot && !hasImage
+                                ? BorderSide(color: c.error, width: 1.5)
+                                : BorderSide.none,
                           ),
-                          child: uploadedImage != null
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(16.r),
-                                  child: Image.file(
-                                    uploadedImage,
-                                    semanticLabel: "Yuklangan rasm",
-                                    fit: BoxFit.cover,
-                                  ),
-                                )
-                              : (networkImage != null
-                                  ? ClipRRect(
-                                      borderRadius: BorderRadius.circular(16.r),
-                                      child: CachedNetworkImage(
-                                        imageUrl: networkImage,
-                                        fit: BoxFit.fill,
-                                        placeholder: (context, url) => Center(
-                                          child: CircularProgressIndicator(
-                                            color: Colors.blue,
-                                          ),
-                                        ),
-                                        errorWidget: (context, url, error) =>
-                                            Center(
-                                          child: Icon(Icons.broken_image),
-                                        ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: onTap,
+                            child: SizedBox(
+                              width: _tileWidth,
+                              height: _tileHeight,
+                              child: uploadedImage != null
+                                  // Декод под размер плитки, а не 1920 px.
+                                  // Ширина с запасом под cover: 16:9 и 4:3
+                                  // покрывают высоту плитки без апскейла.
+                                  ? Image.file(
+                                      uploadedImage,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: (_tileHeight *
+                                              16 /
+                                              9 *
+                                              MediaQuery.devicePixelRatioOf(
+                                                  context))
+                                          .round(),
+                                      // Файл могли удалить до показа.
+                                      errorBuilder: (context, error, stack) =>
+                                          Icon(
+                                        Icons.broken_image_outlined,
+                                        color: c.iconSecondary,
                                       ),
                                     )
                                   : Column(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        const Icon(
+                                        Icon(
                                           Icons.add_a_photo_outlined,
-                                          color: Colors.grey,
+                                          color: c.iconSecondary,
                                         ),
-                                        SizedBox(height: 8.h),
+                                        const SizedBox(height: 8),
                                         Text(
-                                          'Rasm yuklang ${index + 1}',
-                                          style: TextStyle(
-                                            color: Colors.grey,
-                                            fontSize: 12.sp,
-                                          ),
+                                          'Rasm ${index + 1}',
+                                          style: AppTypography.caption(context)
+                                              .copyWith(color: c.textTertiary),
                                         ),
                                       ],
-                                    )),
+                                    ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                // Подпись под фото
-                SizedBox(height: 4.h),
-                SizedBox(
-                  width: 160.w,
-                  child: Text(
-                    photoDescription,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      color: Colors.grey[600],
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                      // Подпись под фото
+                      const SizedBox(height: 4),
+                      ExcludeSemantics(
+                        child: Text(
+                          photoDescription,
+                          textAlign: TextAlign.center,
+                          style: AppTypography.labelSmall(context)
+                              .copyWith(color: c.textTertiary),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          );
-        },
+              );
+            }),
+        ],
       ),
-    );
+    ));
   }
 }

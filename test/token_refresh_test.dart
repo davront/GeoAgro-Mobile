@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,8 +28,8 @@ class _FakeBackend implements HttpClientAdapter {
       return onRefresh();
     }
     final ok = options.headers['Authorization'] == 'Bearer new';
-    return _json(ok ? {'ok': true} : {'code': 'token_not_valid'},
-        ok ? 200 : 401);
+    return _json(
+        ok ? {'ok': true} : {'code': 'token_not_valid'}, ok ? 200 : 401);
   }
 
   @override
@@ -57,6 +58,12 @@ Dio _client(_FakeBackend backend) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // Форс-логаут без навигатора чистит кэш картинок — ему нужен tmp.
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async =>
+              Directory.systemTemp.createTempSync('geoagro_test').path);
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -67,8 +74,8 @@ void main() {
 
   test('401 → один refresh на параллельные запросы, повтор с новым access',
       () async {
-    final backend =
-        _FakeBackend(() async => _json({'access': 'new', 'refresh': 'r1'}, 200));
+    final backend = _FakeBackend(
+        () async => _json({'access': 'new', 'refresh': 'r1'}, 200));
     final dio = _client(backend);
 
     final results = await Future.wait([dio.get('/a'), dio.get('/b')]);
@@ -89,8 +96,8 @@ void main() {
   });
 
   test('нет сети на refresh → 401 наружу, сессия не тронута', () async {
-    final dio = _client(_FakeBackend(() async => throw DioException
-        .connectionError(
+    final dio = _client(_FakeBackend(() async =>
+        throw DioException.connectionError(
             requestOptions: RequestOptions(path: '/api/refresh/'),
             reason: 'offline')));
 
@@ -98,4 +105,53 @@ void main() {
     expect(await AppStorage.$read(key: StorageKey.refreshToken), 'r1');
     expect(setup.accessToken, 'old');
   });
+
+  Dio staticClient(Object body, int status) => Dio(BaseOptions(
+        baseUrl: 'https://api.test',
+        validateStatus: (s) => s != null && s < 500 && s != 401,
+      ))
+        ..httpClientAdapter = _Static(_json(body, status))
+        ..interceptors.add(TokenInterceptor.instance);
+
+  test('400 «update required» → ошибка наружу, запрос не виснет', () async {
+    final dio = staticClient({'detail': 'Мобил иловани янгилаш керак'}, 400);
+
+    await expectLater(dio.get('/a').timeout(const Duration(seconds: 2)),
+        throwsA(isA<DioException>()));
+    expect(setup.accessToken, 'old');
+  });
+
+  test('400 без фразы обновления → обычный ответ', () async {
+    final dio = staticClient({'detail': 'Maydon töldirilmagan'}, 400);
+
+    expect((await dio.get('/a')).statusCode, 400);
+  });
+
+  test('200 с «login again» в тексте → сессия не тронута', () async {
+    final dio = staticClient({'message': 'Fermer: please login again'}, 200);
+
+    final r = await dio.get('/a');
+    expect(r.statusCode, 200);
+    expect(setup.accessToken, 'old');
+  });
+
+  test('403 «Пароль был изменён» → выход', () async {
+    final dio = staticClient({'detail': 'Пароль был изменён'}, 403);
+
+    await expectLater(dio.get('/a'), throwsA(isA<DioException>()));
+    expect(setup.accessToken, isNull);
+  });
+}
+
+class _Static implements HttpClientAdapter {
+  _Static(this.body);
+  final ResponseBody body;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+          Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async =>
+      body;
+
+  @override
+  void close({bool force = false}) {}
 }

@@ -1,19 +1,31 @@
 import 'package:agro_employee_public/src/core/widgets/custom_app_bar_widget.dart';
+import '../../../../core/widgets/empty_state_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routes/app_route_names.dart';
+import '../../../../core/widgets/error_state_widget.dart';
 import '../../../../data/model/notification/notification_models.dart';
 import '../../../home/vm/notifications_vm.dart';
 import '../../../../data/repository/app_repository_impl.dart';
+import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
+import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import 'package:agro_employee_public/design_system/tokens/motion.dart';
+import 'package:agro_employee_public/design_system/tokens/spacing.dart';
+import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
+import '../widgets/home_ui.dart';
 
 final notificationsVM = ChangeNotifierProvider<NotificationsVm>((ref) {
   return NotificationsVm(AppRepositoryImpl());
 });
+
+const _actionError = "Amalni bajarib bölmadi. Internetni tekşiring.";
 
 class NatificationPage extends ConsumerStatefulWidget {
   const NatificationPage({super.key});
@@ -24,12 +36,16 @@ class NatificationPage extends ConsumerStatefulWidget {
 
 class _NatificationPageState extends ConsumerState<NatificationPage> {
   late ScrollController _controller;
+  // Каскад только для первой пачки: ListView пересоздаёт строки при
+  // прокрутке, и без окна верхние снова проигрывали бы появление.
+  DateTime? _listShownAt;
 
   @override
   void initState() {
     super.initState();
     _controller = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       ref.read(notificationsVM).refresh();
     });
   }
@@ -40,103 +56,180 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
     super.dispose();
   }
 
+  Future<void> _run(Future<bool> Function() action) async {
+    final ok = await action();
+    if (!ok && mounted) AppSnackBar.error(context, message: _actionError);
+  }
+
+  /// Убираем сразу, на сервер уходит, только если не нажали «Bekor qilish».
+  void _delete(NotificationItem item) {
+    final vm = ref.read(notificationsVM);
+    final index = vm.removeLocal(item);
+    if (index == -1) return;
+    Future<void> commit() async {
+      if (!await vm.delete(item.id)) {
+        vm.restore(item, index);
+        if (mounted) AppSnackBar.error(context, message: _actionError);
+      }
+    }
+
+    // Удаляем по закрытию тоста, а не по таймеру: пока кнопка видна,
+    // запрос не уходит.
+    final toast = AppSnackBar.show(
+      context,
+      message: "Bildirişnoma öçirildi",
+      actionLabel: AppStrings.buttonCancel,
+      onAction: () => vm.restore(item, index),
+    );
+    if (toast == null) {
+      commit();
+      return;
+    }
+    toast.closed.then((reason) {
+      if (reason != SnackBarClosedReason.action) commit();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = ref.watch(notificationsVM);
+    final c = context.colors;
+    final String state;
+    final Widget body;
+    if (vm.isLoading && vm.notifications.isEmpty) {
+      state = 'loading';
+      body = const PlantationSkeletonList(rows: 5);
+    } else if (vm.errorMessage != null && vm.notifications.isEmpty) {
+      state = 'error';
+      body = FullHeightScroll(
+        child: ErrorStateWidget(
+          errorMessage: vm.errorMessage!,
+          onTap: () => ref.read(notificationsVM).refresh(),
+        ),
+      );
+    } else if (vm.notifications.isEmpty) {
+      state = 'empty';
+      body = const FullHeightScroll(
+        child: EmptyStateWidget(
+          icon: Icons.notifications_off_outlined,
+          message: "Hozirça bildirişnomalar yöq",
+          subMessage: AppStrings.pullToRefresh,
+        ),
+      );
+    } else {
+      state = 'list';
+      final count = vm.notifications.length;
+      final shownAt = _listShownAt ??= DateTime.now();
+      final stagger = DateTime.now().difference(shownAt) <
+          const Duration(milliseconds: 600);
+      // На широком экране — ограничение ширины, не grid: уведомления по
+      // природе вертикальный лог событий.
+      body = Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: Responsive.getMaxContentWidth(context),
+          ),
+          child: ListView.builder(
+            controller: _controller,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: listPadding(context),
+            itemCount: count + (vm.hasMore ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index == count) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.ms),
+                  child: Center(
+                    child: vm.isFetchingMore
+                        ? SizedBox.square(
+                            dimension: AppSpacing.minTouchTarget,
+                            child: Center(
+                              child: SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: c.accent),
+                              ),
+                            ),
+                          )
+                        : TextButton(
+                            onPressed: () =>
+                                _run(ref.read(notificationsVM).fetchMore),
+                            child: const Text("Yana yuklaş"),
+                          ),
+                  ),
+                );
+              }
+              final item = vm.notifications[index];
+              return StaggerIn(
+                key: ValueKey("notif_in_${item.id}"),
+                index: index,
+                enabled: stagger && index < 10,
+                child: _NotificationTile(
+                  item: item,
+                  first: index == 0,
+                  last: index == count - 1,
+                  onRead: () =>
+                      _run(() => ref.read(notificationsVM).markAsRead(item.id)),
+                  onDelete: () => _delete(item),
+                  onOpenPlantation: item.hasDeepLink
+                      ? () => context.push(
+                            "${AppRouteNames.home}${AppRouteNames.plantationView}",
+                            extra: item.plantationId,
+                          )
+                      : null,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
+      backgroundColor: c.background,
       appBar: CustomAppBarWidget(
-        title: "Bildirishnomalar",
+        title: "Bildirişnomalar",
         canPop: true,
         actions: [
-          if (vm.unreadCount > 0)
-            TextButton(
-              onPressed: () => ref.read(notificationsVM).markAllAsRead(),
-              child: Text("Barchasini o'qilgan qilish",
-                  style: TextStyle(fontSize: 12.sp)),
-            ),
+          AnimatedSwitcher(
+            duration: AppMotion.of(context, AppMotion.fast),
+            child: vm.unreadCount > 0
+                ? IconButton(
+                    key: const ValueKey('read_all'),
+                    tooltip: "Barçasini öqilgan deb belgilaş",
+                    color: c.accent,
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      _run(ref.read(notificationsVM).markAllAsRead);
+                    },
+                    icon: const Icon(Icons.done_all_rounded),
+                  )
+                : const SizedBox.shrink(key: ValueKey('none')),
+          ),
+          const SizedBox(width: AppSpacing.xs),
         ],
       ),
-      body: vm.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: () => ref.read(notificationsVM).refresh(),
-              child: vm.notifications.isEmpty
-                  ? ListView(
-                      children: [
-                        SizedBox(height: 200.h),
-                        Center(
-                            child: Text(
-                                "Hozircha hech qanday bildirishnoma yo'q",
-                                style: TextStyle(fontSize: 16.sp))),
-                      ],
-                    )
-                  // На широком экране список уведомлений (ListTile во всю
-                  // ширину) выглядел растянутой тонкой строкой — тот же
-                  // паттерн ограничения ширины, что у форм (Task 5), не
-                  // grid: уведомления по природе — вертикальный лог
-                  // событий, не набор самостоятельных карточек.
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: Responsive.getMaxContentWidth(context),
-                        ),
-                        child: ListView.separated(
-                          controller: _controller,
-                          padding: REdgeInsets.symmetric(
-                              horizontal: 16, vertical: 16),
-                          itemBuilder: (context, index) {
-                            if (index == vm.notifications.length) {
-                              return Padding(
-                                padding: REdgeInsets.symmetric(vertical: 16),
-                                child: ElevatedButton(
-                                  onPressed: vm.isFetchingMore
-                                      ? null
-                                      : () =>
-                                          ref.read(notificationsVM).fetchMore(),
-                                  child: vm.isFetchingMore
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                              strokeWidth: 2))
-                                      : const Text("Yana yuklash"),
-                                ),
-                              );
-                            }
-                            final item = vm.notifications[index];
-                            return _NotificationTile(
-                              item: item,
-                              onRead: () =>
-                                  ref.read(notificationsVM).markAsRead(item.id),
-                              onDelete: () =>
-                                  ref.read(notificationsVM).delete(item.id),
-                              onOpenPlantation: item.hasDeepLink
-                                  ? () => context.go(
-                                        "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                                        extra: item.plantationId,
-                                      )
-                                  : null,
-                            );
-                          },
-                          separatorBuilder: (_, __) => 12.verticalSpace,
-                          itemCount:
-                              vm.notifications.length + (vm.hasMore ? 1 : 0),
-                        ),
-                      ),
-                    ),
-            ),
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(notificationsVM).refresh(),
+        color: c.accent,
+        backgroundColor: c.surfaceVariant,
+        child: StateSwitcher(state: state, child: body),
+      ),
     );
   }
 }
 
 class _NotificationTile extends StatelessWidget {
   final NotificationItem item;
+  final bool first;
+  final bool last;
   final VoidCallback onRead;
   final VoidCallback onDelete;
   final VoidCallback? onOpenPlantation;
 
   const _NotificationTile({
     required this.item,
+    required this.first,
+    required this.last,
     required this.onRead,
     required this.onDelete,
     this.onOpenPlantation,
@@ -161,96 +254,146 @@ class _NotificationTile extends StatelessWidget {
     }
   }
 
-  Color _colorForPriority() {
+  Color _colorForPriority(AdaptiveColors c) {
     switch (item.priority) {
       case 'high':
       case 'urgent':
-        return Colors.red;
+        return c.statusRejectedText;
       case 'low':
-        return Colors.blueGrey;
+        return c.textTertiary;
       default:
-        return item.isRead ? Colors.grey : Colors.orange;
+        return item.isRead ? c.textTertiary : c.statusPendingText;
     }
   }
 
+  String? get _priorityLabel => switch (item.priority) {
+        'urgent' => "Şoşilinç",
+        'high' => "Muhim",
+        _ => null,
+      };
+
   @override
   Widget build(BuildContext context) {
-    final accent = _colorForPriority();
-    return Dismissible(
-      key: ValueKey("notif_${item.id}"),
-      background: Container(color: Colors.redAccent),
-      onDismissed: (_) => onDelete(),
-      child: ListTile(
-        onTap: onOpenPlantation,
-        leading: Icon(_iconForType(), color: accent),
-        title: Text(item.title,
-            style: TextStyle(
-                fontWeight: item.isRead ? FontWeight.w400 : FontWeight.w600)),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(item.message),
-            SizedBox(height: 4.h),
-            Wrap(
-              spacing: 8.w,
-              runSpacing: 4.h,
-              crossAxisAlignment: WrapCrossAlignment.center,
+    final c = context.colors;
+    final accent = _colorForPriority(c);
+    final meta = [
+      if (item.typeDisplay.isNotEmpty) item.typeDisplay,
+      if (_priorityLabel != null) _priorityLabel!,
+      if (item.timeAgo.isNotEmpty) item.timeAgo,
+    ].join(" · ");
+    // Нажатие отмечает прочитанным и открывает плантацию, если есть ссылка.
+    final VoidCallback? onTap = item.isRead && onOpenPlantation == null
+        ? null
+        : () {
+            if (!item.isRead) onRead();
+            onOpenPlantation?.call();
+          };
+    return Semantics(
+      // Свайп недоступен TalkBack — то же удаление через действие.
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: AppStrings.buttonDelete): onDelete,
+      },
+      child: Dismissible(
+        key: ValueKey("notif_${item.id}"),
+        background: ColoredBox(
+          color: context.colors.destructive,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                if (item.typeDisplay.isNotEmpty)
-                  _Chip(text: item.typeDisplay, color: accent),
-                if (item.priority.isNotEmpty && item.priority != 'normal')
-                  _Chip(text: item.priority, color: accent),
-                if (item.timeAgo.isNotEmpty)
-                  Text(
-                    item.timeAgo,
-                    style: TextStyle(fontSize: 11.sp, color: Colors.grey),
-                  ),
+                Icon(Icons.delete_outline_rounded, color: Colors.white),
+                Icon(Icons.delete_outline_rounded, color: Colors.white),
               ],
             ),
-            if (item.type == 'plantation_rejected' &&
-                (item.moderationComment ?? '').isNotEmpty)
-              Padding(
-                padding: EdgeInsets.only(top: 4.h),
-                child: Text(
-                  "Moderator izohi: ${item.moderationComment}",
-                  style: TextStyle(
-                    fontSize: 12.sp,
-                    color: Colors.redAccent,
-                    fontWeight: FontWeight.w500,
+          ),
+        ),
+        onDismissed: (_) => onDelete(),
+        child: GroupedTile(
+          first: first,
+          last: last,
+          dividerIndent: 68,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md, AppSpacing.ms, AppSpacing.xs, AppSpacing.ms),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(_iconForType(), size: 20, color: accent),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: AppTypography.bodyLarge(context).copyWith(
+                          color: c.textPrimary,
+                          fontWeight:
+                              item.isRead ? FontWeight.w400 : FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.message,
+                        style: AppTypography.secondary(context)
+                            .copyWith(color: c.textSecondary),
+                      ),
+                      if (item.type == 'plantation_rejected' &&
+                          (item.moderationComment ?? '').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            "Moderator izohi: ${item.moderationComment}",
+                            style: AppTypography.caption(context).copyWith(
+                              color: c.statusRejectedText,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      if (meta.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            meta,
+                            style: AppTypography.caption(context).copyWith(
+                              color: c.textTertiary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ),
-          ],
-        ),
-        trailing: !item.isRead
-            ? IconButton(
-                icon: const Icon(Icons.mark_email_read_outlined),
-                onPressed: onRead)
-            : null,
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final String text;
-  final Color color;
-  const _Chip({required this.text, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6.r),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11.sp,
-          color: color,
-          fontWeight: FontWeight.w600,
+                // Непрочитанное: кнопка «прочитать», исчезает после отметки.
+                AnimatedScale(
+                  scale: item.isRead ? 0 : 1,
+                  duration: AppMotion.of(context, AppMotion.normal),
+                  curve: AppMotion.easeOut,
+                  child: ExcludeSemantics(
+                    excluding: item.isRead,
+                    child: IconButton(
+                      tooltip: "Öqilgan deb belgilaş",
+                      onPressed: item.isRead ? null : onRead,
+                      icon: Icon(Icons.mark_email_read_outlined,
+                          size: 20, color: c.accent),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
