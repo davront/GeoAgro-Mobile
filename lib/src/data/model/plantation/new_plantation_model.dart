@@ -77,7 +77,8 @@ class Subsidy {
 
 class Reservoir {
   final String? reservoirType;
-  final int? reservoirVolume;
+  // Бэк принимает дробный объём (1.5 м³).
+  final num? reservoirVolume;
 
   Reservoir({
     this.reservoirType,
@@ -300,8 +301,12 @@ class Garden {
     if (reservoirs != null) {
       for (int i = 0; i < reservoirs!.length; i++) {
         json['reservoirs[$i][reservoir_type]'] = reservoirs![i].reservoirType;
+        final v = reservoirs![i].reservoirVolume;
+        // 2.0 → "2", 1.5 → "1.5"
         json['reservoirs[$i][reservoir_volume]'] =
-            reservoirs![i].reservoirVolume.toString();
+            v is double && v == v.truncateToDouble()
+                ? v.toInt().toString()
+                : v.toString();
       }
     }
 
@@ -335,8 +340,9 @@ class Garden {
 
           // Опциональные поля
           if (fa.schema != null) json['fruit_areas[$i][schema]'] = fa.schema;
-          if (fa.weight != null)
+          if (fa.weight != null) {
             json['fruit_areas[$i][weight]'] = fa.weight.toString();
+          }
           if (fa.fenced != null) json['fruit_areas[$i][fenced]'] = fa.fenced;
         }
       }

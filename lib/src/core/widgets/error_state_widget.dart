@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:lottie/lottie.dart';
-
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
-import 'main_button.dart';
+import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import 'package:agro_employee_public/design_system/tokens/spacing.dart';
+import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
+import 'package:agro_employee_public/src/core/utils/uz_text.dart';
 
 class ErrorStateWidget extends StatelessWidget {
   final String errorMessage;
@@ -12,40 +11,53 @@ class ErrorStateWidget extends StatelessWidget {
   const ErrorStateWidget(
       {super.key, required this.errorMessage, required this.onTap});
 
+  /// Иконка по тексту ошибки: сеть, сервер, доступ, «не найдено».
+  static IconData _iconFor(String message) {
+    // Ключ одинаков для старого и нового алфавита (ответы сервера и наши тексты).
+    final m = uzSearchKey(message);
+    if (m.contains('internet') || m.contains('tarmoq') || m.contains('ulanish')) {
+      return Icons.wifi_off_rounded;
+    }
+    if (m.contains('server')) return Icons.cloud_off_rounded;
+    if (m.contains('ruxsat')) return Icons.lock_outline_rounded;
+    if (m.contains('topilmadi')) return Icons.search_off_rounded;
+    return Icons.error_outline_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Скролл: при крупном шрифте и на коротком экране кнопка не уходит
+    // за край.
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Padding(
-              padding: REdgeInsets.symmetric(horizontal: 16),
-              child: Lottie.asset(
-                'assets/lotties/error_lottie.json',
-                width: 200.w,
-                height: 200.h,
-                fit: BoxFit.contain,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _iconFor(errorMessage),
+                size: 48,
+                color: context.colors.textTertiary,
               ),
-            ),
-            Padding(
-              padding: REdgeInsets.symmetric(horizontal: 16),
-              child: Text(
+              const SizedBox(height: AppSpacing.md),
+              Text(
                 errorMessage,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 18.sp,
-                    color: design_colors.AppColors.error,
-                    fontWeight: FontWeight.w500),
+                style: AppTypography.bodyLarge(context).copyWith(
+                  color: context.colors.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
-            20.verticalSpace,
-            Padding(
-              padding: REdgeInsets.symmetric(horizontal: 60),
-              child: MainButton(text: "Qayta urinib ko'ring", onTap: onTap),
-            )
-          ],
+              const SizedBox(height: AppSpacing.ml),
+              FilledButton.icon(
+                onPressed: onTap,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text(AppStrings.buttonTryAgain),
+              ),
+            ],
+          ),
         ),
       ),
     );

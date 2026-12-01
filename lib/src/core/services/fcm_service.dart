@@ -44,6 +44,21 @@ class FcmService {
   Future<void>? _inFlightSend;
   String? _lastSentToken;
 
+  // Растёт с каждым входом (syncTokenWithBackend): запоздавший deleteToken
+  // прошлого выхода не снимает токен новой сессии.
+  int _session = 0;
+  Future<void>? _deleting;
+  // Между выходом и следующим входом токен на бэкенд не отправляем:
+  // onTokenRefresh после deleteToken ушёл бы со старым JWT.
+  bool _loggedOut = false;
+  // .timeout не отменяет нативный deleteToken: он может завершиться уже
+  // после нового входа и погасить взятый к тому моменту токен.
+  bool _deleteTimedOut = false;
+  Future<void>? _nativeDelete;
+
+  // getToken/deleteToken без сети или Google Play могут висеть бесконечно.
+  static const _fcmTimeout = Duration(seconds: 3);
+
   /// Коллбэк обновления unread badge (подключается из UI).
   void setUnreadRefreshCallback(Future<void> Function()? callback) {
     _onUnreadRefreshRequested = callback;
@@ -91,6 +106,20 @@ class FcmService {
 
   /// Явная синхронизация токена с backend (например, сразу после login).
   Future<void> syncTokenWithBackend() async {
+    _session++;
+    // DELETE прошлого выхода ещё в пути — регистрируемся после него,
+    // иначе он снимет только что отправленный токен.
+    await _deleting;
+    _loggedOut = false;
+    if (_deleteTimedOut) {
+      _deleteTimedOut = false;
+      _fcmToken = null;
+      // Ждём сам нативный deleteToken: иначе getToken вернёт ещё живой
+      // старый токен, а запоздавший delete погасит его уже на бэкенде.
+      await _nativeDelete
+          ?.timeout(const Duration(seconds: 10), onTimeout: () {})
+          .then((_) {}, onError: (_) {});
+    }
     try {
       if (_fcmToken == null || _fcmToken!.isEmpty) {
         await _getFcmToken();
@@ -107,7 +136,7 @@ class FcmService {
   /// Получить FCM token
   Future<void> _getFcmToken() async {
     try {
-      _fcmToken = await _messaging.getToken();
+      _fcmToken = await _messaging.getToken().timeout(_fcmTimeout);
       if (_fcmToken == null || _fcmToken!.isEmpty) {
         debugPrint('FCM: getToken returned null/empty');
         _scheduleTokenRetry();
@@ -149,7 +178,7 @@ class FcmService {
   }
 
   Future<void> _doSendTokenToServer() async {
-    if (_fcmToken == null || _fcmToken!.isEmpty) return;
+    if (_fcmToken == null || _fcmToken!.isEmpty || _loggedOut) return;
     if (_fcmToken == _lastSentToken) {
       debugPrint('FCM: token already sent, skip duplicate');
       return;
@@ -293,26 +322,51 @@ class FcmService {
     }
   }
 
-  /// Удалить token (при выходе из аккаунта)
-  Future<void> deleteToken() async {
+  /// Удалить token (при выходе из аккаунта). Не бросает, ждёт не дольше
+  /// ~4 с; хвост (нативный deleteToken) может доработать в фоне.
+  Future<void> deleteToken() {
+    _loggedOut = true;
+    _tokenRetryTimer?.cancel();
+    final future = _deleting = _deleteToken();
+    return future.timeout(const Duration(seconds: 4), onTimeout: () {});
+  }
+
+  Future<void> _deleteToken() async {
+    final session = _session;
+    // Локально чистим сразу и всегда: сеть и Google Play ниже могут
+    // зависнуть, а запоздавшая очистка стёрла бы токен новой сессии.
+    var localToken = _fcmToken;
+    _fcmToken = null;
+    _lastSentToken = null;
     try {
-      final localToken = _fcmToken ??
-          await AppStorage.$read(key: StorageKey.fcmToken) ??
-          await _messaging.getToken();
-
-      if (localToken != null && localToken.isNotEmpty) {
-        await _repository.removeDeviceToken(token: localToken);
-      }
-
-      await _messaging.deleteToken();
-      _fcmToken = null;
-      _lastSentToken = null;
+      localToken ??= await AppStorage.$read(key: StorageKey.fcmToken);
       await AppStorage.$delete(key: StorageKey.fcmToken);
-      log('FCM token deleted');
-      debugPrint('FCM: token deleted locally and on backend');
     } catch (e) {
-      log('Error deleting FCM token: $e');
-      debugPrint('FCM: error deleting token: $e');
+      log('Error clearing stored FCM token: $e');
     }
+
+    try {
+      localToken ??= await _messaging.getToken().timeout(_fcmTimeout);
+    } catch (e) {
+      log('FCM getToken on logout failed: $e');
+    }
+
+    // Пока шла сеть, мог начаться новый вход — его токен не трогаем.
+    if (session != _session) return;
+    // Бэкенд и Firebase снимаем параллельно, каждый со своим таймаутом.
+    final token = localToken;
+    await Future.wait([
+      if (token != null && token.isNotEmpty)
+        _repository
+            .removeDeviceToken(token: token)
+            .timeout(const Duration(seconds: 4))
+            .then((_) {}, onError: (_) {}),
+      (_nativeDelete = _messaging.deleteToken()).timeout(_fcmTimeout).then((_) {
+        log('FCM token deleted');
+      }, onError: (Object e) {
+        if (e is TimeoutException) _deleteTimedOut = true;
+        log('Error deleting FCM token: $e');
+      }),
+    ]);
   }
 }

@@ -27,9 +27,15 @@ class DateUtils {
     return DateFormat('dd.MM.yyyy').format(date);
   }
 
-  // Format date with time
+  // Format date with time. Ровно полночь — дата без времени: так приходят
+  // поля-даты API («2026-11-28»), «00:00» у них было бы ложным временем.
   static String formatDateTime(DateTime date) {
-    return DateFormat('dd.MM.yyyy HH:mm').format(date);
+    final midnight = date.hour == 0 &&
+        date.minute == 0 &&
+        date.second == 0 &&
+        date.millisecond == 0;
+    return DateFormat(midnight ? 'dd.MM.yyyy' : 'dd.MM.yyyy HH:mm')
+        .format(date);
   }
 
   // Format date for API

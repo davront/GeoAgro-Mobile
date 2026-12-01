@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../setting/interited_remote_notifair.dart';
 import '../widgets/update_required_dialog.dart';
 
 class VersionCheckService {
@@ -36,6 +37,7 @@ class VersionCheckService {
             currentVersion: currentVersion,
             requiredVersion: serverVersion,
             downloadUrl: downloadUrl,
+            sha256: InheritedRemoteNotifier.maybeOf(context)?.apkSha256 ?? '',
           ),
         );
       }

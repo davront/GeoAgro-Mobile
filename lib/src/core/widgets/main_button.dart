@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter/physics.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
-import '../../../design_system/tokens/colors.dart' as design_colors;
 import '../../../design_system/tokens/radii.dart';
+import '../../../design_system/tokens/spacing.dart';
 import '../../../design_system/tokens/typography.dart';
+import '../../../localization/app_strings.dart';
 
-/// Modern primary button - matches login page style
+/// Главная кнопка экрана: зелёная капсула 52 dp во всю ширину.
+/// Нижний отступ не добавляет — его задаёт экран (SafeArea и т.п.).
 class MainButton extends StatefulWidget {
   final String text;
   final bool? isLoading;
@@ -27,160 +29,83 @@ class MainButton extends StatefulWidget {
 
 class _MainButtonState extends State<MainButton>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _scaleAnimation;
+  late final AnimationController _scale =
+      AnimationController.unbounded(vsync: this, value: 1);
+  bool _pressed = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: AppMotion.fast,
-    );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.96).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
-    );
+  bool get _loading => widget.isLoading == true;
+  bool get _active => widget.isEnabled && !_loading;
+
+  // Под пальцем кнопка подрастает (Glisse); пружина без перелёта.
+  void _press(bool down) {
+    if (_pressed == down) return;
+    setState(() => _pressed = down);
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _scale.animateWith(SpringSimulation(
+        AppMotion.tabSlide, _scale.value, down ? 1.04 : 1, _scale.velocity));
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    _scale.dispose();
     super.dispose();
-  }
-
-  void _onTapDown(TapDownDetails details) {
-    if (widget.isEnabled && widget.isLoading != true) {
-      _animationController.forward();
-    }
-  }
-
-  void _onTapUp(TapUpDetails details) {
-    _animationController.reverse();
-  }
-
-  void _onTapCancel() {
-    _animationController.reverse();
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final isDisabled = !widget.isEnabled || widget.isLoading == true;
+    final c = context.colors;
+    // Нажатие — заливка + 15 % чёрного: сразу, обратно за 200 мс.
+    final fill =
+        _pressed ? Color.lerp(c.accentFill, Colors.black, 0.15)! : c.accentFill;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomPadding > 0 ? bottomPadding : 16),
+    return Semantics(
+      button: true,
+      enabled: _active,
+      label: widget.text,
+      // Иначе TalkBack скажет только «недоступно», без признака запроса.
+      value: _loading ? AppStrings.loading : null,
+      onTap: _active ? widget.onTap : null,
+      excludeSemantics: true,
       child: GestureDetector(
-        onTapDown: _onTapDown,
-        onTapUp: _onTapUp,
-        onTapCancel: _onTapCancel,
-        onTap: isDisabled ? null : widget.onTap,
-        child: ScaleTransition(
-          scale: _scaleAnimation,
-          child: AnimatedContainer(
-            duration: AppMotion.fast,
-            curve: Curves.easeInOut,
-            width: double.infinity,
-            height: 52.h,
-            decoration: BoxDecoration(
-              gradient: isDisabled
-                  ? null
-                  : LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        design_colors.AppColors.accentGreen,
-                        design_colors.AppColors.accentGreenDark,
-                      ],
-                    ),
-              color: isDisabled ? context.colors.surfaceVariant : null,
-              borderRadius: BorderRadius.circular(AppRadii.button),
-              boxShadow: isDisabled
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: design_colors.AppColors.accentGreen
-                            .withValues(alpha: 0.3),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                        spreadRadius: 0,
-                      ),
-                    ],
-            ),
-            child: Center(
-              child: widget.isLoading == true
-                  ? SizedBox(
-                      width: 22.w,
-                      height: 22.h,
+        excludeFromSemantics: true,
+        onTapDown: _active ? (_) => _press(true) : null,
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        onTap: _active ? widget.onTap : null,
+        child: Opacity(
+          opacity: widget.isEnabled ? 1 : 0.35,
+          child: ScaleTransition(
+            scale: _scale,
+            child: AnimatedContainer(
+              duration: _pressed
+                  ? Duration.zero
+                  : AppMotion.of(context, const Duration(milliseconds: 200)),
+              curve: AppMotion.easeOut,
+              width: double.infinity,
+              height: 52,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.buttonPaddingHorizontal),
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(AppRadii.button),
+              ),
+              child: _loading
+                  ? SizedBox.square(
+                      dimension: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          isDisabled
-                              ? context.colors.textSecondary
-                              : Colors.white,
-                        ),
+                        color: c.onAccent,
                       ),
                     )
                   : Text(
                       widget.text,
-                      style: AppTypography.body(context).copyWith(
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.w700,
-                        color: isDisabled
-                            ? context.colors.textSecondary
-                            : Colors.white,
-                        letterSpacing: 0.2,
-                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          AppTypography.button(context).copyWith(color: c.onAccent),
                     ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Secondary button variant
-class MainButton2 extends StatelessWidget {
-  final Widget child;
-  final VoidCallback? onPressed;
-  final bool enableFeedback;
-
-  const MainButton2({
-    super.key,
-    required this.enableFeedback,
-    required this.onPressed,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final isDisabled = onPressed == null;
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomPadding > 0 ? bottomPadding : 16),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          enableFeedback: enableFeedback,
-          borderRadius: BorderRadius.circular(AppRadii.button),
-          child: Container(
-            height: 52.h,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: isDisabled
-                  ? context.colors.surface
-                  : design_colors.AppColors.accentGreen,
-              borderRadius: BorderRadius.circular(AppRadii.button),
-              border: Border.all(
-                color: isDisabled
-                    ? context.colors.border
-                    : design_colors.AppColors.accentGreen,
-                width: 1.5,
-              ),
-            ),
-            child: Center(child: child),
           ),
         ),
       ),

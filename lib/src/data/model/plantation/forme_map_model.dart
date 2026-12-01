@@ -48,32 +48,11 @@ class FormeMapPlantation {
         "kontur_number": konturNumber,
       };
 
-  // Получить цвет статуса для отображения на карте
-  int getStatusColor() {
-    return isChecked ? 0xFF28a745 : 0xFFffc107; // Зеленый - проверено, Желтый - не проверено
-  }
-
   // Получить название статуса на узбекском
   String getStatusName() {
-    return isChecked ? 'Tasdiqlangan' : 'Ko\'rib chiqilmoqda';
-  }
-
-  // Получить отображаемое имя фермера
-  String getDisplayFarmerName() {
-    return farmerName ?? 'Кўрсатилмаган';
-  }
-
-  // Получить отображаемую площадь
-  String getDisplayArea() {
-    return totalArea != null ? '${totalArea!.toStringAsFixed(2)} га' : 'Кўрсатилмаган';
-  }
-
-  // Получить отображаемые номера контуров
-  String getDisplayKonturNumbers() {
-    return konturNumber.isEmpty ? 'Кўрсатилмаган' : konturNumber.join(', ');
+    return isChecked ? 'Tasdiqlangan' : 'Körib çiqilmoqda';
   }
 }
-
 
 class FormeMapCoordinate {
   final double latitude;

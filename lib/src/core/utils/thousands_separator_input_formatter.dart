@@ -3,30 +3,77 @@ import 'package:flutter/services.dart';
 class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   final String separator;
 
-  ThousandsSeparatorInputFormatter({this.separator = ' '});
+  /// Больше цифр не принимаем: сумма должна влезать в int.tryParse.
+  final int maxDigits;
+
+  ThousandsSeparatorInputFormatter({this.separator = ' ', this.maxDigits = 15});
+
+  static String _digits(String s) => s.replaceAll(RegExp(r'[^0-9]'), '');
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    // Keep only digits so we can reformat every time
-    final digitsOnly = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    // Вставили сумму с копейками («1 234,50»): дробную часть отбрасываем,
+    // иначе цифры склеятся и сумма вырастет в 100 раз. Только при вставке:
+    // нечаянная «,» перед последними цифрами не должна их стирать.
+    final o = oldValue.selection, s = newValue.selection;
+    final inserted = o.isValid && s.isValid
+        ? s.end - o.start
+        : newValue.text.length - oldValue.text.length;
+    final text = inserted > 1
+        ? newValue.text.replaceFirst(RegExp(r'[.,]\d{1,2}$'), '')
+        : newValue.text;
+    final cursor = newValue.selection.isValid
+        ? newValue.selection.end.clamp(0, text.length)
+        : text.length;
+    var digits = _digits(text);
+    // n — сколько цифр левее курсора; курсор ставим после n-й цифры.
+    var n = _digits(text.substring(0, cursor)).length;
 
-    if (digitsOnly.isEmpty) {
-      return const TextEditingValue(text: '', selection: TextSelection.collapsed(offset: 0));
+    // Стёрли разделитель: текст — старый без одного разделителя у курсора
+    // (не вставка поверх выделения). Стираем соседнюю цифру. Курсор не
+    // сдвинулся — это Delete, цифру справа; иначе Backspace, слева.
+    // Не ставить перед ним FilteringTextInputFormatter.digitsOnly: снятые
+    // им «.» и пробелы неотличимы от Backspace по разделителю, и цифра
+    // пропадёт («1 |234» + «.» → «|234»). Нецифры форматтер снимает сам.
+    final old = oldValue.text, c = s.end;
+    if (o.isCollapsed &&
+        c >= 0 &&
+        c < old.length &&
+        old[c] == separator &&
+        text == old.substring(0, c) + old.substring(c + 1)) {
+      if (newValue.selection.end == oldValue.selection.end) {
+        if (n < digits.length) {
+          digits = digits.substring(0, n) + digits.substring(n + 1);
+        }
+      } else if (n > 0) {
+        digits = digits.substring(0, n - 1) + digits.substring(n);
+        n--;
+      }
     }
 
-    // Format manually to avoid int.parse overflow on long inputs
-    final String formatted = _groupDigits(digitsOnly, separator);
+    // Ведущие нули: «000123» → «123», одиночный «0» остаётся.
+    final zeros = RegExp(r'^0+(?=\d)').stringMatch(digits)?.length ?? 0;
+    digits = digits.substring(zeros);
+    n = (n - zeros).clamp(0, digits.length);
 
-    // Calculate new cursor position from the right to reduce caret jumps
-    final int selectionFromRight = newValue.text.length - newValue.selection.end;
-    final int newOffset = formatted.length - selectionFromRight;
+    if (digits.length > maxDigits) return oldValue;
+    if (digits.isEmpty) {
+      return const TextEditingValue(
+          text: '', selection: TextSelection.collapsed(offset: 0));
+    }
+
+    final formatted = _groupDigits(digits, separator);
+    var offset = 0;
+    for (var seen = 0; seen < n; offset++) {
+      if ('0123456789'.contains(formatted[offset])) seen++;
+    }
 
     return TextEditingValue(
       text: formatted,
-      selection: TextSelection.collapsed(offset: newOffset.clamp(0, formatted.length)),
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 
@@ -50,150 +97,3 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
     return _groupDigits(onlyDigits, separator);
   }
 }
-
-/// Форматтер для ввода десятичных чисел с поддержкой разделителя тысяч
-class DecimalInputFormatter extends TextInputFormatter {
-  final String thousandsSeparator;
-  final String decimalSeparator;
-  final int maxDecimalPlaces;
-
-  DecimalInputFormatter({
-    this.thousandsSeparator = ' ',
-    this.decimalSeparator = '.',
-    this.maxDecimalPlaces = 2,
-  });
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    // Разрешаем только цифры, точку и запятую
-    final filtered = newValue.text.replaceAll(RegExp(r'[^0-9.,]'), '');
-    
-    if (filtered.isEmpty) {
-      return const TextEditingValue(text: '', selection: TextSelection.collapsed(offset: 0));
-    }
-
-    // Заменяем запятую на точку для единообразия
-    String normalized = filtered.replaceAll(',', '.');
-    
-    // Проверяем, что точка только одна
-    final dotCount = '.'.allMatches(normalized).length;
-    if (dotCount > 1) {
-      // Если больше одной точки, оставляем только первую
-      final firstDotIndex = normalized.indexOf('.');
-      final beforeDot = normalized.substring(0, firstDotIndex + 1);
-      final afterDot = normalized.substring(firstDotIndex + 1).replaceAll('.', '');
-      normalized = beforeDot + afterDot;
-    }
-
-    // Разделяем на целую и дробную части
-    final parts = normalized.split('.');
-    String integerPart = parts[0];
-    String decimalPart = parts.length > 1 ? parts[1] : '';
-
-    // Ограничиваем количество знаков после запятой
-    if (decimalPart.length > maxDecimalPlaces) {
-      decimalPart = decimalPart.substring(0, maxDecimalPlaces);
-    }
-
-    // Форматируем целую часть с разделителем тысяч только если число достаточно большое
-    if (integerPart.isNotEmpty && integerPart.length > 3) {
-      integerPart = _groupDigits(integerPart, thousandsSeparator);
-    }
-
-    // Собираем результат
-    String result = integerPart;
-    if (decimalPart.isNotEmpty && decimalPart != "0") {
-      result += decimalSeparator + decimalPart;
-    }
-
-    // Вычисляем новую позицию курсора
-    final int selectionFromRight = newValue.text.length - newValue.selection.end;
-    final int newOffset = result.length - selectionFromRight;
-
-    return TextEditingValue(
-      text: result,
-      selection: TextSelection.collapsed(offset: newOffset.clamp(0, result.length)),
-    );
-  }
-
-  static String _groupDigits(String digits, String sep) {
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = digits.length - 1; i >= 0; i--) {
-      buffer.write(digits[i]);
-      count++;
-      if (count % 3 == 0 && i != 0) {
-        buffer.write(sep);
-      }
-    }
-    return buffer.toString().split('').reversed.join();
-  }
-
-  /// Форматирует строку с десятичным числом, добавляя разделители тысяч
-  static String formatDecimal(String value, {
-    String thousandsSeparator = ' ',
-    String decimalSeparator = '.',
-  }) {
-    if (value.isEmpty) return '';
-    
-    // Нормализуем ввод
-    String normalized = value.replaceAll(',', '.');
-    final parts = normalized.split('.');
-    
-    String integerPart = parts[0];
-    String decimalPart = parts.length > 1 ? parts[1] : '';
-
-    // Форматируем целую часть только если число достаточно большое
-    if (integerPart.isNotEmpty && integerPart.length > 3) {
-      integerPart = _groupDigits(integerPart, thousandsSeparator);
-    }
-
-    // Собираем результат - добавляем десятичную часть только если она не пустая и не равна "0"
-    String result = integerPart;
-    if (decimalPart.isNotEmpty && decimalPart != "0") {
-      result += decimalSeparator + decimalPart;
-    }
-
-    return result;
-  }
-
-  /// Форматирует число, пришедшее с бэка, правильно обрабатывая десятичные числа
-  static String formatBackendNumber(dynamic value, {
-    String thousandsSeparator = ' ',
-    String decimalSeparator = '.',
-  }) {
-    if (value == null) return '';
-    
-    String stringValue = value.toString();
-    
-    // Если это целое число или число с нулевой дробной частью, убираем .0
-    if (stringValue.endsWith('.0')) {
-      stringValue = stringValue.substring(0, stringValue.length - 2);
-    }
-    
-    // Нормализуем ввод
-    String normalized = stringValue.replaceAll(',', '.');
-    final parts = normalized.split('.');
-    
-    String integerPart = parts[0];
-    String decimalPart = parts.length > 1 ? parts[1] : '';
-
-    // Форматируем целую часть только если число достаточно большое
-    if (integerPart.isNotEmpty && integerPart.length > 3) {
-      integerPart = _groupDigits(integerPart, thousandsSeparator);
-    }
-
-    // Собираем результат - добавляем десятичную часть только если она не пустая и не равна "0"
-    String result = integerPart;
-    if (decimalPart.isNotEmpty && decimalPart != "0") {
-      result += decimalSeparator + decimalPart;
-    }
-
-    return result;
-  }
-}
-
-

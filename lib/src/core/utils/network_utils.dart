@@ -95,46 +95,14 @@ class NetworkUtils {
     }
   }
 
-  // Check if email is valid
-  static bool isValidEmail(String email) {
-    return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email);
-  }
-
-  // Check if phone number is valid (Uzbekistan format)
-  static bool isValidPhone(String phone) {
-    String cleanPhone = phone.replaceAll(RegExp(r'[^\d]'), '');
-
-    if (cleanPhone.startsWith('998')) {
-      return cleanPhone.length == 12;
-    }
-
-    if (cleanPhone.startsWith('90')) {
-      return cleanPhone.length == 9;
-    }
-
-    return false;
-  }
-
-  // Format phone number for display
-  static String formatPhoneNumber(String phone) {
-    String cleanPhone = phone.replaceAll(RegExp(r'[^\d]'), '');
-
-    if (cleanPhone.startsWith('998')) {
-      cleanPhone = cleanPhone.substring(3);
-    }
-
-    if (cleanPhone.length == 9) {
-      return '+998 ${cleanPhone.substring(0, 2)} ${cleanPhone.substring(2, 5)} ${cleanPhone.substring(5, 7)} ${cleanPhone.substring(7)}';
-    }
-
-    return phone;
-  }
-
   /// Голые цифры номера без страны-кода — то, что бэк ожидает в
   /// phone_number (без +998, без форматирования). Принимает как
   /// "+998901234567", так и уже голые "901234567".
   static String stripCountryCode(String phone) {
     final digitsOnly = phone.replaceAll(RegExp(r'[^\d]'), '');
-    return digitsOnly.startsWith('998') ? digitsOnly.substring(3) : digitsOnly;
+    // Местный номер — 9 цифр и сам может начинаться с 998 (оператор 99).
+    return digitsOnly.length != 9 && digitsOnly.startsWith('998')
+        ? digitsOnly.substring(3)
+        : digitsOnly;
   }
 }

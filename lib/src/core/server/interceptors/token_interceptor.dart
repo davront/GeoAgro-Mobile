@@ -1,6 +1,8 @@
+import "dart:convert";
 import "dart:developer";
 import "package:dio/dio.dart";
 import "package:flutter/material.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:package_info_plus/package_info_plus.dart";
 
@@ -8,8 +10,13 @@ import "../api/api_constants.dart";
 import "../../storage/app_storage.dart";
 import "../../routes/router_config.dart";
 import "../../routes/app_route_names.dart";
+import "../../services/analytics_service.dart";
+import "../../services/fcm_service.dart";
+import "../../setting/interited_remote_notifair.dart";
 import "../../setting/setup.dart";
 import "../../widgets/update_required_dialog.dart";
+import "../../../feature/home/view/widgets/home_drower.dart"
+    show clearUserImageCache, invalidateUserProviders;
 
 class TokenInterceptor extends Interceptor {
   TokenInterceptor._();
@@ -18,9 +25,11 @@ class TokenInterceptor extends Interceptor {
 
   static const String _retriedKey = 'token_refreshed';
 
+  bool _clearingSession = false;
+
   /// Dio без перехватчиков для /api/refresh/ и повтора запроса —
-  /// иначе их ошибки снова попадут в этот onError.
-  @visibleForTesting
+  /// иначе их ошибки снова попадут в этот onError. Его адаптер (пул
+  /// соединений) общий с ApiService.
   final Dio refreshDio = Dio(BaseOptions(
     baseUrl: ApiConst.baseUrl,
     connectTimeout: ApiConst.connectionTimeout,
@@ -59,18 +68,62 @@ class TokenInterceptor extends Interceptor {
     return access;
   }
 
+  /// Токен, который «истёк» и после refresh — часы телефона врут.
+  /// Для него заранее больше не обновляем, иначе refresh на каждый запрос.
+  String? _skewedToken;
+
+  /// exp из JWT наступит в ближайшие 30 с. Подпись не проверяем — это
+  /// делает бэк; не разобрали — false, дальше обычный путь через 401.
+  @visibleForTesting
+  static bool expiresSoon(String jwt, {DateTime? now}) {
+    try {
+      final parts = jwt.split('.');
+      if (parts.length != 3) return false;
+      final payload = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final exp = payload is Map ? payload['exp'] : null;
+      if (exp is! int) return false;
+      final nowSec = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+      return nowSec >= exp - 30;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<void> onRequest(
       RequestOptions options, RequestInterceptorHandler handler) async {
-    super.onRequest(options, handler);
+    // Access живёт 24 ч: первый запрос дня раньше шёл 401 → refresh →
+    // повтор. Обновляем заранее — на один круг до сервера меньше.
+    final token = accessToken;
+    final path = options.path;
+    if (token != null &&
+        token != _skewedToken &&
+        !path.contains('/api/login/') &&
+        !path.contains('/api/refresh/') &&
+        expiresSoon(token)) {
+      try {
+        final access = await (_refreshing ??=
+            _refreshAccessToken().whenComplete(() => _refreshing = null));
+        if (access != null) {
+          options.headers['Authorization'] = 'Bearer $access';
+          if (expiresSoon(access)) _skewedToken = access;
+        }
+      } catch (_) {
+        // Нет сети — запрос уходит как есть, дальше обычный путь 401.
+      }
+    }
+    handler.next(options);
   }
 
   @override
   Future<void> onResponse(
       Response<dynamic> response, ResponseInterceptorHandler handler) async {
-    // Check for auth-related messages even in successful responses
+    // validateStatus пропускает сюда 4xx (кроме 401): «пароль изменён»
+    // приходит так. В 2xx фразу не ищем — текст фермера/задачи с «login
+    // again» не должен разлогинивать и стирать черновики.
     final responseData = response.data;
-    if (responseData != null) {
+    if (responseData != null && (response.statusCode ?? 0) >= 400) {
       String? errorMessage;
 
       if (responseData is Map<String, dynamic>) {
@@ -84,6 +137,31 @@ class TokenInterceptor extends Interceptor {
       // Check if message indicates auth error (e.g., "Пароль был изменён")
       if (errorMessage != null) {
         final lower = errorMessage.toLowerCase();
+        // Сигнал обязательного обновления (400 «Мобил иловани янгилаш
+        // керак») из-за validateStatus приходит сюда, а не в onError.
+        if (response.statusCode == 400 &&
+            (lower.contains('янгилаш керак') ||
+                lower.contains('мобил иловани янгилаш') ||
+                lower.contains('update required') ||
+                lower.contains('version mismatch'))) {
+          log("Version mismatch detected (400): $errorMessage");
+          final ctx = parentNavigatorKey.currentContext;
+          if (ctx != null) {
+            _showUpdateDialog(ctx);
+          } else {
+            log("Warning: parentNavigatorKey.currentContext is null, cannot show update dialog");
+          }
+          // Завершаем запрос ошибкой, иначе его Future виснет навсегда.
+          handler.reject(
+            DioException(
+              requestOptions: response.requestOptions,
+              response: response,
+              type: DioExceptionType.badResponse,
+              error: 'Update required',
+            ),
+          );
+          return;
+        }
         if (lower.contains('пароль был изменён') ||
             lower.contains('password was changed') ||
             lower.contains('войдите заново') ||
@@ -164,42 +242,6 @@ class TokenInterceptor extends Interceptor {
     final responseData = err.response?.data;
     final statusCode = err.response?.statusCode;
 
-    // Check for version mismatch error (400 with "Мобил иловани янгилаш керак")
-    if (statusCode == 400) {
-      String? errorMessage;
-
-      if (responseData is Map<String, dynamic>) {
-        errorMessage = responseData['detail']?.toString() ??
-            responseData['message']?.toString() ??
-            responseData['error']?.toString();
-      } else if (responseData is String) {
-        errorMessage = responseData;
-      }
-
-      if (errorMessage != null) {
-        final lower = errorMessage.toLowerCase();
-        // Проверяем различные варианты сообщения об обновлении
-        if (lower.contains('мобил иловани янгилаш керак') ||
-            lower.contains('мобил иловани янгилаш') ||
-            lower.contains('янгилаш керак') ||
-            lower.contains('update required') ||
-            lower.contains('version mismatch') ||
-            lower.contains('app update required')) {
-          log("Version mismatch detected (400): $errorMessage");
-
-          // Показываем диалог обновления
-          if (parentNavigatorKey.currentContext != null) {
-            _showUpdateDialog(parentNavigatorKey.currentContext!);
-          } else {
-            log("Warning: parentNavigatorKey.currentContext is null, cannot show update dialog");
-          }
-
-          // Не пробрасываем ошибку дальше
-          return;
-        }
-      }
-    }
-
     // Check if it's an authentication error (401 or specific error messages)
     bool isAuthError = false;
     bool shouldRedirectToLogin = false;
@@ -277,16 +319,34 @@ class TokenInterceptor extends Interceptor {
   /// путей auth-ошибки (успешный ответ с "пароль изменён" и error-ответ
   /// с 401/токен-кодами) — раньше этот блок был скопирован в оба места.
   Future<void> _clearSessionAndRedirectToLogin(String successLogMessage) async {
+    // Best-effort: Firebase-токен удаляется и локально, иначе устройство
+    // продолжит получать push прошлого пользователя. Черновики стирает
+    // clearAllData. Флаг: ответ на DELETE device-tokens сам может попасть
+    // сюда же и запустить выход повторно.
+    if (!_clearingSession) {
+      _clearingSession = true;
+      try {
+        // Future(): синхронная ошибка (Firebase не инициализирован) тоже
+        // доходит до whenComplete и сбрасывает флаг. Таймаут сети — внутри
+        // deleteToken, чтобы к переходу на логин ничего не висело.
+        await Future(() => FcmService().deleteToken())
+            .whenComplete(() => _clearingSession = false);
+      } catch (_) {}
+    }
     await AppStorage.clearAllData();
+    await AnalyticsService.clearUser();
     accessToken = null;
     userId = 0;
-    districtId = 1;
+    districtId = 0;
     username = null;
 
-    if (parentNavigatorKey.currentContext != null) {
-      parentNavigatorKey.currentContext!.go(AppRouteNames.login);
+    final ctx = parentNavigatorKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      invalidateUserProviders(ProviderScope.containerOf(ctx, listen: false));
+      ctx.go(AppRouteNames.login);
       log(successLogMessage);
     } else {
+      clearUserImageCache();
       log("Warning: parentNavigatorKey.currentContext is null, cannot navigate to login");
     }
   }
@@ -297,20 +357,23 @@ class TokenInterceptor extends Interceptor {
       final packageInfo = await PackageInfo.fromPlatform();
       final currentVersion = packageInfo.version;
 
-      // Пытаемся получить требуемую версию из ответа сервера или используем текущую
-      // В реальности сервер может вернуть требуемую версию в ответе
-      final requiredVersion =
-          currentVersion; // Можно улучшить, если сервер возвращает требуемую версию
-
-      if (context.mounted) {
+      // Каждый запрос с 400 приходит сюда — второй диалог не открываем.
+      if (context.mounted && !UpdateRequiredDialog.isOpen) {
+        UpdateRequiredDialog.isOpen = true;
         showDialog(
           context: context,
           barrierDismissible: false, // Нельзя закрыть диалог
-          builder: (context) => UpdateRequiredDialog(
-            currentVersion: currentVersion,
-            requiredVersion: requiredVersion,
-            downloadUrl: '',
-          ),
+          builder: (context) {
+            // Версия и ссылка — из Remote Config, как в VersionCheckService.
+            final remote = InheritedRemoteNotifier.maybeOf(context);
+            final latest = remote?.latestVersion ?? '';
+            return UpdateRequiredDialog(
+              currentVersion: currentVersion,
+              requiredVersion: latest.isNotEmpty ? latest : currentVersion,
+              downloadUrl: remote?.apkDownloadUrl ?? '',
+              sha256: remote?.apkSha256 ?? '',
+            );
+          },
         );
       }
     } catch (e) {

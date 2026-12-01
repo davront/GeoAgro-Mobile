@@ -8,6 +8,7 @@ import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../interceptors/token_interceptor.dart';
 import '../interceptors/secure_logger_interceptor.dart';
 import '../../constants/app_constants.dart';
+import '../../utils/dio_error_utils.dart';
 
 import '../../storage/app_storage.dart';
 import 'api_constants.dart';
@@ -78,20 +79,18 @@ class ApiServiceV2 {
           l.w("_makeRequest: 401 error detected - interceptor should handle this");
           return ApiResponse(
             statusCode: 401,
-            data: {"message": "Authentication required"},
+            data: {"message": DioErrorUtils.message(e)},
           );
         }
 
         attempts++;
-        l.e("API Error (attempt $attempts): ${e.message}");
-        l.e("DioException type: ${e.type}");
-        l.e("DioException response: ${e.response?.data}");
+        l.e("API Error (attempt $attempts): ${e.type} ${e.response?.statusCode}");
 
         if (attempts >= maxRetries) {
           l.e("_makeRequest: Max retries reached");
           return ApiResponse(
             statusCode: e.response?.statusCode ?? 500,
-            data: e.response?.data ?? {"message": e.message},
+            data: e.response?.data ?? {"message": DioErrorUtils.message(e)},
           );
         }
 
@@ -101,7 +100,7 @@ class ApiServiceV2 {
         l.e("Unexpected error: $e");
         return ApiResponse(
           statusCode: 500,
-          data: {"message": "Күтмаган хатолик юз берди"},
+          data: {"message": "Kutilmagan xatolik yuz berdi."},
         );
       }
     }
@@ -109,7 +108,7 @@ class ApiServiceV2 {
     l.e("_makeRequest: All retries exhausted");
     return ApiResponse(
       statusCode: 500,
-      data: {"message": "Максимал қайта уринишлар"},
+      data: {"message": "Serverga ulanib bölmadi. Keyinroq qayta urinib köring."},
     );
   }
 
@@ -156,24 +155,15 @@ class ApiServiceV2 {
 
   // PATCH request
   static Future<ApiResponse> patch(String endpoint, {dynamic data}) async {
-    l.i("PATCH request to: $endpoint");
-    l.i("PATCH data: $data");
-
     return _makeRequest(() async {
       final dio = await initDio();
       final token = await AppStorage.$read(key: StorageKey.accessToken);
-
-      l.i("PATCH token: ${token != null ? 'present' : 'missing'}");
 
       if (token != null && token.isNotEmpty) {
         dio.options.headers['Authorization'] = 'Bearer $token';
       }
 
-      l.i("PATCH headers: ${dio.options.headers}");
-
-      final response = await dio.patch(endpoint, data: data);
-      l.i("PATCH response: ${response.statusCode}");
-      return response;
+      return await dio.patch(endpoint, data: data);
     });
   }
 

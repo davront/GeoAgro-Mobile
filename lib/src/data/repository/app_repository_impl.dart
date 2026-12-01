@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:developer";
 
@@ -43,13 +44,15 @@ class AppRepositoryImpl implements AppRepo {
       final response = await ApiService.post(
           ApiConst.apiLogin, {"username": username, "password": password});
 
-      // Persist username for later lookup
-      await AppStorage.$write(key: StorageKey.username, value: username);
+      // Имя сохраняем только после успешного входа.
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        await AppStorage.$write(key: StorageKey.username, value: username);
+      }
       return response;
     } catch (e) {
+      _recordError(e);
       return ApiResponse(
-          statusCode: 500,
-          data: {"message": "Unexpected error: ${e.toString()}"});
+          statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
     }
   }
 
@@ -66,91 +69,6 @@ class AppRepositoryImpl implements AppRepo {
       debugPrint("getPlantationsList error: $e");
       return null;
     }
-  }
-
-  /// Delete Plantation method (for unconfirmed plantations - direct DELETE)
-  @override
-  Future<String?> deletePlantationModel(
-      {required int id, required Map<String, dynamic> model}) async {
-    try {
-      // Для неподтвержденных плантаций используем прямой DELETE запрос
-      final data = await ApiService.delete(ApiConst.apiDeletePlantation(id));
-      if (data != null) {
-        final dataStr = data.toString();
-        // Проверяем, не является ли ответ ошибкой
-        try {
-          // Пытаемся распарсить как JSON
-          final jsonData = jsonDecode(dataStr) as Map<String, dynamic>;
-          if (jsonData.containsKey("error")) {
-            debugPrint("deletePlantationModel: Error in JSON response: $data");
-            return dataStr; // Возвращаем как есть, чтобы ViewModel мог обработать ошибку
-          }
-          debugPrint("deletePlantationModel: Success JSON response: $data");
-          return dataStr;
-        } catch (e) {
-          // Если не JSON, проверяем строку на наличие ошибок
-          final dataLower = dataStr.toLowerCase();
-          if (dataLower.contains("error") ||
-              dataLower.contains("{error") ||
-              dataLower.contains("no plantation") ||
-              dataLower.contains("matches") ||
-              dataLower.contains("query")) {
-            debugPrint(
-                "deletePlantationModel: Error detected in string response: $data");
-            return dataStr;
-          }
-          debugPrint(
-              "deletePlantationModel: Success response (not JSON): $data");
-          return dataStr;
-        }
-      }
-      debugPrint("deletePlantationModel: Response is null");
-      return null;
-    } on DioException catch (e) {
-      debugPrint(
-          "deletePlantationModel: DioException - Status: ${e.response?.statusCode}");
-      _recordError(e);
-      debugPrint(
-          "deletePlantationModel: DioException - Data: ${e.response?.data ?? e.message}");
-
-      // Обработка ошибки 403 (Forbidden)
-      if (e.response?.statusCode == 403) {
-        debugPrint(
-            "deletePlantationModel: 403 Forbidden detected, returning FORBIDDEN_403");
-        return "FORBIDDEN_403";
-      }
-
-      // Если ответ содержит данные, проверяем их на наличие информации об ошибке 403
-      if (e.response?.data != null) {
-        try {
-          final errorData = e.response!.data;
-          if (errorData is Map) {
-            final detail = errorData["detail"]?.toString().toLowerCase() ?? "";
-            if (detail.contains("forbidden") ||
-                detail.contains("ruxsat") ||
-                detail.contains("доступ")) {
-              debugPrint("deletePlantationModel: 403 detected in error data");
-              return "FORBIDDEN_403";
-            }
-          } else if (errorData is String) {
-            final errorStr = errorData.toLowerCase();
-            if (errorStr.contains("forbidden") ||
-                errorStr.contains("ruxsat") ||
-                errorStr.contains("доступ") ||
-                errorStr.contains("403")) {
-              debugPrint("deletePlantationModel: 403 detected in error string");
-              return "FORBIDDEN_403";
-            }
-          }
-        } catch (_) {
-          // Игнорируем ошибки парсинга
-        }
-      }
-    } catch (e) {
-      debugPrint("deletePlantationModel: Unexpected error: $e");
-      _recordError(e);
-    }
-    return null;
   }
 
   /// Delete Plantation permanently (send to moderation)
@@ -318,9 +236,6 @@ class AppRepositoryImpl implements AppRepo {
       final data = await ApiService.get(
           ApiConst.apiPlantationsFormeMap, ApiParams.emptyParams());
 
-      debugPrint(
-          "User plantations API response: ${data?.substring(0, data.length > 500 ? 500 : data.length)}...");
-
       return data;
     } on DioException catch (e) {
       debugPrint(
@@ -386,32 +301,21 @@ class AppRepositoryImpl implements AppRepo {
   Future<String?> getFarmerPlantations({required int farmerId}) async {
     try {
       final url = ApiConst.apiFarmerPlantations(farmerId: farmerId);
-      final fullUrl = "${ApiConst.baseUrl}$url";
-      debugPrint("getFarmerPlantations: Full URL: $fullUrl");
-      debugPrint("getFarmerPlantations: farmerId=$farmerId");
 
       final data = await ApiService.get(
         url,
         ApiParams.emptyParams(),
       );
 
-      debugPrint(
-          "getFarmerPlantations: Response received: ${data?.substring(0, data.length > 200 ? 200 : data.length)}");
       return data;
     } on DioException catch (e) {
-      debugPrint(
-          "getFarmerPlantations: Server error: ${e.response?.statusCode}");
       _recordError(e);
-      debugPrint(
-          "getFarmerPlantations: Error data: ${e.response?.data ?? e.message}");
-      debugPrint("getFarmerPlantations: Request URL: ${e.requestOptions.uri}");
 
       // Обработка ошибки 403 (Forbidden)
       if (e.response?.statusCode == 403) {
         return "FORBIDDEN_403";
       }
     } catch (e) {
-      debugPrint("getFarmerPlantations: Unexpected error: $e");
       _recordError(e);
     }
     return null;
@@ -421,17 +325,15 @@ class AppRepositoryImpl implements AppRepo {
   Future<ApiResponse> updateFarmer(
       {required int id, required Map<String, dynamic> data}) async {
     try {
-      debugPrint("UpdateFarmer: Updating farmer $id with data: $data");
       final response =
           await ApiService.putWithResponse(ApiConst.apiUpdateFarmer(id), data);
-      debugPrint(
-          "UpdateFarmer: Response status: ${response.statusCode}, data: ${response.data}");
+      debugPrint("UpdateFarmer: Response status: ${response.statusCode}");
       return response;
     } catch (e) {
       debugPrint("UpdateFarmer: Error: $e");
       return ApiResponse(
         statusCode: 500,
-        data: {"message": "Unexpected error: ${e.toString()}"},
+        data: {"message": DioErrorUtils.messageFromAny(e)},
       );
     }
   }
@@ -445,72 +347,48 @@ class AppRepositoryImpl implements AppRepo {
     } catch (e) {
       return ApiResponse(
         statusCode: 500,
-        data: {"message": "Unexpected error: ${e.toString()}"},
+        data: {"message": DioErrorUtils.messageFromAny(e)},
       );
     }
   }
 
   // ===== Fruits API =====
-  @override
-  Future<String?> getFruits() async {
+  // Справочники кешируются: без сети шторка мевы берёт последний ответ,
+  // иначе плантацию офлайн не создать (мевали майдон обязателен).
+  // Ошибка без кеша — null (раньше уходил текст ошибки вместо JSON).
+  Future<String?> _cachedGet(
+      String cacheKey, String api, Map<String, dynamic> params) async {
     try {
-      final data = await ApiService.get(
-        ApiConst.apiFruits,
-        ApiParams.emptyParams(),
-      );
-      return data;
-    } on DioException catch (e) {
-      debugPrint("Server error: ${e.response?.data ?? e.message}");
-      _recordError(e);
-      return "Server error: ${e.response?.statusCode ?? 'Unknown status code'}";
+      final data = await ApiService.get(api, params);
+      if (data != null) {
+        await AppStorage.$writeCache(cacheKey, data);
+        return data;
+      }
     } catch (e) {
-      debugPrint("Unexpected error: $e");
+      debugPrint("Fruits API error ($cacheKey): $e");
       _recordError(e);
-      return "Unexpected error: $e";
     }
+    return AppStorage.$readCache(cacheKey);
   }
 
   @override
-  Future<String?> getFruitsVerity({required String verity}) async {
-    try {
-      final fruitId = int.tryParse(verity) ?? 0;
-      final data = await ApiService.get(
-        ApiConst.apiFruitsVariety(fruitId),
-        ApiParams.emptyParams(),
-      );
-      return data;
-    } on DioException catch (e) {
-      debugPrint("Server error: ${e.response?.data ?? e.message}");
-      _recordError(e);
-      return "Server error: ${e.response?.statusCode ?? 'Unknown status code'}";
-    } catch (e) {
-      debugPrint("Unexpected error: $e");
-      _recordError(e);
-      return "Unexpected error: $e";
-    }
-  }
+  Future<String?> getFruits() =>
+      _cachedGet('fruits', ApiConst.apiFruits, ApiParams.emptyParams());
 
   @override
-  Future<String?> getFruitsRootstocks({required String rootstocks}) async {
-    try {
-      // fruit передаётся query-параметром: раньше URL склеивался как
-      // "rootstocks/" + "/?fruit=" → "//" → 404, подвои не грузились.
-      // Бэкенд фильтрует по названию фрукта, не по id.
-      final data = await ApiService.get(
-        ApiConst.apiFruitsRootstocks,
-        {"fruit": rootstocks},
-      );
-      return data;
-    } on DioException catch (e) {
-      debugPrint("Server error: ${e.response?.data ?? e.message}");
-      _recordError(e);
-      return "Server error: ${e.response?.statusCode ?? 'Unknown status code'}";
-    } catch (e) {
-      debugPrint("Unexpected error: $e");
-      _recordError(e);
-      return "Unexpected error: $e";
-    }
+  Future<String?> getFruitsVerity({required String verity}) {
+    final fruitId = int.tryParse(verity) ?? 0;
+    return _cachedGet('fruit_varieties_$fruitId',
+        ApiConst.apiFruitsVariety(fruitId), ApiParams.emptyParams());
   }
+
+  // fruit передаётся query-параметром: раньше URL склеивался как
+  // "rootstocks/" + "/?fruit=" → "//" → 404, подвои не грузились.
+  // Бэкенд фильтрует по названию фрукта, не по id.
+  @override
+  Future<String?> getFruitsRootstocks({required String rootstocks}) =>
+      _cachedGet('fruit_rootstocks_$rootstocks', ApiConst.apiFruitsRootstocks,
+          {"fruit": rootstocks});
 
   // ===== Plantations create/update =====
   @override
@@ -523,11 +401,24 @@ class AppRepositoryImpl implements AppRepo {
           ApiConst.apiCreatePlantation, body, image,
           namedFiles: namedFiles);
       return response;
-    } catch (e) {
-      log("Something went wrong at $e");
+    } on DioException catch (e) {
+      // Ответ сервера отдаём как ApiResponse; обрыв сети и таймаут —
+      // исключением: DetailVM и очередь по нему уводят запрос в офлайн-ретрай.
+      final res = e.response;
+      if (res == null) rethrow;
+      final code = res.statusCode ?? 500;
       return ApiResponse(
-          statusCode: 500,
-          data: {"message": "Unexpected error: ${e.toString()}"});
+        statusCode: code,
+        data: code >= 500
+            ? {"message": "Serverda xatolik yuz berdi."}
+            : res.data ?? {"message": DioErrorUtils.message(e)},
+      );
+    } on TimeoutException {
+      rethrow;
+    } catch (e) {
+      log("postCreatePlantationWithImages: ${e.runtimeType}");
+      return ApiResponse(
+          statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
     }
   }
 
@@ -573,7 +464,7 @@ class AppRepositoryImpl implements AppRepo {
       log("Error: $e");
       return ApiResponse(
         statusCode: 500,
-        data: {"message": "Unexpected error: ${e.toString()}"},
+        data: {"message": DioErrorUtils.messageFromAny(e)},
       );
     }
   }
@@ -587,7 +478,7 @@ class AppRepositoryImpl implements AppRepo {
           await ApiService.postFile(ApiConst.apiUpdateImage(id), filePath);
       return response;
     } catch (e) {
-      return ApiResponse(statusCode: 500, data: {"message": e.toString()});
+      return ApiResponse(statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
     }
   }
 
@@ -606,7 +497,7 @@ class AppRepositoryImpl implements AppRepo {
       );
       return response;
     } catch (e) {
-      return ApiResponse(statusCode: 500, data: {"message": e.toString()});
+      return ApiResponse(statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
     }
   }
 
@@ -919,7 +810,7 @@ class AppRepositoryImpl implements AppRepo {
       log("Error adding comment: $e");
       return ApiResponse(
         statusCode: 500,
-        data: {"message": "Unexpected error: ${e.toString()}"},
+        data: {"message": DioErrorUtils.messageFromAny(e)},
       );
     }
   }
