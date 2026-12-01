@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:agro_employee_public/design_system/theme/app_theme.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:agro_employee_public/src/core/version/version_check_service.dart';
@@ -28,6 +30,7 @@ void main() {
     late BuildContext ctx;
     await tester.pumpWidget(ScreenUtilInit(
       builder: (_, __) => MaterialApp(
+        theme: AppTheme.light,
         navigatorKey: nav,
         home: Builder(builder: (c) {
           ctx = c;
@@ -59,5 +62,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(UpdateRequiredDialog), findsOneWidget);
     FlutterError.onError = onError;
+  });
+
+  testWidgets('без apk_sha256 не запираем: качаем без сверки',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const UpdateRequiredDialog(
+        currentVersion: '4.2.3',
+        requiredVersion: '4.2.4',
+        downloadUrl: 'https://example.com/app.apk',
+        sha256: '',
+      ),
+    ));
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    expect(find.text(AppStrings.updateNoChecksum), findsNothing);
+  });
+
+  testWidgets('хеш не из 64 hex — тоже не качаем', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const UpdateRequiredDialog(
+        currentVersion: '4.2.3',
+        requiredVersion: '4.2.4',
+        downloadUrl: 'https://example.com/app.apk',
+        sha256: 'abc123',
+      ),
+    ));
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    expect(find.text(AppStrings.updateNoChecksum), findsOneWidget);
   });
 }
