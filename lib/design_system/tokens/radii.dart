@@ -11,9 +11,14 @@ class AppRadii {
   static const double full = 9999.0; // Full circle
 
   // Specific use cases
-  static const double button = sm;
-  static const double input = sm;
-  static const double card = md;
-  static const double modal = lg;
-}
+  static const double button = full;
+  static const double chip = full;
+  static const double input = 12.0;
+  static const double card = 24.0;
+  static const double modal = xl;
+  static const double sheet = xl;
 
+  // Меню по Glisse: карточка 20, пункт 14
+  static const double menu = lg;
+  static const double menuItem = 14.0;
+}
