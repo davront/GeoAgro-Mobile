@@ -1,21 +1,25 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
+import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import 'package:agro_employee_public/design_system/components/banners.dart';
 
 import '../../../../core/services/fcm_service.dart';
 import '../../../../core/storage/app_storage.dart';
+import '../../../../core/utils/date_utils.dart' as app_date;
 import '../../../../core/widgets/custom_app_bar_widget.dart';
+import '../../../../core/widgets/error_state_widget.dart';
 import '../../../../data/repository/app_repository_impl.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
+import '../../../tasks/view/widgets/section_ui.dart';
 
 final _devicesVmProvider =
     ChangeNotifierProvider.autoDispose<_DevicesVm>((ref) {
@@ -53,8 +57,10 @@ class _DeviceItem {
       token: (json['device_token'] ?? json['token'] ?? '').toString(),
       platform: json['platform']?.toString(),
       appVersion: json['app_version']?.toString(),
-      deviceName:
-          json['device_name']?.toString() ?? json['device_model']?.toString(),
+      deviceName: [json['device_name'], json['device_model']]
+          .map((v) => v?.toString().trim() ?? '')
+          .where((v) => v.isNotEmpty)
+          .firstOrNull,
       createdAt: parse(json['created_at']),
       lastUsed: parse(json['last_used'] ?? json['updated_at']),
     );
@@ -68,13 +74,27 @@ class _DevicesVm extends ChangeNotifier {
   List<_DeviceItem> devices = [];
   String? currentToken;
   final Set<String> _revoking = {};
+  // autoDispose: с экрана могут уйти посреди load/revoke.
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   bool isRevoking(String token) => _revoking.contains(token);
 
-  Future<void> load() async {
+  /// Возвращает текст ошибки: при обновлении уже показанного списка экран
+  /// оставляет список и показывает ошибку тостом.
+  Future<String?> load() async {
     isLoading = true;
     errorMessage = null;
-    notifyListeners();
+    _notify();
 
     try {
       currentToken = FcmService().fcmToken ??
@@ -86,7 +106,7 @@ class _DevicesVm extends ChangeNotifier {
     try {
       final raw = await _repo.getDeviceTokens();
       if (raw == null) {
-        errorMessage = "Server bilan bog'liq xatolik";
+        errorMessage = "Server bilan boğliq xatolik";
       } else {
         final decoded = jsonDecode(raw);
         final list = decoded is Map<String, dynamic>
@@ -99,16 +119,17 @@ class _DevicesVm extends ChangeNotifier {
             .toList();
       }
     } catch (e) {
-      errorMessage = "Ma'lumotlarni yuklashda xatolik";
+      errorMessage = "Maʼlumotlarni yuklaşda xatolik";
     } finally {
       isLoading = false;
-      notifyListeners();
+      _notify();
     }
+    return errorMessage;
   }
 
   Future<bool> revoke(String token) async {
     _revoking.add(token);
-    notifyListeners();
+    _notify();
     try {
       final res = await _repo.removeDeviceToken(token: token);
       if (res != null) {
@@ -118,8 +139,39 @@ class _DevicesVm extends ChangeNotifier {
       return false;
     } finally {
       _revoking.remove(token);
-      notifyListeners();
+      _notify();
     }
+  }
+
+  /// Остальные устройства — только когда текущее точно известно, иначе
+  /// «все кроме этого» снимет и его.
+  List<String> get otherTokens => currentToken == null
+      ? const []
+      : [
+          for (final d in devices)
+            if (d.token != currentToken) d.token
+        ];
+
+  bool revokingOthers = false;
+
+  /// Массового эндпоинта нет — DELETE по одному, по 5 параллельно.
+  /// Возвращает число неудачных.
+  Future<int> revokeOthers() async {
+    final tokens = otherTokens;
+    revokingOthers = true;
+    _notify();
+    var failed = 0;
+    try {
+      for (var i = 0; i < tokens.length; i += 5) {
+        final batch = tokens.skip(i).take(5);
+        final results = await Future.wait(batch.map(revoke));
+        failed += results.where((ok) => !ok).length;
+      }
+    } finally {
+      revokingOthers = false;
+      _notify();
+    }
+    return failed;
   }
 }
 
@@ -129,6 +181,14 @@ class DevicesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.watch(_devicesVmProvider);
+    // Список уже есть — при обновлении и ошибке остаёмся на нём.
+    final state = vm.devices.isNotEmpty
+        ? 'list'
+        : vm.isLoading
+            ? 'loading'
+            : vm.errorMessage != null
+                ? 'error'
+                : 'empty';
 
     return Scaffold(
       backgroundColor: context.colors.background,
@@ -142,77 +202,155 @@ class DevicesPage extends ConsumerWidget {
             maxWidth: Responsive.getMaxContentWidth(context),
           ),
           child: RefreshIndicator(
-            onRefresh: () => ref.read(_devicesVmProvider.notifier).load(),
-            color: design_colors.AppColors.accentGreen,
-            backgroundColor: context.colors.surface,
-            child: _buildBody(context, ref, vm),
+            onRefresh: () async {
+              final error = await vm.load();
+              if (error != null && vm.devices.isNotEmpty && context.mounted) {
+                AppSnackBar.error(context, message: error);
+              }
+            },
+            color: context.colors.accent,
+            backgroundColor: context.colors.surfaceVariant,
+            child: AnimatedSwitcher(
+              duration: AppMotion.of(context, AppMotion.normal),
+              child: KeyedSubtree(
+                key: ValueKey(state),
+                child: _buildBody(context, ref, vm, state),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildBody(BuildContext context, WidgetRef ref, _DevicesVm vm) {
-    if (vm.isLoading) {
-      return LayoutBuilder(
-        builder: (context, c) => SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: SizedBox(
-            height: c.maxHeight,
-            child: Center(
-              child: CircularProgressIndicator(
-                  color: design_colors.AppColors.accentGreen),
-            ),
+  Widget _buildBody(
+      BuildContext context, WidgetRef ref, _DevicesVm vm, String state) {
+    Widget fill(Widget child) => LayoutBuilder(
+          builder: (context, c) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: SizedBox(height: c.maxHeight, child: Center(child: child)),
           ),
-        ),
-      );
-    }
-    if (vm.errorMessage != null) {
-      return LayoutBuilder(
-        builder: (context, c) => SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: SizedBox(
-            height: c.maxHeight,
-            child: Center(
-              child: Text(vm.errorMessage!,
-                  style: AppTypography.bodyLarge(context)),
-            ),
-          ),
-        ),
-      );
-    }
-    if (vm.devices.isEmpty) {
-      return LayoutBuilder(
-        builder: (context, c) => SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: SizedBox(
-            height: c.maxHeight,
-            child: Center(
-              child: Text("Ulangan qurilmalar yo'q",
-                  style: AppTypography.bodyLarge(context)),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.all(AppSpacing.md),
-      itemCount: vm.devices.length,
-      separatorBuilder: (_, __) => SizedBox(height: AppSpacing.sm),
-      itemBuilder: (context, i) {
-        final d = vm.devices[i];
-        final isCurrent = vm.currentToken != null && vm.currentToken == d.token;
-        final revoking = vm.isRevoking(d.token);
-        return _DeviceCard(
-          item: d,
-          isCurrent: isCurrent,
-          isRevoking: revoking,
-          onRevoke: () => _confirmRevoke(context, ref, d),
         );
-      },
+    Widget message(String text) => Padding(
+          padding: EdgeInsets.symmetric(horizontal: 32.r),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: AppTypography.bodyLarge(context)
+                .copyWith(color: context.colors.textTertiary),
+          ),
+        );
+
+    if (state == 'loading') {
+      return fill(CircularProgressIndicator(color: context.colors.accent));
+    }
+    if (state == 'error') {
+      // Во всю высоту и с прокруткой — иначе pull-to-refresh не сработает.
+      return fill(
+          ErrorStateWidget(errorMessage: vm.errorMessage!, onTap: vm.load));
+    }
+    if (state == 'empty') return fill(message("Ulangan qurilmalar yöq"));
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+          AppSpacing.screenPadding,
+          8.r,
+          AppSpacing.screenPadding,
+          24.r + MediaQuery.paddingOf(context).bottom),
+      children: [
+        if (vm.otherTokens.isNotEmpty || vm.revokingOthers) ...[
+          GroupedSection(
+            children: [
+              InkWell(
+                onTap: vm.revokingOthers
+                    ? null
+                    : () => _confirmRevokeOthers(context, ref, vm),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                      minHeight: AppSpacing.minTouchTarget + 4),
+                  child: Center(
+                    child: vm.revokingOthers
+                        ? SizedBox(
+                            width: 20.r,
+                            height: 20.r,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: context.colors.destructive),
+                          )
+                        : Text(
+                            "Boşqa qurilmalarni öçiriş "
+                            "(${vm.otherTokens.length})",
+                            style: AppTypography.bodyLarge(context).copyWith(
+                              fontWeight: FontWeight.w500,
+                              color: context.colors.destructive,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: AppSpacing.md),
+        ],
+        // A revoked device's row leaves and the block shrinks smoothly.
+        AnimatedSize(
+          duration: AppMotion.of(context, AppMotion.normal),
+          curve: AppMotion.easeOut,
+          alignment: Alignment.topCenter,
+          child: GroupedSection(
+            dividerIndent: AppSpacing.cardPadding + 34.r + 14.r,
+            children: [
+              for (final d in vm.devices)
+                _DeviceCard(
+                  key: ValueKey(d.token),
+                  item: d,
+                  isCurrent:
+                      vm.currentToken != null && vm.currentToken == d.token,
+                  isRevoking: vm.isRevoking(d.token) || vm.revokingOthers,
+                  onRevoke: () => _confirmRevoke(context, ref, d),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
+  }
+
+  Future<void> _confirmRevokeOthers(
+      BuildContext context, WidgetRef ref, _DevicesVm vm) async {
+    final count = vm.otherTokens.length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Boşqa qurilmalarni öçiriş"),
+        content: Text("$count ta qurilma röyxatdan olib taşlanadi. "
+            "Push-bildirişnomalar faqat şu qurilmaga keladi."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Bekor qiliş"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style:
+                TextButton.styleFrom(foregroundColor: ctx.colors.destructive),
+            child: const Text("Öçiriş"),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final failed = await ref.read(_devicesVmProvider.notifier).revokeOthers();
+    if (!context.mounted) return;
+    if (failed == 0) {
+      HapticFeedback.lightImpact();
+      AppSnackBar.success(context, message: "Boşqa qurilmalar öçirildi");
+    } else {
+      HapticFeedback.heavyImpact();
+      AppSnackBar.error(context,
+          message: "$failed ta qurilmani öçirib bölmadi");
+    }
   }
 
   Future<void> _confirmRevoke(
@@ -220,17 +358,19 @@ class DevicesPage extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Qurilmani o'chirish"),
+        title: const Text("Qurilmani öçiriş"),
         content: const Text(
-            "Bu qurilmani ro'yxatdan olib tashlamoqchimisiz? Push-bildirishnomalar bu qurilmaga kelmaydi."),
+            "Bu qurilmani röyxatdan olib taşlamoqçimisiz? Push-bildirişnomalar bu qurilmaga kelmaydi."),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text("Bekor qilish"),
+            child: const Text("Bekor qiliş"),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text("O'chirish", style: TextStyle(color: Colors.red)),
+            style:
+                TextButton.styleFrom(foregroundColor: ctx.colors.destructive),
+            child: const Text("Öçiriş"),
           ),
         ],
       ),
@@ -239,9 +379,13 @@ class DevicesPage extends ConsumerWidget {
       final success =
           await ref.read(_devicesVmProvider.notifier).revoke(d.token);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content:
-                Text(success ? "Qurilma o'chirildi" : "Xatolik yuz berdi")));
+        if (success) {
+          HapticFeedback.lightImpact();
+          AppSnackBar.success(context, message: "Qurilma öçirildi");
+        } else {
+          HapticFeedback.heavyImpact();
+          AppSnackBar.error(context, message: "Xatolik yuz berdi");
+        }
       }
     }
   }
@@ -254,6 +398,7 @@ class _DeviceCard extends StatelessWidget {
   final VoidCallback onRevoke;
 
   const _DeviceCard({
+    super.key,
     required this.item,
     required this.isCurrent,
     required this.isRevoking,
@@ -271,78 +416,74 @@ class _DeviceCard extends StatelessWidget {
     }
   }
 
-  String _formatDate(DateTime? d) {
-    if (d == null) return '';
-    final local = d.toLocal();
-    return "${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}.${local.year} "
-        "${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}";
-  }
-
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    // Без имени устройства — платформа и версия приложения, а не сырое
+    // «android 4.2.4».
+    final platform = switch (item.platform?.trim().toLowerCase()) {
+      'android' => 'Android',
+      'ios' => 'iOS',
+      null || '' => 'Qurilma',
+      final p => p[0].toUpperCase() + p.substring(1),
+    };
+    final version = item.appVersion?.trim() ?? '';
     final title = item.deviceName ??
-        '${item.platform ?? "Qurilma"} ${item.appVersion ?? ""}'.trim();
-    final lastUsed = _formatDate(item.lastUsed ?? item.createdAt);
+        (version.isEmpty ? platform : '$platform · v$version');
+    final seen = item.lastUsed ?? item.createdAt;
+    final lastUsed =
+        seen == null ? '' : app_date.DateUtils.formatDateTime(seen.toLocal());
 
-    return Container(
-      padding: EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(
-          color: isCurrent
-              ? design_colors.AppColors.accentGreen
-              : context.colors.border.withValues(alpha: 0.4),
-          width: isCurrent ? 1.5 : 1,
-        ),
-      ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(AppSpacing.cardPadding, 12.r, 8.r, 12.r),
       child: Row(
         children: [
-          Icon(_icon(),
-              size: 32.sp, color: design_colors.AppColors.accentGreen),
-          SizedBox(width: AppSpacing.md),
+          SizedBox(
+            width: 34.r,
+            child: Icon(_icon(), size: 28.r, color: c.accent),
+          ),
+          SizedBox(width: 14.r),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Expanded(
+                    Flexible(
                       child: Text(
                         title,
-                        style: AppTypography.bodyLarge(context).copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: context.colors.textPrimary,
-                        ),
                         overflow: TextOverflow.ellipsis,
+                        style: AppTypography.headlineSmall(context)
+                            .copyWith(color: c.textPrimary),
                       ),
                     ),
-                    if (isCurrent)
+                    if (isCurrent) ...[
+                      SizedBox(width: 8.r),
                       Container(
                         padding: EdgeInsets.symmetric(
-                            horizontal: 8.w, vertical: 2.h),
-                        decoration: BoxDecoration(
-                          color: design_colors.AppColors.accentGreen
-                              .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6.r),
+                            horizontal: 8.r, vertical: 2.r),
+                        decoration: ShapeDecoration(
+                          shape: const StadiumBorder(),
+                          color: c.fieldFill,
                         ),
                         child: Text(
                           "Joriy",
-                          style: AppTypography.bodySmall(context).copyWith(
-                            color: design_colors.AppColors.accentGreen,
+                          style: AppTypography.labelSmall(context).copyWith(
                             fontWeight: FontWeight.w600,
-                            fontSize: 11.sp,
+                            color: c.accent,
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
                 if (lastUsed.isNotEmpty) ...[
-                  SizedBox(height: 4.h),
+                  SizedBox(height: 2.r),
                   Text(
                     "Oxirgi faollik: $lastUsed",
-                    style: AppTypography.bodySmall(context).copyWith(
-                      color: context.colors.textSecondary,
+                    style: AppTypography.secondary(context).copyWith(
+                      color: c.textTertiary,
+                      fontFeatures: tabular,
                     ),
                   ),
                 ],
@@ -352,14 +493,22 @@ class _DeviceCard extends StatelessWidget {
           if (!isCurrent)
             IconButton(
               onPressed: isRevoking ? null : onRevoke,
-              icon: isRevoking
-                  ? SizedBox(
-                      width: 18.w,
-                      height: 18.h,
-                      child: const CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.logout, color: Colors.red),
-              tooltip: "O'chirish",
+              icon: AnimatedSwitcher(
+                duration: AppMotion.of(context, AppMotion.fast),
+                child: isRevoking
+                    ? SizedBox(
+                        key: const ValueKey('busy'),
+                        width: 18.r,
+                        height: 18.r,
+                        child: const CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        Icons.delete_outline_rounded,
+                        key: const ValueKey('idle'),
+                        color: c.destructive,
+                      ),
+              ),
+              tooltip: "Öçiriş",
             ),
         ],
       ),

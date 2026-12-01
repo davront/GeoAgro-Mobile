@@ -1,38 +1,29 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lottie/lottie.dart';
 
 import 'package:agro_employee_public/src/core/routes/app_route_names.dart';
 import 'package:agro_employee_public/src/core/widgets/custom_app_bar_widget.dart';
-import 'package:agro_employee_public/src/core/widgets/custom_text_field.dart';
+import 'package:agro_employee_public/src/core/widgets/empty_state_widget.dart';
 import 'package:agro_employee_public/src/core/widgets/error_state_widget.dart';
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
+import 'package:agro_employee_public/localization/app_strings.dart';
+import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
-import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import 'package:agro_employee_public/src/data/model/farmer/farmer_list_model.dart';
 import 'package:agro_employee_public/src/feature/fermers/vm/fermer_vm.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 
+import '../widgets/farmer_ui.dart';
 import '../widgets/fermer_page_card_widget.dart';
 
 final fermerPageVM = ChangeNotifierProvider<FermerVm>((ref) {
   return FermerVm();
 });
-
-// final fermerPageVM = ChangeNotifierProvider.autoDispose<FermerVm>((ref) {
-//   final vm = FermerVm();
-//   ref.onDispose(() {
-//     vm.dispose();
-//   });
-//   return vm;
-// });
 
 class FermersPage extends ConsumerStatefulWidget {
   const FermersPage({super.key});
@@ -48,20 +39,9 @@ class _FermersPageState extends ConsumerState<FermersPage> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    debugPrint("🌾 FermersPage: didChangeDependencies called");
-    // Убеждаемся, что данные загружаются при открытии страницы
+    // Один раз при открытии; повторно VM не грузит сама.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      debugPrint("🌾 FermersPage: PostFrameCallback executing");
-      final vm = ref.read(fermerPageVM);
-      debugPrint(
-          "🌾 FermersPage: fermersList.length=${vm.fermersList.length}, isLoading=${vm.isLoading}");
-      // Инициализируем ViewModel (автоматически вызовет getFermers() если нужно)
-      vm.initialize();
+      if (mounted) ref.read(fermerPageVM).initialize();
     });
   }
 
@@ -72,6 +52,7 @@ class _FermersPageState extends ConsumerState<FermersPage> {
       if (vm.canLoad &&
           !vm.isFetchingMore &&
           !vm.isLoading &&
+          vm.loadMoreError == null &&
           vm.searchResults == null) {
         vm.getFermers(isLoadMore: true);
       }
@@ -85,277 +66,200 @@ class _FermersPageState extends ConsumerState<FermersPage> {
     super.dispose();
   }
 
+  Future<void> _openCreate() async {
+    final result = await context.push<bool?>(
+      "/${AppRouteNames.farmers}/${AppRouteNames.createFarmers}",
+    );
+    if (result == true && mounted) await _refresh();
+  }
+
+  /// Обновление при непустом списке: ошибка — тостом, данные остаются.
+  Future<void> _refresh() async {
+    final error = await ref.read(fermerPageVM).getFermers();
+    if (error != null && mounted) {
+      AppSnackBar.error(context, message: error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = ref.watch(fermerPageVM);
-    // loading state
+    final c = context.colors;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final hasError = !vm.isLoading && vm.errorMessage != null;
+
+    final String stateKey;
+    final Widget? content;
     if (vm.isLoading) {
-      return Scaffold(
-        backgroundColor: context.colors.background,
-        appBar: CustomAppBarWidget(
-          title: "Fermerlar",
-          canPop: true,
-          onBackPressed: () => context.go('/'), // Переход на главную страницу
-          actions: [
-            IconButton(
-              onPressed: () async {
-                final result = await context.push<bool?>(
-                  "/${AppRouteNames.farmers}/${AppRouteNames.createFarmers}",
-                );
-                if (result == true && mounted) {
-                  await ref.read(fermerPageVM).getFermers(isLoadMore: false);
-                }
-              },
-              icon: Icon(
-                Icons.person_add_rounded,
-                color: design_colors.AppColors.accentGreen,
-                size: 24.sp,
-              ),
-              tooltip: "Yangi Fermer Qo'shish",
-            ),
-          ],
+      stateKey = 'loading';
+      content = const _SkeletonList();
+    } else if (vm.searchResults != null) {
+      stateKey = 'search';
+      content = _SearchResultsList(vm: vm);
+    } else if (hasError) {
+      // Поиск остаётся и при ошибке: по INN можно искать и без списка.
+      stateKey = 'error';
+      content = ErrorStateWidget(
+          errorMessage: vm.errorMessage ?? "Kutilmagan xatolik yuz berdi",
+          onTap: () => vm.getFermers());
+    } else if (vm.fermersList.isEmpty) {
+      stateKey = 'empty';
+      content = EmptyStateWidget(
+        icon: Icons.person_off_outlined,
+        message: "Sizning hududingizda hali fermer yöq",
+        subMessage: AppStrings.pullToRefresh,
+        action: FilledButton(
+          onPressed: _openCreate,
+          child: const Text("Yangi fermer qöşiş"),
         ),
-        body: RefreshIndicator(
-          onRefresh: () async => vm.getFermers(isLoadMore: false),
-          color: design_colors.AppColors.accentGreen,
-          backgroundColor: context.colors.surface,
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: SizedBox(
-                height: constraints.maxHeight,
-                child: Center(
-                  child: Lottie.asset(
-                    'assets/lotties/search.json',
-                    width: 300.w,
-                    height: 300.h,
-                    fit: BoxFit.contain,
-                  ),
+      );
+    } else {
+      // Длинный список — ленивым sliver'ом ниже, не внутри Column.
+      stateKey = 'list';
+      content = null;
+    }
+    const hPad = EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding);
+    final centered = stateKey == 'empty' || stateKey == 'error';
+
+    return Scaffold(
+      backgroundColor: c.background,
+      appBar: CustomAppBarWidget(
+        title: "Fermerlar",
+        canPop: context.canPop(), // во вкладке «Fermerlar» кнопки назад нет
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            color: c.accent,
+            tooltip: "Yangi fermer qöşiş",
+            onPressed: _openCreate,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        color: c.accent,
+        backgroundColor: c.surfaceVariant,
+        child: CustomScrollView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(AppSpacing.screenPadding, 8.r,
+                  AppSpacing.screenPadding, 16.r),
+              sliver: SliverToBoxAdapter(
+                child: FarmerSearchField(
+                  controller: vm.searchInnController,
+                  isSearching: vm.isSearching,
+                  onSearch: vm.searchByInn,
+                  onClear: vm.clearSearch,
+                  onChanged: (value) =>
+                      ref.read(fermerPageVM.notifier).onSearchChanged(value),
+                  onSubmitted: (_) => vm.searchByInn(),
+                  errorText: vm.searchErrorMessage,
+                  hintText: "INN yoki ID",
                 ),
               ),
             ),
-          ),
-        ),
-      );
-    }
-
-    // error state
-    if (vm.errorMessage != null) {
-      return Scaffold(
-        backgroundColor: context.colors.background,
-        appBar: CustomAppBarWidget(
-          title: "Fermerlar",
-          canPop: true,
-          onBackPressed: () => context.go('/'), // Переход на главную страницу
-          actions: [
-            IconButton(
-              onPressed: () async {
-                final result = await context.push<bool?>(
-                  "/${AppRouteNames.farmers}/${AppRouteNames.createFarmers}",
-                );
-                if (result == true && mounted) {
-                  await ref.read(fermerPageVM).getFermers(isLoadMore: false);
-                }
-              },
-              icon: Icon(
-                Icons.person_add_rounded,
-                color: design_colors.AppColors.accentGreen,
-                size: 24.sp,
-              ),
-              tooltip: "Yangi Fermer Qo'shish",
-            ),
-          ],
-        ),
-        body: RefreshIndicator(
-          onRefresh: () async => vm.getFermers(isLoadMore: false),
-          color: design_colors.AppColors.accentGreen,
-          backgroundColor: context.colors.surface,
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: SizedBox(
-                height: constraints.maxHeight,
-                child: ErrorStateWidget(
-                    errorMessage: vm.errorMessage ?? "Kutilmagan javob qaytdo",
-                    onTap: () => vm.getFermers()),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    // Loaded state
-    return Scaffold(
-      backgroundColor: context.colors.background,
-      appBar: CustomAppBarWidget(
-        title: "Fermerni tanlang",
-        canPop: true,
-        onBackPressed: () => context.go('/'), // Переход на главную страницу
-        actions: [
-          IconButton(
-            onPressed: () async {
-              final result = await context.push<bool?>(
-                "/${AppRouteNames.farmers}/${AppRouteNames.createFarmers}",
-              );
-              if (result == true && mounted) {
-                await vm.getFermers(isLoadMore: false);
-              }
-            },
-            icon: Icon(
-              Icons.person_add_rounded,
-              color: design_colors.AppColors.accentGreen,
-              size: 24.sp,
-            ),
-            tooltip: "Yangi Fermer Qo'shish",
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: REdgeInsets.symmetric(horizontal: 14),
-        child: RefreshIndicator(
-          onRefresh: () async {
-            await vm.getFermers(isLoadMore: false);
-          },
-          color: design_colors.AppColors.accentGreen,
-          backgroundColor: context.colors.surface,
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            child: Column(
-              children: [
-                // Search Section
-                _SearchSection(),
-                SizedBox(height: AppSpacing.lg),
-
-                // Show search results or regular list
-                if (vm.searchResults != null) ...[
-                  _SearchResultsList(vm: vm),
-                ] else ...[
-                  vm.fermersList.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(AppSpacing.xl),
-                            child: Text(
-                              "Sizning hududingizga doir hech qanday fermer yoq",
-                              style: TextStyle(
-                                fontSize: 18.sp,
-                                color: context.colors.textPrimary,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
+            // Пустое и ошибка — по центру оставшейся высоты, как
+            // на остальных экранах.
+            if (centered)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: bottomInset),
+                  child: KeyedSubtree(key: ValueKey(stateKey), child: content!),
+                ),
+              )
+            else ...[
+              SliverPadding(
+                padding: hPad,
+                sliver: content == null
+                    ? _FarmersList(vm: vm)
+                    : SliverToBoxAdapter(
+                        child: AnimatedSwitcher(
+                          duration: AppMotion.of(context, AppMotion.normal),
+                          switchInCurve: AppMotion.easeOut,
+                          layoutBuilder: (current, previous) => Stack(
+                            alignment: Alignment.topCenter,
+                            children: [
+                              ...previous,
+                              if (current != null) current
+                            ],
                           ),
-                        )
-                      : _FarmersList(vm: vm),
-                ],
-              ],
-            ),
-          ),
+                          child: KeyedSubtree(
+                            key: ValueKey(stateKey),
+                            child: content,
+                          ),
+                        ),
+                      ),
+              ),
+              SliverPadding(
+                  padding: EdgeInsets.only(bottom: bottomInset + 24.r)),
+            ],
+          ],
         ),
       ),
     );
   }
 }
 
-class _SearchSection extends ConsumerWidget {
-  const _SearchSection();
+class _SkeletonList extends StatelessWidget {
+  const _SkeletonList();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final vm = ref.watch(fermerPageVM);
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
+  Widget build(BuildContext context) {
+    const nameWidths = [180.0, 150.0, 200.0, 160.0, 140.0, 190.0];
+    return ExcludeSemantics(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: vm.searchInnController,
-                  builder: (context, value, child) {
-                    return CustomTextField(
-                      controller: vm.searchInnController,
-                      hintText: "INN",
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      textInputAction: TextInputAction.search,
-                      suffixIcon: value.text.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(
-                                Icons.clear,
-                                color: context.colors.textSecondary,
-                                size: 20.sp,
-                              ),
-                              onPressed: () {
-                                vm.clearSearch();
-                              },
-                            )
-                          : null,
-                      onChanged: (newValue) {
-                        ref
-                            .read(fermerPageVM.notifier)
-                            .onSearchChanged(newValue);
-                      },
-                      onSubmitted: (value) {
-                        if (value.isNotEmpty && !vm.isSearching) {
-                          vm.searchByInn();
-                        }
-                      },
-                    );
-                  },
-                ),
-              ),
-              SizedBox(width: AppSpacing.md),
-              FilledButton(
-                onPressed: vm.isSearching ? null : vm.searchByInn,
-                style: FilledButton.styleFrom(
-                  backgroundColor: design_colors.AppColors.accentGreen,
-                  foregroundColor: context.colors.textPrimary,
-                  padding: EdgeInsets.all(AppSpacing.md),
-                  minimumSize: Size(48.w, 48.h),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.r),
+          for (final w in nameWidths)
+            Container(
+              margin: EdgeInsets.only(bottom: 12.r),
+              padding: EdgeInsets.all(16.r),
+              decoration: farmerCardDecoration(context),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44.r,
+                    height: 44.r,
+                    decoration: BoxDecoration(
+                      color: context.colors.tintWash,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-                child: vm.isSearching
-                    ? SizedBox(
-                        width: 20.sp,
-                        height: 20.sp,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            context.colors.textPrimary,
-                          ),
-                        ),
-                      )
-                    : Icon(
-                        Icons.search,
-                        size: 20.sp,
-                      ),
-              ),
-            ],
-          ),
-          if (vm.searchErrorMessage != null) ...[
-            SizedBox(height: AppSpacing.sm),
-            Text(
-              vm.searchErrorMessage!,
-              style: AppTypography.caption(context).copyWith(
-                color: design_colors.AppColors.error,
+                  SizedBox(width: 12.r),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FarmerSkeletonBlock(width: w, height: 16),
+                      SizedBox(height: 10.r),
+                      Row(children: [
+                        const FarmerSkeletonBlock(
+                            width: 24, height: 10, tinted: true),
+                        SizedBox(width: 6.r),
+                        const FarmerSkeletonBlock(width: 100, height: 12),
+                      ]),
+                      SizedBox(height: 10.r),
+                      FarmerSkeletonBlock(width: w * 0.8, height: 10),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ],
         ],
       ),
     );
   }
+}
+
+void _openFarmerMap(BuildContext context, FarmerModel farmer) {
+  context.push(
+    "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}",
+    extra: farmer.id,
+  );
 }
 
 class _SearchResultsList extends StatelessWidget {
@@ -365,113 +269,79 @@ class _SearchResultsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (vm.searchResults == null || vm.searchResults!.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          "Qidiruv natijalari",
-          style: AppTypography.title(context).copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        SizedBox(height: AppSpacing.md),
-        ...vm.searchResults!.map((farmer) {
-          return Padding(
-            padding: EdgeInsets.only(bottom: AppSpacing.md),
-            child: FermerPageCardWidget(
-              onPressed: () {
-                context.push(
-                  "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}",
-                  extra: farmer.id,
-                );
-              },
-              fermerModel: farmer,
+        const FarmerSectionHeader("Qidiruv natijalari"),
+        for (final (i, farmer) in (vm.searchResults ?? const []).indexed)
+          FarmerStagger(
+            index: i,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 12.r),
+              child: FermerPageCardWidget(
+                onPressed: () => _openFarmerMap(context, farmer),
+                fermerModel: farmer,
+              ),
             ),
-          );
-        }),
+          ),
       ],
     );
   }
 }
 
+/// Список фермеров sliver'ом: строятся только видимые карточки.
 class _FarmersList extends StatelessWidget {
   final FermerVm vm;
 
-  const _FarmersList({
-    required this.vm,
-  });
+  const _FarmersList({required this.vm});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (Responsive.isCompact(context))
-          ...List.generate(
-            vm.fermersList.length + (vm.isFetchingMore ? 1 : 0),
-            (index) {
-              if (index == vm.fermersList.length) {
-                return Padding(
-                  padding: REdgeInsets.all(16.0),
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      color: design_colors.AppColors.accentGreen,
-                    ),
-                  ),
-                );
-              }
-
-              final farmer = vm.fermersList[index];
-              return Padding(
-                padding: EdgeInsets.only(bottom: AppSpacing.md),
-                child: FermerPageCardWidget(
-                  onPressed: () {
-                    context.push(
-                      "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}",
-                      extra: farmer.id,
-                    );
-                  },
-                  fermerModel: farmer,
-                ),
-              );
-            },
-          )
-        else ...[
-          MasonryGridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: Responsive.getGridColumns(context),
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 16,
-            itemCount: vm.fermersList.length,
-            itemBuilder: (context, index) {
-              final farmer = vm.fermersList[index];
-              return FermerPageCardWidget(
-                onPressed: () {
-                  context.push(
-                    "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}",
-                    extra: farmer.id,
-                  );
-                },
-                fermerModel: farmer,
-              );
-            },
-          ),
-          if (vm.isFetchingMore)
-            Padding(
-              padding: REdgeInsets.all(16.0),
-              child: Center(
-                child: CircularProgressIndicator(
-                  color: design_colors.AppColors.accentGreen,
-                ),
-              ),
+    final footer = vm.isFetchingMore
+        ? Padding(
+            padding: EdgeInsets.all(16.r),
+            child: Center(
+              child: CircularProgressIndicator(color: context.colors.accent),
             ),
-        ],
-      ],
-    );
+          )
+        : vm.loadMoreError != null
+            ? FarmerLoadMoreError(
+                message: vm.loadMoreError!,
+                onRetry: () => vm.getFermers(isLoadMore: true),
+              )
+            : null;
+
+    Widget card(int i) {
+      final farmer = vm.fermersList[i];
+      return FarmerStagger(
+        key: ValueKey(farmer.id ?? -i - 1),
+        index: i,
+        child: FermerPageCardWidget(
+          onPressed: () => _openFarmerMap(context, farmer),
+          fermerModel: farmer,
+        ),
+      );
+    }
+
+    final list = Responsive.isCompact(context)
+        ? SliverList.builder(
+            itemCount: vm.fermersList.length,
+            itemBuilder: (context, i) => Padding(
+              padding: EdgeInsets.only(bottom: 12.r),
+              child: card(i),
+            ),
+          )
+        : SliverMasonryGrid.count(
+            crossAxisCount: Responsive.getGridColumns(context),
+            mainAxisSpacing: 12.r,
+            crossAxisSpacing: 12.r,
+            childCount: vm.fermersList.length,
+            itemBuilder: (context, i) => card(i),
+          );
+
+    return SliverMainAxisGroup(slivers: [
+      list,
+      if (footer != null) SliverToBoxAdapter(child: footer),
+    ]);
   }
 }

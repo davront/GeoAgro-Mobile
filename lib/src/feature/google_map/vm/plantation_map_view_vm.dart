@@ -1,11 +1,9 @@
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
+import '../map_colors.dart';
 import '../../../data/model/plantation/forme_map_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/services/district_boundary_service.dart';
@@ -18,13 +16,13 @@ class PlantationMapViewVm extends ChangeNotifier {
   GoogleMapController? mapController;
   bool isLoading = false;
   String? errorMessage;
+  bool _requestFailed = false;
 
   RelatedPlantation? currentPlantation;
   List<RelatedPlantation> relatedPlantations = [];
 
   final Set<Polygon> polygons = {};
   final Set<Polyline> polylines = {};
-  final Set<Marker> markers = {};
   final Set<Circle> circles = {};
   final Set<Polygon> regionBoundaries = {}; // Границы области пользователя
 
@@ -39,7 +37,10 @@ class PlantationMapViewVm extends ChangeNotifier {
   static const double _polygonVisibilityZoom = 13.0;
   bool get arePolygonsVisible => _currentZoom >= _polygonVisibilityZoom;
 
-  PlantationMapViewVm(this.plantationId);
+  /// Мини-карта границы области не рисует — и не грузит их.
+  final bool loadBoundaries;
+
+  PlantationMapViewVm(this.plantationId, {this.loadBoundaries = true});
 
   void onCameraMove(CameraPosition position) {
     if (position.zoom == _currentZoom) return;
@@ -58,9 +59,11 @@ class PlantationMapViewVm extends ChangeNotifier {
 
   void onMapCreated(GoogleMapController controller) {
     mapController = controller;
+    // Контур пришёл раньше карты (из детали) — центрируем, когда она готова.
+    if (currentPlantation != null) _centerMapOnCurrentPlantation();
 
     // Загружаем границы области пользователя
-    loadRegionBoundaries();
+    if (loadBoundaries) loadRegionBoundaries();
 
     _safeNotifyListeners();
   }
@@ -139,8 +142,6 @@ class PlantationMapViewVm extends ChangeNotifier {
             if (coord is Map<String, dynamic>) {
               final coordObj = PlantationCoordinate.fromJson(coord);
               coords.add(coordObj);
-              debugPrint(
-                  "[PlantationMapViewVm] Parsed coordinate: lat=${coordObj.latitude}, lng=${coordObj.longitude}");
             }
           } catch (e) {
             debugPrint("[PlantationMapViewVm] Error parsing coordinate: $e");
@@ -188,28 +189,22 @@ class PlantationMapViewVm extends ChangeNotifier {
           isChecked: isChecked,
           isRejected: isRejected,
           coordinates: coords,
-          fertilityScore:
-              (jsonData['fertility_score'] as num?)?.toDouble() ?? 0.0,
-          totalArea: (jsonData['total_area'] as num?)?.toDouble() ?? 0.0,
+          // Нет значения — null: экран прячет плашку, а не пишет «0 ga».
+          fertilityScore: (jsonData['fertility_score'] as num?)?.toDouble(),
+          totalArea: (jsonData['total_area'] as num?)?.toDouble(),
         );
 
         currentPlantation = plantation;
         relatedPlantations = [plantation];
+        // Контур уже есть — прежняя ошибка соседей больше не актуальна.
+        errorMessage = null;
 
         debugPrint(
             "[PlantationMapViewVm] Initialized from detail data with ${coords.length} coordinates");
-        debugPrint(
-            "[PlantationMapViewVm] Plantation ID: ${plantation.id}, Name: ${plantation.name}");
+        debugPrint("[PlantationMapViewVm] Plantation ID: ${plantation.id}");
 
         _drawPlantationsOnMap();
         _centerMapOnCurrentPlantation();
-        _safeNotifyListeners();
-
-        // Дополнительное обновление после небольшой задержки
-        Future.delayed(AppMotion.normal, () {
-          _safeNotifyListeners();
-          debugPrint("[PlantationMapViewVm] Force update after initialization");
-        });
       } else {
         debugPrint("[PlantationMapViewVm] No coordinates found in jsonData");
       }
@@ -225,6 +220,7 @@ class PlantationMapViewVm extends ChangeNotifier {
 
     isLoading = true;
     errorMessage = null;
+    _requestFailed = false;
     _safeNotifyListeners();
 
     try {
@@ -235,23 +231,25 @@ class PlantationMapViewVm extends ChangeNotifier {
         final fallbackLoaded = await _loadFromUserMap();
         if (_isDisposed) return;
 
-        if (!fallbackLoaded) {
-          errorMessage = "Ma'lumotlar topilmadi";
+        // Контур из детали уже на карте — ошибку соседей не показываем.
+        if (!fallbackLoaded && currentPlantation == null) {
+          // null от репозитория — запрос упал (сеть/сервер), а не «нет данных».
+          errorMessage = _requestFailed
+              ? "Xaritani yuklab bölmadi. Internetni tekşiring"
+              : "Maʼlumotlar topilmadi";
         }
       }
 
       isLoading = false;
-      // Убеждаемся, что карта обновится после загрузки
       _safeNotifyListeners();
-
-      // Дополнительное обновление после небольшой задержки для гарантии отображения
-      Future.delayed(const Duration(milliseconds: 100), () {
-        _safeNotifyListeners();
-      });
     } catch (e) {
       if (_isDisposed) return;
 
-      errorMessage = "Xatolik: $e";
+      debugPrint("[PlantationMapViewVm] load error: $e");
+      // Сеть репозиторий отдаёт как null; исключение здесь — ошибка разбора.
+      if (currentPlantation == null) {
+        errorMessage = "Xaritani körsatib bölmadi";
+      }
       isLoading = false;
       _safeNotifyListeners();
     }
@@ -260,9 +258,10 @@ class PlantationMapViewVm extends ChangeNotifier {
   Future<bool> _loadFromRelatedEndpoint() async {
     debugPrint("[PlantationMapViewVm] Loading related map for $plantationId");
     final response = await _repo.getRelatedPlantationsMap(plantationId);
-    if (response == null) return false;
-    debugPrint(
-        "[PlantationMapViewVm] related-map raw: ${response.substring(0, response.length > 200 ? 200 : response.length)}...");
+    if (response == null) {
+      _requestFailed = true;
+      return false;
+    }
 
     final data = jsonDecode(response) as Map<String, dynamic>;
     final results = data['results'] as List<dynamic>? ?? [];
@@ -286,12 +285,6 @@ class PlantationMapViewVm extends ChangeNotifier {
 
     _drawPlantationsOnMap();
     _centerMapOnCurrentPlantation();
-
-    // Дополнительное обновление для гарантии отображения полигона
-    Future.delayed(AppMotion.fast, () {
-      _safeNotifyListeners();
-    });
-
     return true;
   }
 
@@ -299,7 +292,10 @@ class PlantationMapViewVm extends ChangeNotifier {
     debugPrint(
         "[PlantationMapViewVm] Fallback to user plantations map for $plantationId");
     final response = await _repo.getUserPlantationsForMap();
-    if (response == null) return false;
+    if (response == null) {
+      _requestFailed = true;
+      return false;
+    }
 
     final plantations = formeMapModelFromJson(response);
     if (plantations.isEmpty) return false;
@@ -323,19 +319,12 @@ class PlantationMapViewVm extends ChangeNotifier {
 
     _drawPlantationsOnMap();
     _centerMapOnCurrentPlantation();
-
-    // Дополнительное обновление для гарантии отображения полигона
-    Future.delayed(AppMotion.fast, () {
-      _safeNotifyListeners();
-    });
-
     return true;
   }
 
   void _drawPlantationsOnMap() {
     polygons.clear();
     polylines.clear();
-    markers.clear();
     circles.clear();
 
     debugPrint(
@@ -382,15 +371,6 @@ class PlantationMapViewVm extends ChangeNotifier {
             strokeWidth: isCurrent ? 4 : 2,
           ),
         );
-
-        polylines.add(
-          Polyline(
-            polylineId: PolylineId('polyline_${plantation.id}'),
-            points: polygonPoints,
-            color: color,
-            width: isCurrent ? 4 : 2,
-          ),
-        );
       } else if (points.length == 2) {
         polylines.add(
           Polyline(
@@ -412,35 +392,19 @@ class PlantationMapViewVm extends ChangeNotifier {
           ),
         );
       }
-
-      // Маркеры убраны по запросу пользователя
     }
 
     debugPrint(
-        "[PlantationMapViewVm] Total polygons: ${polygons.length}, polylines: ${polylines.length}, markers: ${markers.length}, circles: ${circles.length}");
+        "[PlantationMapViewVm] Total polygons: ${polygons.length}, polylines: ${polylines.length}, circles: ${circles.length}");
 
-    // Принудительно обновляем карту после отрисовки полигонов
     _safeNotifyListeners();
-
-    // Дополнительное обновление после небольшой задержки для гарантии отображения
-    Future.delayed(AppMotion.normal, () {
-      if (!_isDisposed &&
-          (polygons.isNotEmpty || polylines.isNotEmpty || markers.isNotEmpty)) {
-        _safeNotifyListeners();
-        debugPrint("[PlantationMapViewVm] Force update after drawing polygons");
-      }
-    });
   }
 
   Color _getPlantationColor(RelatedPlantation plantation) {
-    if (plantation.isChecked == true) {
-      return design_colors.AppColors.success; // Green - approved
-    } else if (plantation.isRejected == true) {
-      return design_colors.AppColors.error; // Red - rejected
-    } else {
-      // Если оба false - значит на модерации (Ko'rib chiqilmoqda)
-      return design_colors.AppColors.warning; // Orange - pending
-    }
+    if (plantation.isChecked == true) return MapColors.approved;
+    if (plantation.isRejected == true) return MapColors.rejected;
+    // Если оба false - значит на модерации (Ko'rib chiqilmoqda)
+    return MapColors.pending;
   }
 
   void _centerMapOnCurrentPlantation() {
@@ -471,11 +435,6 @@ class PlantationMapViewVm extends ChangeNotifier {
       (minLng + maxLng) / 2,
     );
 
-    debugPrint(
-        "[PlantationMapViewVm] Map center: lat=${center.latitude}, lng=${center.longitude}");
-    debugPrint(
-        "[PlantationMapViewVm] Bounds: minLat=$minLat, maxLat=$maxLat, minLng=$minLng, maxLng=$maxLng");
-
     // Обновляем initialPosition сразу для немедленного отображения
     initialPosition = center;
     _safeNotifyListeners();
@@ -486,7 +445,9 @@ class PlantationMapViewVm extends ChangeNotifier {
     );
 
     // Центрируем карту после небольшой задержки, чтобы карта успела инициализироваться
-    Future.delayed(AppMotion.slow, () {
+    Future.delayed(AppMotion.slow, () async {
+      // Страницу могли закрыть за эти 400 мс — контроллер уже мёртв.
+      if (_isDisposed) return;
       if (mapController == null) {
         debugPrint(
             "[PlantationMapViewVm] Map controller is null, cannot center");
@@ -495,20 +456,16 @@ class PlantationMapViewVm extends ChangeNotifier {
 
       debugPrint("[PlantationMapViewVm] Animating camera to center");
 
-      if ((maxLat - minLat).abs() < 0.0001 &&
-          (maxLng - minLng).abs() < 0.0001) {
-        // Одна точка - используем зум
-        mapController?.animateCamera(
-          CameraUpdate.newLatLngZoom(center, 17),
-        );
-        debugPrint(
-            "[PlantationMapViewVm] Centered on single point with zoom 17");
-      } else {
-        // Несколько точек - используем bounds
-        mapController?.animateCamera(
-          CameraUpdate.newLatLngBounds(bounds, 80),
-        );
-        debugPrint("[PlantationMapViewVm] Centered on bounds with padding 80");
+      final singlePoint =
+          (maxLat - minLat).abs() < 0.0001 && (maxLng - minLng).abs() < 0.0001;
+      try {
+        // Одна точка — зум, несколько — bounds. Виджет карты мог смениться
+        // заглушкой: animateCamera бросает StateError синхронно.
+        await mapController?.animateCamera(singlePoint
+            ? CameraUpdate.newLatLngZoom(center, 17)
+            : CameraUpdate.newLatLngBounds(bounds, 80));
+      } catch (e) {
+        debugPrint("[PlantationMapViewVm] animateCamera failed: $e");
       }
     });
   }
@@ -535,64 +492,15 @@ class PlantationMapViewVm extends ChangeNotifier {
     return perimeter;
   }
 
-  double calculateArea(List<PlantationCoordinate> coordinates) {
-    if (coordinates.length < 3) return 0.0;
-
-    // Конвертируем PlantationCoordinate в LatLng
-    final points =
-        coordinates.map((c) => LatLng(c.latitude, c.longitude)).toList();
-
-    // Используем формулу площади Гаусса для сферических координат
-    double area = 0.0;
-    int n = points.length;
-
-    // Если полигон замкнут (последняя точка = первой), убираем дублирующую точку
-    List<LatLng> cleanPoints = List<LatLng>.from(points);
-    if (cleanPoints.length > 3 &&
-        cleanPoints.first.latitude == cleanPoints.last.latitude &&
-        cleanPoints.first.longitude == cleanPoints.last.longitude) {
-      cleanPoints.removeLast();
-      n = cleanPoints.length;
-    }
-
-    for (int i = 0; i < n; i++) {
-      int j = (i + 1) % n;
-      area += cleanPoints[i].longitude * cleanPoints[j].latitude;
-      area -= cleanPoints[j].longitude * cleanPoints[i].latitude;
-    }
-    area = area.abs() / 2.0;
-
-    // Переводим квадратные градусы в квадратные метры
-    double avgLat =
-        cleanPoints.map((p) => p.latitude).reduce((a, b) => a + b) / n;
-    const double meterPerDegreeLat = 111320.0; // метры на градус широты
-    double meterPerDegreeLng =
-        111320.0 * cos(avgLat * pi / 180); // метры на градус долготы
-
-    area = area * meterPerDegreeLat * meterPerDegreeLng;
-
-    // Конвертируем из квадратных метров в гектары (1 га = 10,000 м²)
-    return area / 10000.0;
-  }
-
   double _calculateDistance(LatLng start, LatLng end) =>
       GeoUtils.haversineMeters(
           start.latitude, start.longitude, end.latitude, end.longitude);
 
-  // ChangeNotifier.dispose() itself asserts not-already-disposed — a
-  // second dispose() call (observed via Crashlytics, quick back/forward
-  // navigation re-entering the same autoDispose.family instance) crashes
-  // fatally from inside dispose() before this guard could help via
-  // _isDisposed alone, since that flag only gates other methods, not
-  // dispose() re-entry.
-  bool _disposeCalled = false;
-
+  // Контроллер освобождает сам виджет GoogleMap; VM — провайдер
+  // (ChangeNotifierProvider зовёт dispose ровно один раз).
   @override
   void dispose() {
-    if (_disposeCalled) return;
-    _disposeCalled = true;
     _isDisposed = true;
-    mapController?.dispose();
     super.dispose();
   }
 }

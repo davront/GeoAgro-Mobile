@@ -28,22 +28,28 @@ class LoginVm extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> login() async {
-    // Валидация перед отправкой запроса
-    final trimmedUsername = userNameC.text.trim();
-    final trimmedPassword = passwordC.text.trim();
+  @override
+  void dispose() {
+    userNameC.dispose();
+    passwordC.dispose();
+    super.dispose();
+  }
 
-    if (trimmedUsername.isEmpty || trimmedPassword.isEmpty) {
-      errorMessage = "Noto'g'ri foydalanuvchi nomi yoki parol";
+  Future<bool> login() async {
+    final trimmedUsername = userNameC.text.trim();
+    // Пароль не обрезаем: пробелы по краям — часть пароля.
+    final password = passwordC.text;
+
+    if (trimmedUsername.isEmpty || password.isEmpty) {
+      errorMessage = "Foydalanuvçi nomi va parolni kiriting";
       return false;
     }
 
     _setLoading(true);
     try {
-      debugPrint("🔐 Login attempt for: $trimmedUsername");
       final response = await _appRepositoryImpl.login(
         username: trimmedUsername,
-        password: trimmedPassword,
+        password: password,
       );
       debugPrint("🔐 Login response status: ${response.statusCode}");
 
@@ -55,8 +61,6 @@ class LoginVm extends ChangeNotifier {
 
         username = trimmedUsername;
         accessToken = _tokenModel.access;
-        debugPrint(
-            "🔐 LoginVM: accessToken updated in memory. Length: ${accessToken?.length}");
         debugPrint("🚀 Login successful, now fetching user info...");
         try {
           await _fetchAndStoreUserInfo();
@@ -77,16 +81,17 @@ class LoginVm extends ChangeNotifier {
         errorMessage = null;
         debugPrint("✅ LoginVM: Returning true from login()");
         return true;
-      } else if (response.statusCode == 401) {
-        errorMessage = "Noto'g'ri foydalanuvchi nomi yoki parol";
+      } else if (response.statusCode == 400 || response.statusCode == 401) {
+        errorMessage = "Notöğri foydalanuvçi nomi yoki parol";
         return false;
       } else {
-        errorMessage = "Server ochib qolgan bo'lishi mumkin.";
+        // Сетевая ошибка тоже приходит как 500 — причину не различить.
+        errorMessage =
+            "Server bilan boğlanib bölmadi. Internetni tekşirib, qayta urinib köring.";
         return false;
       }
-    } catch (e, stackTrace) {
-      debugPrint("❌ Login unexpected error: $e");
-      debugPrint("❌ Stack trace: $stackTrace");
+    } catch (e) {
+      debugPrint("❌ Login unexpected error: ${e.runtimeType}");
       errorMessage = "Internet yoki server bilan muammo yuz berdi.";
       return false;
     } finally {

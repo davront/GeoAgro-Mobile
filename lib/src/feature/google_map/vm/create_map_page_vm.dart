@@ -1,37 +1,44 @@
 // create_map_page_vm.dart
 import 'dart:math';
+import 'package:agro_employee_public/localization/app_strings.dart';
 import 'dart:async';
 
+import 'package:agro_employee_public/src/core/utils/area_format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
 import '../../../core/utils/geo_utils.dart';
 import '../../../core/utils/marker_icon_utils.dart';
 import '../../../data/model/plantation/new_plantation_model.dart';
-import '../../../data/model/plantation/nearby_plantations_model.dart';
 import '../../../data/model/plantation/forme_map_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../core/services/district_boundary_service.dart';
 import 'dart:convert';
 
-List<LatLng> polygoneCoordinates = [];
+import '../map_colors.dart';
+import '../map_geometry.dart';
+
+/// Почему нет GPS-фикса: служба выключена, нет разрешения или запрет навсегда.
+enum LocationProblem { serviceDisabled, denied, deniedForever }
 
 class CreateMapPageVm extends ChangeNotifier {
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
   GoogleMapController? mapController;
-  final List<LatLng> polylineCoordinates = [];
   final LatLng uzbLatLng =
       const LatLng(41.311081, 69.240562); // Default location
 
   bool isLoading = false; // Ma'lumot yuklanayotgan holat
   LatLng? currentLocation; // Foydalanuvchi turgan joy
   bool isLocationPermissionGranted = false; // Lokatsiya ruxsatlari
+  LocationProblem? locationProblem;
+
+  /// GPS не ответил за [_locationTimeout] — экран предлагает повторить.
+  bool locationTimedOut = false;
+  static const _locationTimeout = Duration(seconds: 15);
 
   // Geolocator.Position.isMocked — true, agar joylashuv mock location
   // provider (Developer Options yoki fake GPS ilova) orqali berilgan
@@ -50,9 +57,11 @@ class CreateMapPageVm extends ChangeNotifier {
   double userHeading = 0.0;
   StreamSubscription<Position>? _positionStreamSub;
 
-  List<NearbyPlantation> nearbyPlantations = [];
   List<FormeMapPlantation> userPlantations = [];
   bool isLoadingNearby = false;
+
+  /// Соседние плантации не загрузились — проверка наложения невозможна.
+  bool nearbyLoadFailed = false;
 
   // Лимит координат в метрах (дефолт 1000м = 1км)
   double _limitKm = 1.0;
@@ -75,14 +84,9 @@ class CreateMapPageVm extends ChangeNotifier {
   bool showPlantationDialog = false;
 
   // Состояние точечного рисования
-  bool isDrawingMode = false;
-  bool isPolygonComplete = false;
   List<LatLng> drawingPoints = [];
   List<double> segmentDistances = []; // Расстояния между точками
   LatLng? centerPoint; // Центральная точка для рисования
-
-  // Состояние линейки для рисования
-  BitmapDescriptor? rulerIcon; // Иконка линейки
 
   // Кэш номерованных иконок вершин полигона (ключ — номер точки, 1-based).
   // Генерация PNG на каждый drag была бы расточительна — точка меняет
@@ -136,11 +140,6 @@ class CreateMapPageVm extends ChangeNotifier {
     return area;
   }
 
-  // Получить площадь полигона в гектарах
-  double get polygonAreaHectares {
-    return calculatePolygonArea(polylineCoordinates) / 10000.0;
-  }
-
   void _setLoading(bool value) {
     isLoading = value;
     _safeNotifyListeners();
@@ -166,24 +165,12 @@ class CreateMapPageVm extends ChangeNotifier {
     }
   }
 
-  Future<void> loadRulerIcon() async {
-    if (rulerIcon != null) {
-      return;
-    }
-
-    try {
-      rulerIcon = await MarkerIconUtils.createRulerIcon();
-    } catch (e) {
-      debugPrint('Error loading ruler icon: $e');
-      // Используем дефолтную иконку если не удалось создать кастомную
-      rulerIcon =
-          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueCyan);
-    }
-  }
+  bool get isPositionStreamActive => _positionStreamSub != null;
 
   Future<void> startUserHeadingUpdates() async {
     try {
       await loadUserArrowIcon();
+      if (_isDisposed) return;
 
       _positionStreamSub?.cancel();
       _positionStreamSub = Geolocator.getPositionStream(
@@ -194,6 +181,8 @@ class CreateMapPageVm extends ChangeNotifier {
           if (position.heading >= 0) {
             userHeading = position.heading;
           }
+          // Антифрод смотрит на последнюю точку — флаг mock тоже с неё.
+          isMockedLocation = position.isMocked;
           currentLocation = LatLng(position.latitude, position.longitude);
           _updateUserArrowMarker();
           _safeNotifyListeners();
@@ -207,7 +196,7 @@ class CreateMapPageVm extends ChangeNotifier {
       );
     } catch (e) {
       // Если не удалось запустить поток местоположения, используем разовое получение
-      await getCurrentLocation();
+      if (currentLocation == null) await getCurrentLocation();
     }
   }
 
@@ -248,7 +237,7 @@ class CreateMapPageVm extends ChangeNotifier {
         icon: userArrowIcon!,
         rotation: userHeading,
         anchor: const Offset(0.5, 0.5),
-        infoWindow: const InfoWindow(title: 'Сиз бу ерда'),
+        infoWindow: const InfoWindow(title: 'Siz şu yerdasiz'),
       ),
     );
   }
@@ -274,7 +263,6 @@ class CreateMapPageVm extends ChangeNotifier {
 
     // Очищаем список плантаций
     nearbyPolygons.clear();
-    nearbyPlantations.clear();
     userPlantations.clear();
 
     // Устанавливаем центральную точку на текущее местоположение или дефолтное
@@ -349,62 +337,25 @@ class CreateMapPageVm extends ChangeNotifier {
   Future<void> loadNearbyPlantations() async {
     if (isLoadingNearby) return;
     isLoadingNearby = true;
+    nearbyLoadFailed = false;
     _safeNotifyListeners();
 
     try {
       final data = await _appRepositoryImpl.getUserPlantationsForMap();
-
-      if (data != null && data.isNotEmpty) {
-        try {
-          userPlantations = formeMapModelFromJson(data);
-          debugPrint('Loaded ${userPlantations.length} plantations');
-
-          _updateUserPlantationsPolygons();
-        } catch (jsonError) {
-          debugPrint('JSON parsing error: $jsonError');
-          debugPrint('Raw data: $data');
-          userPlantations = [];
-
-          // Попробуем альтернативный способ загрузки через обычный список плантаций
-          debugPrint('Trying alternative loading method...');
-          await _loadPlantationsAlternative();
-        }
-      } else {
-        debugPrint(
-            'No data received from user plantations API or empty response');
-        userPlantations = [];
-
-        // Попробуем альтернативный способ загрузки
-        debugPrint('Trying alternative loading method...');
-        await _loadPlantationsAlternative();
+      // null — запрос не прошёл; пустой ответ — соседей просто нет.
+      if (data == null) {
+        nearbyLoadFailed = true;
+      } else if (data.isNotEmpty) {
+        userPlantations = formeMapModelFromJson(data);
+        debugPrint('Loaded ${userPlantations.length} plantations');
+        _updateUserPlantationsPolygons();
       }
     } catch (e) {
       debugPrint('Error loading user plantations: $e');
-      userPlantations = [];
-
-      // Попробуем альтернативный способ загрузки
-      debugPrint('Trying alternative loading method...');
-      await _loadPlantationsAlternative();
+      nearbyLoadFailed = true;
     } finally {
       isLoadingNearby = false;
       _safeNotifyListeners();
-    }
-  }
-
-  Future<void> _loadPlantationsAlternative() async {
-    try {
-      debugPrint('Loading plantations using alternative method...');
-      final data = await _appRepositoryImpl.getPlantationsList();
-
-      if (data != null) {
-        debugPrint(
-            'Alternative API returned data, but may not have coordinates for map display');
-        // Обычный список плантаций не содержит координат для карты
-        userPlantations = [];
-      }
-    } catch (e) {
-      debugPrint('Alternative loading method also failed: $e');
-      userPlantations = [];
     }
   }
 
@@ -431,13 +382,9 @@ class CreateMapPageVm extends ChangeNotifier {
             coordinates.add(coordinates.first);
           }
 
-          // Определяем цвет в зависимости от статуса проверки — те же
-          // токены, что и в plantation_map_view_vm, иначе palette
-          // расходится между экранами (raw Colors.green/orange здесь
-          // отличались оттенком от design_colors.AppColors.success/warning).
-          final color = plantation.isChecked
-              ? design_colors.AppColors.success
-              : design_colors.AppColors.warning;
+          // Те же цвета, что в plantation_map_view_vm и в легендах.
+          final color =
+              plantation.isChecked ? MapColors.approved : MapColors.pending;
 
           // Добавляем полигон
           nearbyPolygons.add(
@@ -461,8 +408,6 @@ class CreateMapPageVm extends ChangeNotifier {
       }
     }
 
-    // Init/update cluster manager
-    _initClusterManager();
     // Уведомляем UI об обновлении
     _safeNotifyListeners();
   }
@@ -475,8 +420,7 @@ class CreateMapPageVm extends ChangeNotifier {
 
     final centroid = _calculatePolygonCentroid(coordinates);
     final markerId = MarkerId('plantation_info_${plantation.id}');
-    final statusLabel =
-        plantation.isChecked ? 'Tasdiqlangan' : "Ko'rib chiqilmagan";
+    final statusLabel = plantation.getStatusName();
     final markerColor = plantation.isChecked
         ? BitmapDescriptor.hueGreen
         : BitmapDescriptor.hueOrange;
@@ -492,9 +436,14 @@ class CreateMapPageVm extends ChangeNotifier {
         // экрана десятками наложенных друг на друга пинов.
         clusterManagerId: const ClusterManagerId(_plantationClusterId),
         infoWindow: InfoWindow(
-          title: plantation.getDisplayFarmerName(),
-          snippet:
-              'ID: ${plantation.id} • ${plantation.getDisplayArea()} • $statusLabel',
+          title: plantation.farmerName ??
+              AppStrings.plantationTitle(plantation.id),
+          snippet: [
+            AppStrings.plantationNo(plantation.id),
+            if (plantation.totalArea != null)
+              formatHectares(plantation.totalArea!),
+            statusLabel,
+          ].join(' • '),
           onTap: () => _handlePlantationInfoTap(plantation),
         ),
         onTap: () {
@@ -556,26 +505,25 @@ class CreateMapPageVm extends ChangeNotifier {
     final plantation = userPlantations[plantationIndex];
 
     debugPrint('Selected plantation: ${plantation.id}');
-    debugPrint('Farmer: ${plantation.getDisplayFarmerName()}');
-    debugPrint('Area: ${plantation.getDisplayArea()}');
-    debugPrint('Status: ${plantation.isChecked ? 'Checked' : 'Not Checked'}');
-    debugPrint('Kontur numbers: ${plantation.getDisplayKonturNumbers()}');
 
     // Устанавливаем выбранную плантацию и показываем диалог
     selectedPlantation = plantation;
     showPlantationDialog = true;
     final markerId = MarkerId('plantation_info_${plantation.id}');
     if (mapController != null) {
-      mapController!.showMarkerInfoWindow(markerId);
+      // Маркер внутри кластера без MarkerController — нативный «Invalid markerId».
+      mapController!.showMarkerInfoWindow(markerId).catchError((_) {});
     }
     _safeNotifyListeners();
   }
 
   void closePlantationDialog() {
     if (selectedPlantation != null && mapController != null) {
-      mapController!.hideMarkerInfoWindow(
-        MarkerId('plantation_info_${selectedPlantation!.id}'),
-      );
+      mapController!
+          .hideMarkerInfoWindow(
+            MarkerId('plantation_info_${selectedPlantation!.id}'),
+          )
+          .catchError((_) {});
     }
     selectedPlantation = null;
     showPlantationDialog = false;
@@ -583,8 +531,6 @@ class CreateMapPageVm extends ChangeNotifier {
   }
 
   void onTap(LatLng position) {
-    debugPrint('Map tapped at: ${position.latitude}, ${position.longitude}');
-
     // Проверяем, был ли клик по полигону
     bool tappedOnPolygon = false;
     for (final polygon in nearbyPolygons) {
@@ -598,6 +544,8 @@ class CreateMapPageVm extends ChangeNotifier {
 
     // Если клик не по полигону, обрабатываем как обычный клик по карте
     if (!tappedOnPolygon) {
+      // Тап мимо закрывает карточку плантации.
+      if (showPlantationDialog) closePlantationDialog();
       // При тапе обновляем элементы рисования для обновления предварительной линии
       _updateDrawingElements();
     }
@@ -619,12 +567,23 @@ class CreateMapPageVm extends ChangeNotifier {
   // участком.
   static const double _snapToEdgeThresholdMeters = 3.0;
 
-  // Метод для добавления точки в центре карты
-  void addPointAtRulerPosition() async {
-    if (mapController == null) return;
+  // Ближе — та же точка: второй тап «+» без движения карты.
+  static const double _minPointSpacingMeters = 0.5;
+
+  /// Ставит точку под прицелом. false — точка не встала.
+  Future<bool> addPointAtRulerPosition() async {
+    // Без GPS-фикса контур всё равно не пройдёт проверку расстояния.
+    if (mapController == null || currentLocation == null) return false;
 
     // Получаем центр карты
-    final center = await mapController!.getVisibleRegion();
+    final LatLngBounds center;
+    try {
+      center = await mapController!.getVisibleRegion();
+    } catch (e) {
+      debugPrint('Error getting map center: $e');
+      return false;
+    }
+    if (_isDisposed) return false;
     final centerLat =
         (center.northeast.latitude + center.southwest.latitude) / 2;
     final centerLng =
@@ -656,6 +615,12 @@ class CreateMapPageVm extends ChangeNotifier {
       centerPosition = LatLng(snapLat, snapLng);
     }
 
+    if (drawingPoints.isNotEmpty &&
+        calculateDistance(drawingPoints.last, centerPosition) <
+            _minPointSpacingMeters) {
+      return false;
+    }
+
     // Тактильное подтверждение — единственный визуальный отклик на тап
     // "+" это крохотная точка где-то на карте, легко не заметить сам
     // факт, что точка встала.
@@ -663,9 +628,6 @@ class CreateMapPageVm extends ChangeNotifier {
 
     // Добавляем точку в центре карты
     drawingPoints.add(centerPosition);
-
-    // Также обновляем polylineCoordinates для совместимости с существующей логикой
-    polylineCoordinates.add(centerPosition);
 
     // Рассчитываем расстояние до предыдущей точки
     if (drawingPoints.length > 1) {
@@ -677,9 +639,14 @@ class CreateMapPageVm extends ChangeNotifier {
 
     _updateDrawingElements();
     _safeNotifyListeners();
+    return true;
   }
 
-  void _updateDrawingElements() async {
+  /// Центр карты под прицелом — из onCameraMove, без async getVisibleRegion:
+  /// контур пересобирается синхронно, и notify вызывающего его уже видит.
+  LatLng? _cameraTarget;
+
+  void _updateDrawingElements() {
     // Очищаем все элементы рисования
     polylines.clear();
     polygons.clear();
@@ -689,21 +656,6 @@ class CreateMapPageVm extends ChangeNotifier {
 
     // Если есть точки, рисуем линии и полигон
     if (drawingPoints.isNotEmpty) {
-      // Получаем центр карты для непрерывной линии
-      LatLng? centerPosition;
-      if (mapController != null) {
-        try {
-          final center = await mapController!.getVisibleRegion();
-          final centerLat =
-              (center.northeast.latitude + center.southwest.latitude) / 2;
-          final centerLng =
-              (center.northeast.longitude + center.southwest.longitude) / 2;
-          centerPosition = LatLng(centerLat, centerLng);
-        } catch (e) {
-          debugPrint('Error getting map center: $e');
-        }
-      }
-
       // Если есть минимум 3 точки, весь уже отмеченный контур рисуется
       // обводкой полигона (Polygon.strokeColor) — раньше та же линия
       // ЕЩЁ РАЗ дублировалась отдельным Polyline (width 4) поверх
@@ -716,43 +668,61 @@ class CreateMapPageVm extends ChangeNotifier {
           Polygon(
             polygonId: const PolygonId('drawing_polygon'),
             points: List<LatLng>.from(drawingPoints),
-            fillColor: design_colors.AppColors.info.withValues(alpha: 0.3),
-            strokeColor: design_colors.AppColors.info,
+            fillColor: MapColors.drawing.withValues(alpha: 0.25),
+            strokeColor: MapColors.drawing,
             strokeWidth: 4,
+            zIndex: 2,
           ),
         );
+        _addDrawingLine(
+            'drawing_contour', [...drawingPoints, drawingPoints.first],
+            underlayOnly: true);
       }
 
-      // Линия-прицел от последней поставленной точки до центра карты —
-      // показывает, куда встанет следующая точка.
-      if (centerPosition != null && drawingPoints.isNotEmpty) {
-        polylines.add(Polyline(
-          polylineId: const PolylineId("drawing_polyline"),
-          points: [drawingPoints.last, centerPosition],
-          color: design_colors.AppColors.info,
-          width: 4,
-          patterns: [], // Сплошная линия
-        ));
-      }
+      _updateAimLine();
 
       // Меньше 3 точек — полигон ещё не сформирован, просто рисуем
       // цепочку уже поставленных точек одной линией.
-      if (drawingPoints.length >= 2 && drawingPoints.length < 3) {
-        polylines.add(Polyline(
-          polylineId: const PolylineId("drawing_polyline_chain"),
-          points: List<LatLng>.from(drawingPoints),
-          color: design_colors.AppColors.info,
-          width: 4,
-          patterns: [],
-        ));
+      if (drawingPoints.length == 2) {
+        _addDrawingLine('drawing_polyline_chain', drawingPoints);
       }
     }
+  }
+
+  /// Линия-прицел от последней точки до центра карты — куда встанет
+  /// следующая. Идёт за картой из [onClusterCameraMove].
+  void _updateAimLine() {
+    polylines.removeWhere((p) => p.polylineId.value.startsWith('drawing_aim'));
+    final target = _cameraTarget;
+    if (drawingPoints.isEmpty || target == null) return;
+    _addDrawingLine('drawing_aim', [drawingPoints.last, target]);
+  }
+
+  /// Яркая линия 4 dp на тёмном подслое 8 dp: читается на любом снимке.
+  /// [underlayOnly] — сама линия уже нарисована обводкой полигона.
+  void _addDrawingLine(String id, List<LatLng> points,
+      {bool underlayOnly = false}) {
+    polylines.add(Polyline(
+      polylineId: PolylineId('${id}_underlay'),
+      points: List<LatLng>.from(points),
+      color: MapColors.underlay,
+      width: 8,
+      zIndex: 1,
+    ));
+    if (underlayOnly) return;
+    polylines.add(Polyline(
+      polylineId: PolylineId(id),
+      points: List<LatLng>.from(points),
+      color: MapColors.drawing,
+      width: 4,
+      zIndex: 2,
+    ));
   }
 
   // Новый метод для обновления маркеров точек полигона с поддержкой drag
   void _updatePolygonMarkers() {
     debugPrint(
-        '_updatePolygonMarkers called: drawingPoints.length = ${drawingPoints.length}, isDrawingMode = $isDrawingMode');
+        '_updatePolygonMarkers called: drawingPoints.length = ${drawingPoints.length}');
 
     // Удаляем только маркеры точек рисования пользователя, оставляем маркер локации
     markers.removeWhere((marker) =>
@@ -769,7 +739,7 @@ class CreateMapPageVm extends ChangeNotifier {
           icon: userArrowIcon!,
           rotation: userHeading,
           anchor: const Offset(0.5, 0.5),
-          infoWindow: const InfoWindow(title: 'Сиз бу ерда'),
+          infoWindow: const InfoWindow(title: 'Siz şu yerdasiz'),
         ),
       );
       debugPrint('Added current location marker');
@@ -797,10 +767,8 @@ class CreateMapPageVm extends ChangeNotifier {
           draggable: true,
           onDragEnd: (newPosition) => _onDrawingPointDragged(i, newPosition),
           infoWindow: InfoWindow(
-            title: 'Нуқта $number',
-            snippet: i > 0
-                ? '${segmentDistances[i - 1].toStringAsFixed(2)} м'
-                : null,
+            title: 'Nuqta $number',
+            snippet: i > 0 ? formatMeters(segmentDistances[i - 1]) : null,
           ),
         ),
       );
@@ -808,12 +776,6 @@ class CreateMapPageVm extends ChangeNotifier {
       if (cachedIcon == null) {
         _loadVertexIcon(number);
       }
-    }
-
-    // Добавляем белую круглую линейку в центре карты если в режиме рисования
-    if (isDrawingMode && rulerIcon != null) {
-      // Линейка будет отображаться через виджет, а не через маркер
-      // Это обеспечит её фиксацию в центре экрана
     }
 
     debugPrint('Total markers: ${markers.length}');
@@ -844,11 +806,6 @@ class CreateMapPageVm extends ChangeNotifier {
     if (index < 0 || index >= drawingPoints.length) return;
     drawingPoints[index] = newPosition;
 
-    // Также обновляем polylineCoordinates для совместимости
-    if (index < polylineCoordinates.length) {
-      polylineCoordinates[index] = newPosition;
-    }
-
     // Пересчитываем расстояния
     if (index > 0) {
       segmentDistances[index - 1] =
@@ -867,29 +824,12 @@ class CreateMapPageVm extends ChangeNotifier {
     if (drawingPoints.isNotEmpty) {
       HapticFeedback.selectionClick();
       drawingPoints.removeLast();
-      // Также удаляем из polylineCoordinates для совместимости
-      if (polylineCoordinates.isNotEmpty) {
-        polylineCoordinates.removeLast();
-      }
       if (segmentDistances.isNotEmpty) {
         segmentDistances.removeLast();
       }
       _updateDrawingElements();
       _safeNotifyListeners();
     }
-  }
-
-  void removeAllPoint() {
-    clearDrawing();
-  }
-
-  void clearDrawing() {
-    drawingPoints.clear();
-    polylineCoordinates.clear(); // Также очищаем polylineCoordinates
-    segmentDistances.clear();
-    isPolygonComplete = false;
-    _updateDrawingElements();
-    _safeNotifyListeners();
   }
 
   double getPolygonArea() {
@@ -899,28 +839,74 @@ class CreateMapPageVm extends ChangeNotifier {
   }
 
   Future<void> requestLocationPermission() async {
+    try {
+      await _requestLocationPermission();
+    } catch (e) {
+      // Например, второй requestPermission, пока первый диалог открыт.
+      debugPrint('Location permission check failed: $e');
+      isLocationPermissionGranted = false;
+      locationProblem = LocationProblem.denied;
+      _safeNotifyListeners();
+    }
+  }
+
+  Future<void> _requestLocationPermission() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
 
     if (!serviceEnabled) {
-      await Geolocator.openLocationSettings();
+      // Экран покажет плашку «Yoqish» — сами настройки не открываем.
+      isLocationPermissionGranted = false;
+      locationProblem = LocationProblem.serviceDisabled;
+      _safeNotifyListeners();
       return;
     }
 
     LocationPermission permission = await Geolocator.checkPermission();
 
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
+    // deniedForever системный диалог уже не покажет — ведём в настройки.
+    if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
 
     isLocationPermissionGranted = permission == LocationPermission.always ||
         permission == LocationPermission.whileInUse;
+    locationProblem = switch (permission) {
+      LocationPermission.denied => LocationProblem.denied,
+      LocationPermission.deniedForever => LocationProblem.deniedForever,
+      _ => null,
+    };
 
     _safeNotifyListeners();
   }
 
+  /// Кнопка плашки: включить службу, открыть настройки или спросить снова.
+  Future<void> fixLocationProblem() async {
+    // Зовётся из onPressed без await — ошибка ушла бы в зону.
+    try {
+      switch (locationProblem) {
+        case LocationProblem.serviceDisabled:
+          await Geolocator.openLocationSettings();
+        case LocationProblem.deniedForever:
+          await Geolocator.openAppSettings();
+        case LocationProblem.denied:
+          await recheckLocation();
+        case null:
+          break;
+      }
+    } catch (e) {
+      debugPrint('fixLocationProblem failed: $e');
+    }
+  }
+
+  /// Повторная попытка после возврата в приложение (настройки, диалог).
+  Future<void> recheckLocation() async {
+    if (_locating) return;
+    isLocationPermissionGranted = false;
+    await getCurrentLocation();
+  }
+
   List<Coordinate> cordinatesConverter() {
-    List<Coordinate> coordinates = polylineCoordinates.map((point) {
+    List<Coordinate> coordinates = drawingPoints.map((point) {
       return Coordinate(
         latitude: point.latitude,
         longitude: point.longitude,
@@ -930,66 +916,12 @@ class CreateMapPageVm extends ChangeNotifier {
     return coordinates;
   }
 
-  // Проверка пересечения двух полигонов
-  bool doPolygonsIntersect(List<LatLng> polygon1, List<LatLng> polygon2) {
-    // Проверяем, пересекаются ли стороны полигонов
-    for (int i = 0; i < polygon1.length; i++) {
-      int next1 = (i + 1) % polygon1.length;
-      for (int j = 0; j < polygon2.length; j++) {
-        int next2 = (j + 1) % polygon2.length;
-        if (_doSegmentsIntersect(
-            polygon1[i], polygon1[next1], polygon2[j], polygon2[next2])) {
-          return true;
-        }
-      }
-    }
+  /// Наложение на соседа; касание и общая граница — не наложение.
+  bool doPolygonsIntersect(List<LatLng> polygon1, List<LatLng> polygon2) =>
+      polygonsOverlap(polygon1, polygon2);
 
-    // Проверяем, находится ли один полигон внутри другого
-    if (polygon1.isNotEmpty && polygon2.isNotEmpty) {
-      if (_isPointInPolygon(polygon1[0], polygon2)) {
-        return true;
-      }
-      if (_isPointInPolygon(polygon2[0], polygon1)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  // Проверка пересечения двух отрезков
-  bool _doSegmentsIntersect(LatLng p1, LatLng p2, LatLng p3, LatLng p4) {
-    double d1 = _direction(p3, p4, p1);
-    double d2 = _direction(p3, p4, p2);
-    double d3 = _direction(p1, p2, p3);
-    double d4 = _direction(p1, p2, p4);
-
-    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
-        ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-      return true;
-    }
-
-    if (d1 == 0 && _onSegment(p3, p4, p1)) return true;
-    if (d2 == 0 && _onSegment(p3, p4, p2)) return true;
-    if (d3 == 0 && _onSegment(p1, p2, p3)) return true;
-    if (d4 == 0 && _onSegment(p1, p2, p4)) return true;
-
-    return false;
-  }
-
-  // Вычисление направления для проверки пересечения
-  double _direction(LatLng p1, LatLng p2, LatLng p3) {
-    return (p3.longitude - p1.longitude) * (p2.latitude - p1.latitude) -
-        (p2.longitude - p1.longitude) * (p3.latitude - p1.latitude);
-  }
-
-  // Проверка, находится ли точка на отрезке
-  bool _onSegment(LatLng p1, LatLng p2, LatLng p) {
-    return p.latitude <= max(p1.latitude, p2.latitude) &&
-        p.latitude >= min(p1.latitude, p2.latitude) &&
-        p.longitude <= max(p1.longitude, p2.longitude) &&
-        p.longitude >= min(p1.longitude, p2.longitude);
-  }
+  /// Контур «бантиком» — площадь по Гауссу для него неверна.
+  bool hasSelfIntersection() => isSelfIntersecting(drawingPoints);
 
   // Проверка пересечения нового полигона с существующими плантациями
   bool checkPolygonOverlap() {
@@ -1030,16 +962,15 @@ class CreateMapPageVm extends ChangeNotifier {
   String? validateCoordinatesWithLimit(
       List<LatLng> coordinates, LatLng? currentLocation) {
     if (currentLocation == null) {
-      return "Foydalanuvchi joylashuvi aniqlanmadi";
+      return "Foydalanuvçi joylaşuvi aniqlanmadi";
     }
 
     if (isMockedLocation) {
-      return "Aniqlangan joylashuv soxta (mock location). Fake GPS dasturlarini "
-          "o'chiring va qayta urinib ko'ring";
+      return "Joylaşuv soxta. Soxta GPS ilovalarini öçirib, qayta urinib köring";
     }
 
     if (coordinates.length < 3) {
-      return "Madyon to'gri kiritilmadi";
+      return "Kamida 3 ta nuqta qöying";
     }
 
     // Проверяем, находится ли пользователь внутри полигона
@@ -1051,14 +982,30 @@ class CreateMapPageVm extends ChangeNotifier {
       final limitMeters = _limitKm * 1000; // Конвертируем км в метры
 
       if (minDistance > limitMeters) {
-        return "Foydalanuvchi kiritilgan maydonning ${_limitKm.toStringAsFixed(_limitKm.truncateToDouble() == _limitKm ? 0 : 1)} km radiusida emas";
+        return "Siz çizilgan maydondan ${formatKm(_limitKm)} dan uzoqdasiz. "
+            "Maydonga yaqinroq borib, qayta urinib köring";
       }
     }
 
     return null; // Валидно
   }
 
+  bool _locating = false;
+
   Future<void> getCurrentLocation() async {
+    if (_locating) return;
+    _locating = true;
+    try {
+      await _getCurrentLocation();
+    } catch (e) {
+      // Вызывается без await (postFrame, resume) — не роняем в зону.
+      debugPrint('getCurrentLocation failed: $e');
+    } finally {
+      _locating = false;
+    }
+  }
+
+  Future<void> _getCurrentLocation() async {
     if (!isLocationPermissionGranted) {
       await requestLocationPermission();
     }
@@ -1067,29 +1014,29 @@ class CreateMapPageVm extends ChangeNotifier {
     await loadLimitKm();
 
     _setLoading(true);
+    locationTimedOut = false;
     try {
       if (isLocationPermissionGranted) {
+        // Без лимита в помещении вызов висит вечно, и повтор невозможен.
         final position = await Geolocator.getCurrentPosition(
-            locationSettings:
-                const LocationSettings(accuracy: LocationAccuracy.high));
+            locationSettings: const LocationSettings(
+                accuracy: LocationAccuracy.high, timeLimit: _locationTimeout));
         isMockedLocation = position.isMocked;
         currentLocation = LatLng(position.latitude, position.longitude);
         centerPoint = currentLocation; // Обновляем центральную точку
-        debugPrint(
-            'Got real location: ${currentLocation!.latitude}, ${currentLocation!.longitude}');
-      } else {
-        // Используем дефолтное местоположение если нет разрешения
-        currentLocation = uzbLatLng;
-        centerPoint = currentLocation; // Обновляем центральную точку
-        debugPrint(
-            'Using default location: ${currentLocation!.latitude}, ${currentLocation!.longitude}');
+        // Поток мог упасть, пока не было разрешения, — поднимаем заново.
+        if (mapController != null && !isPositionStreamActive) {
+          startUserHeadingUpdates();
+        }
       }
+      // Без разрешения currentLocation остаётся null: подставной Ташкент
+      // прошёл бы проверку расстояния вместо реального GPS.
 
       // Загружаем иконку пользователя
       await loadUserArrowIcon();
 
       // Добавляем маркер текущего местоположения только если иконка загружена
-      if (userArrowIcon != null) {
+      if (userArrowIcon != null && currentLocation != null) {
         markers.removeWhere(
             (marker) => marker.markerId.value == 'current_location');
         markers.add(
@@ -1099,25 +1046,24 @@ class CreateMapPageVm extends ChangeNotifier {
             icon: userArrowIcon!,
             rotation: userHeading,
             anchor: const Offset(0.5, 0.5),
-            infoWindow: const InfoWindow(title: 'Сиз бу ерда'),
+            infoWindow: const InfoWindow(title: 'Siz şu yerdasiz'),
           ),
         );
       }
 
-      if (mapController != null && currentLocation != null) {
-        mapController!.animateCamera(CameraUpdate.newCameraPosition(
-          CameraPosition(target: currentLocation!, zoom: 18),
-        ));
+      // Пока ждали GPS, экран могли закрыть — контроллер уже мёртв.
+      if (!_isDisposed && mapController != null && currentLocation != null) {
+        mapController!
+            .animateCamera(CameraUpdate.newCameraPosition(
+              CameraPosition(target: currentLocation!, zoom: 18),
+            ))
+            .catchError((_) {});
       }
+    } on TimeoutException {
+      locationTimedOut = true;
     } catch (e) {
+      // Последний реальный фикс (если был) оставляем, подставной не ставим.
       debugPrint('Error getting location: $e');
-      // В случае ошибки используем дефолтное местоположение
-      currentLocation = uzbLatLng;
-      debugPrint(
-          'Using default location due to error: ${currentLocation!.latitude}, ${currentLocation!.longitude}');
-
-      // Загружаем иконку пользователя
-      await loadUserArrowIcon();
     } finally {
       _setLoading(false);
       _safeNotifyListeners();
@@ -1126,18 +1072,31 @@ class CreateMapPageVm extends ChangeNotifier {
 
   // ============= CLUSTERING (native google_maps_flutter ClusterManager) =============
 
-  void _initClusterManager() {
-    // Native cluster manager auto-clusters markers that carry our
-    // clusterManagerId. Nothing to wire up beyond marker creation.
-  }
+  DateTime _lastAimNotify = DateTime(0);
 
   void onClusterCameraMove(CameraPosition position) {
+    _cameraTarget = position.target;
+    // Линия-прицел: notify не чаще ~15 раз в секунду — каждый notify
+    // пересобирает экран и сравнивает все полигоны и маркеры карты.
+    // Последнее положение дорисует [onCameraIdle].
+    if (drawingPoints.isNotEmpty) {
+      _updateAimLine();
+      final now = DateTime.now();
+      if (now.difference(_lastAimNotify) >= const Duration(milliseconds: 66)) {
+        _lastAimNotify = now;
+        _safeNotifyListeners();
+      }
+    }
     if (position.zoom == _currentZoom) return;
     final wasVisible = arePolygonsVisible;
     _currentZoom = position.zoom;
     if (wasVisible != arePolygonsVisible) {
       _safeNotifyListeners();
     }
+  }
+
+  void onCameraIdle() {
+    if (drawingPoints.isNotEmpty) _safeNotifyListeners();
   }
 
   Future<void> onClusterTap(Cluster cluster) async {

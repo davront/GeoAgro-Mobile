@@ -8,6 +8,7 @@ import 'package:agro_employee_public/src/data/model/fruits/fruit_model.dart';
 import 'package:agro_employee_public/src/data/model/fruits/fruit_rootstocks_model.dart';
 import 'package:agro_employee_public/src/data/model/fruits/fruit_verity_modell.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,13 +22,15 @@ import '../../../core/storage/app_storage.dart';
 import '../../../core/storage/draft_store.dart';
 import '../../../core/storage/upload_queue_store.dart';
 import '../../../core/queue/upload_queue_provider.dart';
-import '../../../core/utils/date_utils.dart' show plantedDateForApi;
+import '../../../core/utils/date_utils.dart'
+    show plantedDateForApi, plantedDateFromApi;
 import '../../../core/utils/api_error_parser.dart';
+import '../../../core/utils/area_format.dart';
 import '../../../core/utils/network_error_utils.dart';
 import '../../../core/utils/network_utils.dart';
 import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/utils.dart';
-import '../../../../design_system/theme/colors.dart' as design_colors;
+import '../../../../design_system/components/banners.dart';
 
 final detailVM = ChangeNotifierProvider.autoDispose<DetailVM>((ref) {
   return DetailVM();
@@ -36,6 +39,51 @@ final detailVM = ChangeNotifierProvider.autoDispose<DetailVM>((ref) {
 class DetailVM extends ChangeNotifier {
   bool postLoading = false;
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
+
+  // Справочники, пикер и отправка завершаются после ухода с формы —
+  // уведомление уже уничтоженного notifier'а в debug падает.
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    // Set: основные контроллеры резервуаров лежат и в списках.
+    for (final c in {
+      notUsableArea,
+      emptyArea,
+      dealNumberController,
+      resolutionNumberController,
+      konturInputController,
+      tomchiSystemsArea,
+      tomchiSystemsCount,
+      investmentMahhalliyAmount,
+      investmentXorijiyAmount,
+      subsidiyaContract,
+      subsidiyaAmount,
+      trellisTemirInstalledArea,
+      trellisTemirCount,
+      trellisBetonInstalledArea,
+      trellisBetonCount,
+      reservoirsQoplamaliVolume,
+      reservoirsBetonliVolume,
+      ...reservoirsBetonliVolumes,
+      ...reservoirsQoplamaliVolumes,
+      cultivatedArea,
+      sxema1,
+      sxema2,
+      economicInefficientAreaController,
+      tonnaController,
+      commentsController,
+    }) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   // Вспомогательная функция для форматирования чисел без .0
   String formatNumber(dynamic value) {
@@ -52,8 +100,43 @@ class DetailVM extends ChangeNotifier {
   }
 
   String _norm(String v) => v.replaceAll(',', '.');
-  String _onlyDigitsDot(String v) => v.replaceAll(RegExp(r'[^0-9.]'), '');
-  String _onlyAlphaNum(String v) => v.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
+
+  /// Число обратно в поле — с запятой, как его показывает decimalFormatter.
+  String _fieldNum(num? v) => formatNumber(v).replaceAll('.', ',');
+
+  /// Число из поля для API: «5.» → «5», «,5» → «0.5», пусто → «0».
+  String _apiNum(TextEditingController c) => formatNumber(_num(c) ?? 0);
+
+  /// Контур: только латиница и цифры, «125a» и «125A» — один номер.
+  static String normalizeKontur(String v) =>
+      v.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '').toUpperCase();
+
+  /// Ключ поля бэка → ключ поля формы (для подсветки и скролла).
+  static const _apiToForm = {
+    'garden_established_year': 'date',
+    'kontur_number': 'kontur',
+    'fruit_areas': 'fruit',
+    'irrigation_area': 'tomchi_area',
+    'irrigation_systems_count': 'tomchi_count',
+    'investments': 'investment',
+    'trellises': 'trellis',
+    'reservoirs': 'reservoir',
+    'deal_number': 'deal',
+    'deal_date': 'deal',
+    'deal_file': 'deal',
+    'resolution_number': 'resolution',
+    'resolution_date': 'resolution',
+    'resolution_file': 'resolution',
+    'images': 'photos',
+    'types': 'type_choice',
+  };
+  static String? formFieldForApi(String? key) =>
+      key == null ? null : _apiToForm[key] ?? key;
+
+  static final _percent = NumberFormat('0.0', 'uz');
+
+  /// «17,3» — процент расхождения площадей.
+  static String formatPercent(double v) => _percent.format(v);
 
   TextEditingController notUsableArea = TextEditingController();
   TextEditingController emptyArea = TextEditingController();
@@ -68,13 +151,17 @@ class DetailVM extends ChangeNotifier {
   DateTime? dealDate;
   DateTime? resolutionDate;
 
-  void setDealDate(DateTime date) {
+  // null — очистить: случайно выбранная дата иначе делает всю группу
+  // «raqam/sana/fayl» обязательной без способа отказаться.
+  void setDealDate(DateTime? date) {
     dealDate = date;
+    _clearFieldError('deal');
     notifyListeners();
   }
 
-  void setResolutionDate(DateTime date) {
+  void setResolutionDate(DateTime? date) {
     resolutionDate = date;
+    _clearFieldError('resolution');
     notifyListeners();
   }
 
@@ -84,17 +171,37 @@ class DetailVM extends ChangeNotifier {
       picked = await FilePicker.pickFile(
           type: FileType.custom, allowedExtensions: ['pdf']);
     } catch (e) {
-      return e.toString();
+      p.log("DetailVM: pickDocFile failed: $e");
+      return "Faylni tanlab bölmadi. Qayta urinib köring";
     }
     final path = picked?.path;
     if (path == null) return null;
+    if (!path.toLowerCase().endsWith('.pdf')) {
+      return "Faqat PDF fayl tanlang";
+    }
+    // Сотни МБ ушли бы в multipart или в офлайн-очередь.
+    final size = await File(path).length().catchError((_) => 0);
+    if (size > 10 * 1024 * 1024) {
+      return "Fayl hajmi 10 MB dan oşmasligi kerak";
+    }
     if (isDeal) {
       dealFilePath = path;
     } else {
       resolutionFilePath = path;
     }
+    _clearFieldError(isDeal ? 'deal' : 'resolution');
     notifyListeners();
     return null;
+  }
+
+  void clearDocFile({required bool isDeal}) {
+    if (isDeal) {
+      dealFilePath = null;
+    } else {
+      resolutionFilePath = null;
+    }
+    _clearFieldError(isDeal ? 'deal' : 'resolution');
+    notifyListeners();
   }
 
   TextEditingController konturInputController = TextEditingController();
@@ -189,8 +296,48 @@ class DetailVM extends ChangeNotifier {
   // Имя поля (ключ бэка, напр. "plantation_type"), к которому относится
   // последняя ошибка сервера — используется UI для подсветки конкретного
   // инпута и автоскролла к нему, вместо общей error-снекбар без указания,
-  // что именно чинить.
+  // что именно чинить. Проверка собирает все ошибки сразу (поле → текст,
+  // в порядке экрана); erroredField — первое из них, к нему скролл.
   String? erroredField;
+  final Map<String, String> _fieldErrors = {};
+
+  /// Сколько полей (с ключом на [prefix]) не прошло последнюю проверку.
+  int errorCount([String prefix = '']) =>
+      _fieldErrors.keys.where((k) => k.startsWith(prefix)).length;
+
+  /// Текст ошибки под полем [field], если последняя проверка упала на нём.
+  String? errorFor(String field) => _fieldErrors[field];
+
+  /// Пользователь начал править поле с ошибкой — подсветку снимаем.
+  void clearFieldError(String field) {
+    if (!_fieldErrors.containsKey(field)) return;
+    _clearFieldError(field);
+    notifyListeners();
+  }
+
+  void _clearFieldError(String field) {
+    _fieldErrors.remove(field);
+    if (erroredField == field) erroredField = null;
+  }
+
+  /// Сбрасывает ошибки перед новой проверкой ([prefix] — только шторки).
+  void _resetErrors([String prefix = '']) {
+    _fieldErrors.removeWhere((k, _) => k.startsWith(prefix));
+    erroredField = null;
+  }
+
+  /// Отмечает поле с ошибкой (первая ошибка поля остаётся) и возвращает
+  /// текст.
+  String _fail(String field, String message) {
+    _fieldErrors.putIfAbsent(field, () => message);
+    erroredField ??= field;
+    notifyListeners();
+    return message;
+  }
+
+  /// Текст первой ошибки последней проверки; null — ошибок нет.
+  String? get _firstError =>
+      erroredField == null ? null : _fieldErrors[erroredField];
 
   TextEditingController cultivatedArea = TextEditingController();
   TextEditingController sxema1 = TextEditingController();
@@ -212,6 +359,13 @@ class DetailVM extends ChangeNotifier {
   // быстром двойном тапе на кнопку выбора фото, необрабатываемо через
   // обычный try/catch вокруг await (всплывает как fatal).
   bool _isPickerActive = false;
+  // Слот, для которого открыта камера/галерея: пишется в черновик на
+  // paused, чтобы после выгрузки ОС вернуть снимок в тот же слот.
+  int? _pendingPickSlot;
+
+  /// Снимок, потерянный при выгрузке приложения, возвращён из
+  /// retrieveLostData при восстановлении черновика.
+  bool lostPhotoRecovered = false;
   bool _isSpecialUser = false; // Флаг специального пользователя
   bool get isSpecialUser =>
       _isSpecialUser; // Геттер для проверки специального пользователя
@@ -245,7 +399,6 @@ class DetailVM extends ChangeNotifier {
   bool isLoading = false;
   bool isLoading2 = false;
   List<FruitArea> selectedDetails = [];
-  List<FruitArea> selectedFruitVerityRoot = [];
   List<Subsidy> selectedSubsidy = [];
   List<String> konturNumbers = [];
   int farmerId = 0;
@@ -264,9 +417,15 @@ class DetailVM extends ChangeNotifier {
   TextEditingController tonnaController = TextEditingController();
   TextEditingController commentsController = TextEditingController();
 
+  /// Текст ошибки последней отправки (только ошибки сохранения).
   String? errorMessage;
 
+  /// Последняя отправка ушла в офлайн-очередь, а не на сервер.
+  bool lastSubmitQueued = false;
+
   // ===== Draft persistence =====
+
+  static const int _draftVersion = 1;
 
   /// Плоский снапшот UI-state для восстановления формы после kill
   /// процесса/paused. Не переиспользует Garden.toJson() — тот формат уже
@@ -275,6 +434,8 @@ class DetailVM extends ChangeNotifier {
   Future<void> saveDraftSnapshot(WidgetRef ref) async {
     try {
       final data = <String, dynamic>{
+        "v": _draftVersion,
+        "user": userId,
         "farmer_id": farmerId,
         "coordinates": coordinates
             .map((c) => {"latitude": c.latitude, "longitude": c.longitude})
@@ -283,7 +444,17 @@ class DetailVM extends ChangeNotifier {
         "collected_at": _collectedAt?.toIso8601String(),
         "polygon_area": polygonArea,
         "kontur_numbers": konturNumbers,
+        "selected_date": _selectedDate?.toIso8601String(),
+        "deal_date": dealDate?.toIso8601String(),
+        "resolution_date": resolutionDate?.toIso8601String(),
+        "deal_file_path": dealFilePath,
+        "resolution_file_path": resolutionFilePath,
+        "selected_details": selectedDetails.map(_fruitAreaToDraft).toList(),
+        "selected_subsidy": selectedSubsidy.map((e) => e.toJson()).toList(),
         "controllers": {
+          "dealNumber": dealNumberController.text,
+          "resolutionNumber": resolutionNumberController.text,
+          "konturInput": konturInputController.text,
           "notUsableArea": notUsableArea.text,
           "emptyArea": emptyArea.text,
           "tomchiSystemsArea": tomchiSystemsArea.text,
@@ -334,6 +505,7 @@ class DetailVM extends ChangeNotifier {
         "image_files": _imageFiles.map(
           (cardId, file) => MapEntry(cardId.toString(), file?.path),
         ),
+        "pending_pick_slot": _pendingPickSlot,
         "saved_at": DateTime.now().toIso8601String(),
       };
       await DraftStore.instance.writeCreateDraft(data);
@@ -346,10 +518,15 @@ class DetailVM extends ChangeNotifier {
   /// первом открытии формы (см. DetailPage _hasLoadedData guard) —
   /// НЕ перезаписывает уже переданные из карты farmerId/coordinates,
   /// если черновик relate к другому фермеру/участку.
-  Future<bool> restoreDraftIfExists() async {
+  Future<bool> restoreDraftIfExists(WidgetRef ref) async {
     try {
       final data = await DraftStore.instance.readCreateDraft();
       if (data == null) return false;
+      // Черновик другого пользователя или старого формата — удаляем.
+      if (data["v"] != _draftVersion || data["user"] != userId) {
+        await DraftStore.instance.clearCreateDraft();
+        return false;
+      }
       if ((data["farmer_id"] as int?) != farmerId) return false;
 
       // farmerId один и тот же не значит один и тот же участок — юзер
@@ -403,6 +580,53 @@ class DetailVM extends ChangeNotifier {
       tonnaController.text = controllers["tonnaController"] as String? ?? "";
       commentsController.text =
           controllers["commentsController"] as String? ?? "";
+      dealNumberController.text = controllers["dealNumber"] as String? ?? "";
+      resolutionNumberController.text =
+          controllers["resolutionNumber"] as String? ?? "";
+      konturInputController.text = controllers["konturInput"] as String? ?? "";
+
+      _selectedDate = DateTime.tryParse(data["selected_date"] as String? ?? "");
+      dealDate = DateTime.tryParse(data["deal_date"] as String? ?? "");
+      resolutionDate =
+          DateTime.tryParse(data["resolution_date"] as String? ?? "");
+      // Файл мог быть удалён ОС, пока приложение было выгружено.
+      Future<String?> existing(String key) async {
+        final path = data[key] as String?;
+        return path != null && await File(path).exists() ? path : null;
+      }
+
+      dealFilePath = await existing("deal_file_path");
+      resolutionFilePath = await existing("resolution_file_path");
+
+      selectedDetails = [
+        for (final m in (data["selected_details"] as List<dynamic>? ?? []))
+          _fruitAreaFromDraft(Map<String, dynamic>.from(m as Map)),
+      ];
+      selectedSubsidy = [
+        for (final m in (data["selected_subsidy"] as List<dynamic>? ?? []))
+          _subsidyFromDraft(Map<String, dynamic>.from(m as Map)),
+      ];
+
+      final switches =
+          Map<String, dynamic>.from(data["switches"] as Map? ?? {});
+      for (final (key, provider) in [
+        ("switchTomchi", switchTomchi),
+        ("switchFenced", switchFenced),
+        ("switchIsFertile", switchIsFertile),
+        ("switchSubsidiya", switchSubsidiya),
+        ("switchEfficiency", switchEfficiency),
+        ("switchTrellis", switchTrellis),
+        ("switchTrellisBeton", switchTrellisBeton),
+        ("switchTrellisTemir", switchTrellisTemir),
+        ("switchReservoir", switchReservoir),
+        ("switchReservoirsBeton", switchReservoirsBeton),
+        ("switchReservoirsQoplamali", switchReservoirsQoplamali),
+        ("switchInvestmentXorjiy", switchInvestmentXorjiy),
+        ("switchInvestmentMahhalliy", switchInvestmentMahhalliy),
+        ("switchIqtisodiy", switchIqtisodiy),
+      ]) {
+        ref.read(provider.notifier).state = switches[key] as bool? ?? false;
+      }
 
       final betonVolumes =
           (data["reservoirsBetonliVolumes"] as List<dynamic>? ?? [])
@@ -437,6 +661,8 @@ class DetailVM extends ChangeNotifier {
           _imageFiles[int.parse(entry.key)] = File(path);
         }
       }
+      syncPhotoSlots(ref, shift: false);
+      await _recoverLostPhoto(ref, data["pending_pick_slot"] as int?);
 
       notifyListeners();
       return true;
@@ -445,6 +671,42 @@ class DetailVM extends ChangeNotifier {
       return false;
     }
   }
+
+  static Map<String, dynamic> _fruitAreaToDraft(FruitArea f) => {
+        ...f.toJson(),
+        'fruit_name': f.fruitName,
+        'variety_name': f.varietyName,
+        'rootstock_name': f.rootstockName,
+      };
+
+  static FruitArea _fruitAreaFromDraft(Map<String, dynamic> m) => FruitArea(
+        fruit: m['fruit'] as int?,
+        variety: m['variety'] as int?,
+        rootstock: m['rootstock'] as int?,
+        fruitName: m['fruit_name'] as String?,
+        varietyName: m['variety_name'] as String?,
+        rootstockName: m['rootstock_name'] as String?,
+        plantedYear: m['planted_year'] as String?,
+        plantedDate: m['planted_date'] as String?,
+        area: (m['area'] as num?)?.toDouble(),
+        schema: m['schema'] as String?,
+        weight: (m['weight'] as num?)?.toDouble(),
+        fenced: m['fenced'] as bool?,
+        iqtisodiysamarasiz: m['iqtisodiy_samarasiz'] as bool?,
+        economicInefficientArea:
+            (m['economic_inefficient_area'] as num?)?.toDouble(),
+      );
+
+  static Subsidy _subsidyFromDraft(Map<String, dynamic> m) => Subsidy(
+        year: m['year'] as String?,
+        contractNumber: m['contract_number'] as String?,
+        direction: m['direction'] as int?,
+        amount: (m['amount'] as num?)?.toDouble(),
+        efficiency: m['efficiency'] as bool?,
+      );
+
+  /// Пользователь сознательно ушёл с формы — черновик больше не нужен.
+  Future<void> discardDraft() => _clearDraft();
 
   Future<void> _clearDraft() async {
     await DraftStore.instance.clearCreateDraft();
@@ -456,9 +718,18 @@ class DetailVM extends ChangeNotifier {
       debugPrint('createPt: Already in progress, ignoring duplicate call');
       return false;
     }
+    // districtId по умолчанию 0: офлайн такая запись ушла бы в очередь и
+    // молча отклонилась сервером уже после синхронизации.
+    if (districtId <= 0) {
+      errorMessage = "Hudud maʼlumoti topilmadi, qayta kiring";
+      notifyListeners();
+      return false;
+    }
 
     postLoading = true;
-    erroredField = null;
+    lastSubmitQueued = false;
+    errorMessage = null;
+    _resetErrors();
     notifyListeners();
     late String tomchiArea;
     late String tomchiCount;
@@ -469,22 +740,21 @@ class DetailVM extends ChangeNotifier {
     List<Reservoir> mockReservoir = [];
     List<Investment> mockInvestments = [];
     List<FruitArea> mockFruitArea = [];
-    final bool isTomchilab = ref.watch(switchTomchi);
-    final bool isUnumdormi = ref.watch(switchIsFertile);
-    final bool isInvestmentMahhalliy = ref.watch(switchInvestmentMahhalliy);
-    final bool isInvestmentXorijiy = ref.watch(switchInvestmentXorjiy);
-    final bool isSubsidiya = ref.watch(switchSubsidiya);
-    final bool isSubsidiyaSamaradormi = ref.watch(switchEfficiency);
-    final bool isShpaller = ref.watch(switchTrellis);
-    final bool isShpallerTemir = ref.watch(switchTrellisTemir);
-    final bool isShpallerBeton = ref.watch(switchTrellisBeton);
-    final bool hovuz = ref.watch(switchReservoir);
-    final bool hovuzBeton = ref.watch(switchReservoirsBeton);
-    final bool hovuzQoplamali = ref.watch(switchReservoirsQoplamali);
+    final bool isTomchilab = ref.read(switchTomchi);
+    final bool isUnumdormi = ref.read(switchIsFertile);
+    final bool isInvestmentMahhalliy = ref.read(switchInvestmentMahhalliy);
+    final bool isInvestmentXorijiy = ref.read(switchInvestmentXorjiy);
+    final bool isSubsidiya = ref.read(switchSubsidiya);
+    final bool isShpaller = ref.read(switchTrellis);
+    final bool isShpallerTemir = ref.read(switchTrellisTemir);
+    final bool isShpallerBeton = ref.read(switchTrellisBeton);
+    final bool hovuz = ref.read(switchReservoir);
+    final bool hovuzBeton = ref.read(switchReservoirsBeton);
+    final bool hovuzQoplamali = ref.read(switchReservoirsQoplamali);
 
     // Tomchi tizimi
     if (isTomchilab) {
-      tomchiArea = tomchiSystemsArea.text.trim();
+      tomchiArea = _apiNum(tomchiSystemsArea);
       tomchiCount = tomchiSystemsCount.text.trim();
     } else {
       tomchiArea = "0";
@@ -518,7 +788,7 @@ class DetailVM extends ChangeNotifier {
           contractNumber: dateil.contractNumber,
           direction: dateil.direction,
           amount: dateil.amount,
-          efficiency: isSubsidiyaSamaradormi,
+          efficiency: dateil.efficiency,
         );
       }).toList();
     }
@@ -530,8 +800,7 @@ class DetailVM extends ChangeNotifier {
           Trellis(
             trellisType: 1,
             trellisCount: int.tryParse(trellisTemirCount.text.trim()) ?? 0,
-            trellisInstalledArea:
-                double.tryParse(trellisTemirInstalledArea.text.trim()) ?? 0.0,
+            trellisInstalledArea: _num(trellisTemirInstalledArea) ?? 0.0,
           ),
         );
       }
@@ -540,13 +809,12 @@ class DetailVM extends ChangeNotifier {
           Trellis(
             trellisType: 2,
             trellisCount: int.tryParse(trellisBetonCount.text.trim()) ?? 0,
-            trellisInstalledArea:
-                double.tryParse(trellisBetonInstalledArea.text.trim()) ?? 0.0,
+            trellisInstalledArea: _num(trellisBetonInstalledArea) ?? 0.0,
           ),
         );
       }
     }
-    // Hovuz logikasi - используем списки для поддержки нескольких резервуаров
+    // Hovuz logikasi - используем списки для поддержки нескольких резервуаров.
     if (hovuz) {
       if (hovuzBeton) {
         // Инициализируем список, если он пуст
@@ -555,7 +823,7 @@ class DetailVM extends ChangeNotifier {
         }
         // Добавляем все бетонные резервуары
         for (final controller in reservoirsBetonliVolumes) {
-          final volume = int.tryParse(controller.text.trim()) ?? 0;
+          final volume = _num(controller) ?? 0;
           if (volume > 0) {
             mockReservoir.add(Reservoir(
               reservoirType: "1",
@@ -571,7 +839,7 @@ class DetailVM extends ChangeNotifier {
         }
         // Добавляем все покрытые резервуары
         for (final controller in reservoirsQoplamaliVolumes) {
-          final volume = int.tryParse(controller.text.trim()) ?? 0;
+          final volume = _num(controller) ?? 0;
           if (volume > 0) {
             mockReservoir.add(
               Reservoir(
@@ -604,11 +872,11 @@ class DetailVM extends ChangeNotifier {
       gardenEstablishedYear: "${_selectedDate?.year.toString() ?? 0}",
       district: "$districtId",
       farmer: "$farmerId",
-      emptyArea: _onlyDigitsDot(_norm(emptyArea.text.trim())),
+      emptyArea: _apiNum(emptyArea),
       irrigationArea: tomchiArea,
       fertilityScore: unumdorlikValue.toString(),
       landType: selectedYerType.toString(),
-      notUsableArea: _onlyDigitsDot(_norm(notUsableArea.text.trim())),
+      notUsableArea: _apiNum(notUsableArea),
       irrigationSystemsCount: tomchiCount,
       isFertile: isUnumdormi,
       types: Types(
@@ -646,26 +914,25 @@ class DetailVM extends ChangeNotifier {
     // user_location НЕ кладём в multipart: create-endpoint игнорирует
     // bracket-нотацию (проверено: 201, но user_locations пуст). Точка
     // досылается отдельным JSON PATCH после успешного создания.
-    List<String> images = [];
-    for (var mapEntry in _imageFiles.entries) {
-      images.add(mapEntry.value!.path);
-    }
+    // По порядку слотов: после сдвигов порядок вставки в map другой.
+    final images = [
+      for (final slot in _imageFiles.keys.toList()..sort())
+        if (_imageFiles[slot] case final file?) file.path,
+    ];
     final namedFiles = <String, String>{
       if (dealFilePath != null) 'deal_file': dealFilePath!,
       if (resolutionFilePath != null) 'resolution_file': resolutionFilePath!,
     };
 
     try {
-      p.log("📦 DetailVM: Full JSON body before sending:");
-      p.log("📦 DetailVM: ${jsonEncode(jsonData)}");
-
       // Нет сети — не пытаемся отправить, сразу кладём в офлайн-очередь.
       // GPS/antifraud-проверка уже прошла раньше, на этапе рисования
       // полигона (validateCoordinatesWithLimit) — здесь userLocation уже
       // готов, повторной проверки не требуется.
       final isOnline = await NetworkUtils.hasInternetConnection();
       if (!isOnline) {
-        return await _enqueueAndReportOffline(ref, jsonData, images, namedFiles);
+        return await _enqueueAndReportOffline(
+            ref, jsonData, images, namedFiles);
       }
 
       final response = await _appRepositoryImpl.postCreatePlantationWithImages(
@@ -708,10 +975,6 @@ class DetailVM extends ChangeNotifier {
             final plantationId = createdId;
 
             if (plantationId != null) {
-              p.log(
-                  "✅ DetailVM: Extracted plantation ID: $plantationId, adding comment...");
-              p.log("📤 DetailVM: Sending comment with isModeration: false");
-              p.log("📤 DetailVM: Comment text: $commentsText");
               final commentResponse =
                   await _appRepositoryImpl.addPlantationComment(
                 plantationId: plantationId,
@@ -721,8 +984,6 @@ class DetailVM extends ChangeNotifier {
               );
               p.log(
                   "📥 DetailVM: Comment response status: ${commentResponse.statusCode}");
-              p.log(
-                  "📥 DetailVM: Comment response data: ${commentResponse.data}");
               if (commentResponse.statusCode != 200 &&
                   commentResponse.statusCode != 201) {
                 p.log(
@@ -754,7 +1015,6 @@ class DetailVM extends ChangeNotifier {
             // Не прерываем процесс, плантация уже создана
           }
         }
-        errorMessage = 'Muvaffaqiyatli yaratildi';
         await _clearDraft();
         return true;
       } else {
@@ -768,20 +1028,24 @@ class DetailVM extends ChangeNotifier {
 
         // subsidies — специфичная для create-формы ошибка с отдельным
         // UX-текстом, не generic полем ошибки.
+        // Обрыв сети репозиторий бросает исключением — его ловит catch ниже.
         final data = response.data;
         if (data is Map && data['subsidies'] != null) {
           errorMessage =
-              "Subsidiya raqamlari notog`ri yoki oldin ro'yxatdan o'tgan";
+              "Subsidiya şartnoma raqami notöğri yoki oldin röyxatdan ötgan";
+          _fail('subsidy', errorMessage!);
           return false;
         }
 
         errorMessage = ApiErrorParser.parse(
           response.data,
           fallback: response.statusCode == 400
-              ? "Yaratishda xatolik yuz berdi"
-              : "Server bilan bog'liq muammo yuz berdi",
+              ? "Yaratişda xatolik yuz berdi"
+              : "Server bilan boğliq muammo yuz berdi",
         );
-        erroredField = ApiErrorParser.parseFieldName(response.data);
+        final field =
+            formFieldForApi(ApiErrorParser.parseFieldName(response.data));
+        if (field != null) _fail(field, errorMessage!);
         p.log(
             "Something went wrong: ${response.statusCode}, error: $errorMessage, field: $erroredField");
         return false;
@@ -791,12 +1055,13 @@ class DetailVM extends ChangeNotifier {
       // уже заполненную форму и фото.
       if (isNetworkError(e)) {
         try {
-          return await _enqueueAndReportOffline(ref, jsonData, images, namedFiles);
+          return await _enqueueAndReportOffline(
+              ref, jsonData, images, namedFiles);
         } catch (enqueueError) {
           p.log("Failed to enqueue after network error: $enqueueError");
         }
       }
-      errorMessage = "Internet bilan bog'liq muammo yuzaga keldi.";
+      errorMessage = "Maʼlumotlarni yuborib bölmadi. Qayta urinib köring";
       p.log("Error: ${e.toString()}");
       return false;
     } finally {
@@ -828,18 +1093,26 @@ class DetailVM extends ChangeNotifier {
               ? null
               : SanitizationUtils.sanitizeComment(rawComment),
           collectedAt: _collectedAt,
+          // Без метки все офлайн-создания в очереди — «Yangi plantatsiya».
+          displayLabel: polygonArea == null
+              ? "Fermer #$farmerId"
+              : "Fermer #$farmerId · ${formatHectares(polygonArea!)}",
         );
     await _clearDraft();
-    errorMessage = "Tarmoq yo'q — navbatga qo'yildi, ulanish "
-        "tiklanganda avtomatik yuboriladi";
+    lastSubmitQueued = true;
     return true;
   }
 
   void addKonturNumber() {
-    final value = _onlyAlphaNum(konturInputController.text.trim());
+    final value = normalizeKontur(konturInputController.text);
     if (value.isEmpty) return;
+    if (konturNumbers.contains(value)) {
+      _fail('kontur', "Bu kontur raqami allaqaçon qöşilgan");
+      return;
+    }
     konturNumbers.add(value);
     konturInputController.clear();
+    _clearFieldError('kontur');
     notifyListeners();
   }
 
@@ -849,206 +1122,250 @@ class DetailVM extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Число из поля: запятая = точка; null — пусто или не число.
+  double? _num(TextEditingController c) =>
+      double.tryParse(_norm(c.text.replaceAll(' ', '')));
+
+  /// Обязательное число > 0 (площадь, объём, количество, сумма с
+  /// разрядами). Возвращает текст ошибки и подсвечивает [field].
+  String? _requirePositive(
+      String field, TextEditingController c, String missing) {
+    if (c.text.trim().isEmpty) return _fail(field, missing);
+    final v = _num(c);
+    if (v == null) return _fail(field, "Son notöğri kiritilgan");
+    if (v <= 0) return _fail(field, "Qiymat 0 dan katta bölişi kerak");
+    return null;
+  }
+
+  /// Площадь полигона и сумма введённых площадей расходятся больше чем на
+  /// 15 % — возвращает процент расхождения, иначе null. Для живой
+  /// подсказки на форме и для проверки при отправке.
+  double? areaMismatchPercent(WidgetRef ref) {
+    final poly = polygonArea;
+    if (poly == null || poly <= 0) return null;
+    final total = getTotalArea(ref);
+    if (total <= 0) return null;
+    final diff = ((poly - total).abs() / poly) * 100;
+    return diff > 15.0 ? diff : null;
+  }
+
+  /// Проверка формы перед отправкой. Подсвечивает все поля с ошибкой
+  /// ([errorFor]), [erroredField] — первое из них (к нему скролл).
+  /// Возвращает текст первой ошибки.
   String? validateFields(WidgetRef ref) {
-    final isTomchiEnabled = ref.watch(switchTomchi);
-    final isSubsidiya = ref.watch(switchSubsidiya);
-    final isShpaller = ref.watch(switchTrellis);
-    final isShpallerTemir = ref.watch(switchTrellisTemir);
-    final isShpallerBeton = ref.watch(switchTrellisBeton);
-    final isReservoir = ref.watch(switchReservoir);
-    final isReservoirBeton = ref.watch(switchReservoirsBeton);
-    final isReservoirQoplamali = ref.watch(switchReservoirsQoplamali);
-    final isInvitsitsiyaXorijiy = ref.watch(switchInvestmentXorjiy);
-    final isInvitsitsiyaMaxalliy = ref.watch(switchInvestmentMahhalliy);
+    _resetErrors();
+    // Набранный, но не добавленный кнопкой контур тоже учитываем
+    // (уже добавленный такой же — просто убираем из поля).
+    final pendingKontur = normalizeKontur(konturInputController.text);
+    if (pendingKontur.isNotEmpty && !konturNumbers.contains(pendingKontur)) {
+      konturNumbers.add(pendingKontur);
+    }
+    konturInputController.clear();
 
+    final isTomchiEnabled = ref.read(switchTomchi);
+    final isSubsidiya = ref.read(switchSubsidiya);
+    final isShpaller = ref.read(switchTrellis);
+    final isShpallerTemir = ref.read(switchTrellisTemir);
+    final isShpallerBeton = ref.read(switchTrellisBeton);
+    final isReservoir = ref.read(switchReservoir);
+    final isReservoirBeton = ref.read(switchReservoirsBeton);
+    final isReservoirQoplamali = ref.read(switchReservoirsQoplamali);
+    final isInvestXorijiy = ref.read(switchInvestmentXorjiy);
+    final isInvestMahalliy = ref.read(switchInvestmentMahhalliy);
+
+    // Порядок проверок = порядок блоков на экране. Проверяем всё сразу,
+    // у поля остаётся первая ошибка.
     if (_selectedDate == null) {
-      return 'Vaqt tanlanmagan, vaqtni to`ldiring';
+      _fail('date', "Boğ barpo etilgan yilni tanlang");
     }
-
     if (selectedPlantationType == null) {
-      return 'Plantatsiya turi tanlanmagan, tanlovni bajaring';
+      _fail('plantation_type', 'Plantatsiya turini tanlang');
     }
-    if (selectedPlantationType == 1) {
-      if (selectedBogType == null) {
-        return 'Bog turi tanlanmagan, tanlovni bajaring';
-      }
+    if (selectedPlantationType == 1 && selectedBogType == null) {
+      _fail('type_choice', "Boğ turini tanlang");
     }
-    if (selectedPlantationType == 2) {
-      if (selectedUzumType == null) {
-        return 'Uzum turi tanlanmagan, tanlovni bajaring';
-      }
+    // Как в edit_vm: без подтипа интенсивный сад потом не сохранить в правке.
+    if (selectedPlantationType == 1 &&
+        selectedBogType == 1 &&
+        selectedBogSubtype == null) {
+      _fail('subtype', 'Intensiv boğ turini tanlang');
     }
-    if (selectedPlantationType == 3) {
-      if (selectedIssiqxonaType == null) {
-        return 'Issiqxona turi tanlanmagan, tanlovni bajaring';
-      }
+    if (selectedPlantationType == 2 && selectedUzumType == null) {
+      _fail('type_choice', 'Uzumzor turini tanlang');
+    }
+    if (selectedPlantationType == 3 && selectedIssiqxonaType == null) {
+      _fail('type_choice', 'Issiqxona turini tanlang');
     }
     if (selectedYerType == null) {
-      return 'Yer turi tanlanmagan, tanlovni bajaring';
+      _fail('land_type', 'Yer turini tanlang');
     }
 
-    if (notUsableArea.text.trim().isEmpty ||
-        double.tryParse(_norm(notUsableArea.text.trim())) == null) {
-      return 'Foydalanishga yaroqsiz yerlar noto‘g‘ri yoki bo‘sh, to‘ldiring';
+    final notUsable = _num(notUsableArea);
+    if (notUsable == null) {
+      _fail('not_usable_area',
+          "Foydalanişga yaroqsiz maydonni kiriting (bölmasa 0)");
+    } else if (notUsable < 0) {
+      _fail('not_usable_area', "Maydon manfiy bölişi mumkin emas");
     }
-    if ((double.tryParse(_norm(notUsableArea.text.trim())) ?? 0) < 0) {
-      return 'Foydalanishga yaroqsiz maydon manfiy bo\'lishi mumkin emas';
-    }
-
-    if (emptyArea.text.trim().isEmpty ||
-        double.tryParse(_norm(emptyArea.text.trim())) == null) {
-      return "Ochiq maydon noto'g'ri yoki bo'sh, to'ldiring";
-    }
-    if ((double.tryParse(_norm(emptyArea.text.trim())) ?? 0) < 0) {
-      return "Ochiq maydon manfiy bo'lishi mumkin emas";
-    }
-    // Kontur raqami majburiy: kamida bitta qiymat (harflar/raqamlar) bo'lishi shart
-    final konturForValidation =
-        konturNumbers.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-    if (konturForValidation.isEmpty) {
-      return 'Kontur raqami kamida bittasi kiritilishi shart';
-    }
-    if (isInvitsitsiyaXorijiy) {
-      if (investmentXorijiyAmount.text.trim().isEmpty ||
-          int.tryParse(investmentXorijiyAmount.text
-                  .trim()
-                  .replaceAll(RegExp(r'[^0-9]'), '')) ==
-              null) {
-        return 'Xorjiy ajratilgan investitsiyani noto‘g‘ri yoki bo‘sh, to‘ldiring';
-      }
-    }
-    if (isInvitsitsiyaMaxalliy) {
-      if (investmentMahhalliyAmount.text.trim().isEmpty ||
-          int.tryParse(investmentMahhalliyAmount.text
-                  .trim()
-                  .replaceAll(RegExp(r'[^0-9]'), '')) ==
-              null) {
-        return 'Maxalliy ajratilgan investitsiyani noto‘g‘ri yoki bo‘sh, to‘ldiring';
-      }
-    }
-    if (!isInvitsitsiyaXorijiy && !isInvitsitsiyaMaxalliy) {
-      return 'Investitsiya turini tanlash majburiy';
-    }
-    if (isTomchiEnabled) {
-      if (tomchiSystemsCount.text.trim().isEmpty ||
-          int.tryParse(tomchiSystemsCount.text.trim()) == null &&
-              tomchiSystemsArea.text.trim().isEmpty ||
-          double.tryParse(tomchiSystemsArea.text.trim()) == null) {
-        return 'Tomchilab sug‘orish tizimlari soni yoki maydoni noto‘g‘ri yoki bo‘sh, to‘ldiring';
-      }
-    }
-
-    if (isSubsidiya) {
-      if (selectedSubsidy.isEmpty) {
-        return 'Subsidiya ma`lumotlari noto‘g‘ri yoki bo‘sh, to‘ldiring';
-      }
-    }
-    if (isShpaller) {
-      if (isShpallerTemir) {
-        if (trellisTemirInstalledArea.text.trim().isEmpty ||
-            double.tryParse(trellisTemirInstalledArea.text.trim()) == null ||
-            trellisTemirCount.text.trim().isEmpty ||
-            int.tryParse(trellisTemirCount.text.trim()) == null) {
-          return 'Temir shpaller soni yoki maydoni noto‘g‘ri yoki bo‘sh, to‘ldiring';
-        }
-      }
-      if (isShpallerBeton) {
-        if (trellisBetonInstalledArea.text.trim().isEmpty ||
-            double.tryParse(trellisBetonInstalledArea.text.trim()) == null ||
-            trellisBetonCount.text.trim().isEmpty ||
-            int.tryParse(trellisBetonCount.text.trim()) == null) {
-          return 'Beton shpaller soni  yoki maydoni noto‘g‘ri yoki bo‘sh, to‘ldiring';
-        }
-      }
-      if (!isShpallerBeton && !isShpallerTemir) {
-        return 'Shpaller turi tanlanmagan, tanlovni bajaring';
-      }
-    }
-    if (isReservoir) {
-      if (!isReservoirBeton && !isReservoirQoplamali) {
-        return 'Suv havzasining turi tanlanmagan, tanlovni bajaring';
-      }
-      if (isReservoirBeton) {
-        // Инициализируем список, если он пуст
-        if (reservoirsBetonliVolumes.isEmpty) {
-          initializeReservoirs();
-        }
-        // Проверяем все бетонные резервуары
-        for (int i = 0; i < reservoirsBetonliVolumes.length; i++) {
-          final controller = reservoirsBetonliVolumes[i];
-          if (controller.text.trim().isEmpty ||
-              double.tryParse(controller.text.trim()) == null) {
-            return "Beton suv havzasi hajmi (${i + 1}) noto'g'ri yoki bo'sh, to'ldiring";
-          }
-        }
-      }
-      if (isReservoirQoplamali) {
-        // Инициализируем список, если он пуст
-        if (reservoirsQoplamaliVolumes.isEmpty) {
-          initializeReservoirs();
-        }
-        // Проверяем все покрытые резервуары
-        for (int i = 0; i < reservoirsQoplamaliVolumes.length; i++) {
-          final controller = reservoirsQoplamaliVolumes[i];
-          if (controller.text.trim().isEmpty ||
-              double.tryParse(controller.text.trim()) == null) {
-            return "Qoplamali suv havzasi hajmi (${i + 1}) noto'g'ri yoki bo'sh, to'ldiring";
-          }
-        }
-      }
-    }
-    if (selectedDetails.isEmpty) {
-      return 'Meva maydoni tanlanmagan, tanlovni bajaring';
+    final empty = _num(emptyArea);
+    if (empty == null) {
+      _fail('empty_area', "Oçiq maydonni kiriting (bölmasa 0)");
+    } else if (empty < 0) {
+      _fail('empty_area', "Maydon manfiy bölişi mumkin emas");
     }
 
     // Shartnoma/qaror: raqam, sana, fayl — uchtasi bir guruh. Birortasi
     // to'ldirilgan bo'lsa, qolgan ikkitasi ham majburiy.
     final dealNumberFilled = dealNumberController.text.trim().isNotEmpty;
-    final dealDateFilled = dealDate != null;
-    final dealFileFilled = dealFilePath != null;
-    if (dealNumberFilled || dealDateFilled || dealFileFilled) {
-      if (!dealNumberFilled) return 'Shartnoma raqami kiritilmagan';
-      if (!dealDateFilled) return 'Shartnoma sanasi tanlanmagan';
-      if (!dealFileFilled) return 'Shartnoma fayli tanlanmagan';
+    if (dealNumberFilled || dealDate != null || dealFilePath != null) {
+      if (!dealNumberFilled) {
+        _fail('deal', 'Şartnoma raqamini kiriting');
+      }
+      if (dealDate == null) _fail('deal', 'Şartnoma sanasini tanlang');
+      if (dealFilePath == null) {
+        _fail('deal', 'Şartnoma faylini (PDF) tanlang');
+      }
     }
-
     final resolutionNumberFilled =
         resolutionNumberController.text.trim().isNotEmpty;
-    final resolutionDateFilled = resolutionDate != null;
-    final resolutionFileFilled = resolutionFilePath != null;
     if (resolutionNumberFilled ||
-        resolutionDateFilled ||
-        resolutionFileFilled) {
-      if (!resolutionNumberFilled) return 'Qaror raqami kiritilmagan';
-      if (!resolutionDateFilled) return 'Qaror sanasi tanlanmagan';
-      if (!resolutionFileFilled) return 'Qaror fayli tanlanmagan';
-    }
-
-    // Проверка разницы между площадью полигона и общей площадью плантации (не более 15%)
-    if (polygonArea != null && polygonArea! > 0) {
-      final totalArea = getTotalArea(ref);
-      if (totalArea > 0) {
-        // Вычисляем разницу в процентах
-        final difference =
-            ((polygonArea! - totalArea).abs() / polygonArea!) * 100;
-        p.log(
-            "🔍 DetailVM validateFields: polygonArea = $polygonArea, totalArea = $totalArea, difference = ${difference.toStringAsFixed(2)}%");
-
-        if (difference > 15.0) {
-          return 'Poligon maydoni va kiritilgan maydon o\'rtasidagi farq 15% dan oshib ketdi. Farq: ${difference.toStringAsFixed(1)}%. Iltimos, ma\'lumotlarni tekshiring.';
-        }
+        resolutionDate != null ||
+        resolutionFilePath != null) {
+      if (!resolutionNumberFilled) {
+        _fail('resolution', 'Qaror raqamini kiriting');
+      }
+      if (resolutionDate == null) {
+        _fail('resolution', 'Qaror sanasini tanlang');
+      }
+      if (resolutionFilePath == null) {
+        _fail('resolution', 'Qaror faylini (PDF) tanlang');
       }
     }
 
-    // Динамическая проверка количества фотографий
-    final minPhotosRequired = calculateMinimumPhotosRequired(ref);
-    final uploadedImagesCount =
-        _imageFiles.values.where((file) => file != null).length;
-
-    if (uploadedImagesCount < minPhotosRequired) {
-      return 'Kamida $minPhotosRequired ta rasm yuklash kerak. Hozir: $uploadedImagesCount ta.\n${getPhotoRequirementDetails(ref)}';
+    // Kontur raqami majburiy: kamida bitta qiymat bo'lishi shart
+    if (konturNumbers.every((e) => e.trim().isEmpty)) {
+      _fail('kontur', 'Kamida bitta kontur raqamini qöşing');
     }
 
+    if (!isInvestXorijiy && !isInvestMahalliy) {
+      _fail('investment',
+          'Investitsiya turini tanlang: xorijiy yoki mahalliy (kamida bittasi)');
+    }
+    if (isInvestXorijiy) {
+      _requirePositive('investment_xorijiy', investmentXorijiyAmount,
+          'Xorijiy investitsiya miqdorini kiriting');
+    }
+    if (isInvestMahalliy) {
+      _requirePositive('investment_mahalliy', investmentMahhalliyAmount,
+          'Mahalliy investitsiya miqdorini kiriting');
+    }
+
+    if (isTomchiEnabled) {
+      _requirePositive('tomchi_area', tomchiSystemsArea,
+          "Tomçilab suğoriladigan maydonni kiriting");
+      _requirePositive('tomchi_count', tomchiSystemsCount,
+          "Tomçilab suğoriş tizimlari sonini kiriting");
+    }
+
+    if (isSubsidiya && selectedSubsidy.isEmpty) {
+      _fail('subsidy', "Kamida bitta subsidiya qöşing");
+    }
+    // Без года сада сверять не с чем — ошибка уже у поля 'date'.
+    final gardenYear = _selectedDate?.year ?? 0;
+    if (isSubsidiya &&
+        selectedSubsidy.any(
+            (s) => (int.tryParse(s.year ?? '') ?? gardenYear) < gardenYear)) {
+      _fail('subsidy',
+          "Subsidiya yili boğ barpo etilgan yildan ($gardenYear) oldin bölişi mumkin emas");
+    }
+    if (isShpaller) {
+      if (!isShpallerBeton && !isShpallerTemir) {
+        _fail('trellis', 'Şpaller turini tanlang: temir yoki beton');
+      }
+      if (isShpallerTemir) {
+        _requirePositive('trellis_temir_area', trellisTemirInstalledArea,
+            'Temir şpaller maydonini kiriting');
+        _requirePositive('trellis_temir_count', trellisTemirCount,
+            'Temir şpaller sonini kiriting');
+      }
+      if (isShpallerBeton) {
+        _requirePositive('trellis_beton_area', trellisBetonInstalledArea,
+            'Beton şpaller maydonini kiriting');
+        _requirePositive('trellis_beton_count', trellisBetonCount,
+            'Beton şpaller sonini kiriting');
+      }
+    }
+    if (isReservoir) {
+      if (!isReservoirBeton && !isReservoirQoplamali) {
+        _fail(
+            'reservoir', 'Suv havzasi turini tanlang: betonli yoki qoplamali');
+      }
+      if (reservoirsBetonliVolumes.isEmpty ||
+          reservoirsQoplamaliVolumes.isEmpty) {
+        initializeReservoirs();
+      }
+      if (isReservoirBeton) {
+        for (int i = 0; i < reservoirsBetonliVolumes.length; i++) {
+          _requirePositive('reservoir_beton_$i', reservoirsBetonliVolumes[i],
+              "Betonli suv havzasi hajmini kiriting (${i + 1})");
+        }
+      }
+      if (isReservoirQoplamali) {
+        for (int i = 0; i < reservoirsQoplamaliVolumes.length; i++) {
+          _requirePositive(
+              'reservoir_qoplamali_$i',
+              reservoirsQoplamaliVolumes[i],
+              "Qoplamali suv havzasi hajmini kiriting (${i + 1})");
+        }
+      }
+    }
+    if (selectedDetails.isEmpty) {
+      _fail('fruit', "Kamida bitta meva maydonini qöşing");
+    } else if (selectedDetails.any((d) =>
+        (int.tryParse(d.plantedYear ?? '') ?? gardenYear) < gardenYear)) {
+      _fail('fruit',
+          "Meva ekilgan sana boğ barpo etilgan yildan ($gardenYear) oldin bölişi mumkin emas");
+    }
+
+    // Динамическая проверка фото: заполнен каждый обязательный слот,
+    // а не только их число («Qöşimça rasm» не заменяет основной).
+    if (firstMissingPhotoSlot(ref) case final slot?) {
+      final min = calculateMinimumPhotosRequired(ref);
+      _fail('photos',
+          '«${getPhotoDescription(slot, ref)}» rasmini yuklang (hozir: ${requiredPhotoCount(ref)}/$min)');
+    }
+
+    // Площадь полигона и общая площадь плантации — расхождение не больше 15 %
+    final diff = areaMismatchPercent(ref);
+    if (diff != null) {
+      _fail('area',
+          "Poligon maydoni va kiritilgan maydon orasidagi farq 15% dan oşdi (${formatPercent(diff)}%). Maʼlumotlarni tekşiring.");
+    }
+
+    return _firstError;
+  }
+
+  /// Заполнено обязательных слотов: доп. фото их не заменяют, поэтому
+  /// счётчик «n/min» считает только их.
+  int requiredPhotoCount(WidgetRef ref) {
+    final min = calculateMinimumPhotosRequired(ref);
+    return [
+      for (var i = 0; i < min; i++)
+        if (_imageFiles[i] != null) i
+    ].length;
+  }
+
+  /// Последний слот с фото, -1 — фото нет.
+  int get lastPhotoSlot => _imageFiles.entries
+      .where((e) => e.value != null)
+      .fold(-1, (m, e) => e.key > m ? e.key : m);
+
+  /// Первый обязательный слот без фото; null — все обязательные на месте.
+  int? firstMissingPhotoSlot(WidgetRef ref) {
+    final min = calculateMinimumPhotosRequired(ref);
+    for (var i = 0; i < min; i++) {
+      if (_imageFiles[i] == null) return i;
+    }
     return null;
   }
 
@@ -1086,10 +1403,8 @@ class DetailVM extends ChangeNotifier {
         economicInefficientArea: econ,
       );
       p.log('[detail] addSelectedDetail (iqtisodiy=true): ${fa.toJson()}');
-      selectedFruitVerityRoot.add(fa);
-      selectedDetails.add(fa);
-      _resetFieldsInternal();
-      notifyListeners();
+      _putDetail(fa);
+      resetFields(ref);
       return;
     }
 
@@ -1113,7 +1428,7 @@ class DetailVM extends ChangeNotifier {
         area:
             double.tryParse(cultivatedArea.text.trim().replaceAll(',', '.')) ??
                 0.0,
-        schema: "${sxema1.text}X${sxema2.text}",
+        schema: "${_apiNum(sxema1)}X${_apiNum(sxema2)}",
         weight: tonnaController.text.trim().isEmpty
             ? null
             : double.tryParse(
@@ -1123,38 +1438,156 @@ class DetailVM extends ChangeNotifier {
         iqtisodiysamarasiz: false,
       );
       p.log('[detail] addSelectedDetail (iqtisodiy=false): ${fa.toJson()}');
-      selectedFruitVerityRoot.add(fa);
-      selectedDetails.add(fa);
-      _resetFieldsInternal();
-      notifyListeners();
+      _putDetail(fa);
+      resetFields(ref);
     } else {
       // print('[detail] addSelectedDetail: Normal mode validation failed');
     }
   }
 
+  /// Проверка шторки мевы: ошибка — под полем (ключи `sheet_*`).
+  /// Порядок проверок = порядок полей в шторке сверху вниз.
+  String? validateFruitSheet(bool isIqtisodiy) {
+    _resetErrors('sheet_');
+    const minArea = "Maydon kamida 0,1 ga bölişi kerak";
+    if (isIqtisodiy) {
+      final area = _num(economicInefficientAreaController);
+      if (area == null || area < 0.1) _fail('sheet_econ', minArea);
+    }
+    if (selectedFruit == null) {
+      _fail('sheet_fruit', "Meva turini tanlang");
+    } else if (selectedFruitVariety == null) {
+      _fail('sheet_variety', "Meva navini tanlang");
+    }
+    if (isIqtisodiy) return _firstError;
+    final garden = _selectedDate;
+    if (_selectedDate2 == null) {
+      _fail('sheet_date', "Ekilgan sanani tanlang");
+    } else if (garden != null && _selectedDate2!.year < garden.year) {
+      _fail('sheet_date',
+          "Ekilgan sana boğ barpo etilgan yildan (${garden.year}) oldin bölişi mumkin emas");
+    }
+    final area = _num(cultivatedArea);
+    if (area == null || area < 0.1) _fail('sheet_area', minArea);
+    if (tonnaController.text.trim().isNotEmpty &&
+        _num(tonnaController) == null) {
+      _fail('sheet_tonna', "Son notöğri kiritilgan");
+    }
+    _requirePositive('sheet_sxema1', sxema1, "Qator orasini kiriting");
+    _requirePositive('sheet_sxema2', sxema2, "Tup orasini kiriting");
+    return _firstError;
+  }
+
+  /// Проверка шторки субсидии: ошибка — под полем (ключи `sub_*`).
+  String? validateSubsidySheet() {
+    _resetErrors('sub_');
+    // Та же сверка есть в validateFields: год сада могут поменять позже.
+    final garden = _selectedDate;
+    if (_selectedDate3 == null) {
+      _fail('sub_year', "Subsidiya ajratilgan yilni tanlang");
+    } else if (garden != null && _selectedDate3!.year < garden.year) {
+      _fail('sub_year',
+          "Subsidiya yili boğ barpo etilgan yildan (${garden.year}) oldin bölişi mumkin emas");
+    }
+    final contract = subsidiyaContract.text.trim().toUpperCase();
+    if (contract.isEmpty) {
+      _fail('sub_contract', "Subsidiya şartnoma raqamini kiriting");
+    } else if (selectedSubsidy.any(
+        (s) => (s.contractNumber ?? '').trim().toUpperCase() == contract)) {
+      _fail('sub_contract', "Bu şartnoma raqami allaqaçon qöşilgan");
+    }
+    _requirePositive('sub_amount', subsidiyaAmount,
+        "Ajratilgan subsidiya miqdorini kiriting");
+    if (_selectedSubsidyType == null) {
+      _fail('sub_type', "Subsidiya yönalişini tanlang");
+    }
+    return _firstError;
+  }
+
+  /// Ошибки шторок (`sheet_*`, `sub_*`) не должны дожить до следующего
+  /// открытия.
+  void _clearSheetError(String prefix) => _resetErrors(prefix);
+
   void addSubsidiyaList(WidgetRef ref) {
-    // Убираем пробелы-разделители тысяч из суммы перед парсингом
-    final rawAmount = subsidiyaAmount.text.trim().replaceAll(' ', '');
     selectedSubsidy.add(Subsidy(
       year: _selectedDate3?.year.toString() ?? "0",
       contractNumber: subsidiyaContract.text.trim(),
-      amount: double.tryParse(rawAmount) ?? 0.0,
+      amount: _num(subsidiyaAmount) ?? 0.0,
       direction: _selectedSubsidyType,
       efficiency: ref.read(switchEfficiency),
     ));
-    resetSubsudy();
-    notifyListeners();
+    _clearFieldError('subsidy');
+    resetSubsidy(ref);
   }
 
-  void resetSubsudy() {
+  void resetSubsidy(WidgetRef ref) {
     _selectedDate3 = null;
     subsidiyaContract.clear();
     subsidiyaAmount.clear();
     _selectedSubsidyType = null;
+    // Новая субсидия не наследует «samarali» прошлой.
+    ref.read(switchEfficiency.notifier).state = false;
+    _clearSheetError('sub_');
+    notifyListeners();
+  }
+
+  /// Индекс мевали майдона, который правится в шторке; null — добавление.
+  int? editingDetailIndex;
+
+  /// Новая мева — в конец списка, правка — на месте (фото слота остаётся).
+  void _putDetail(FruitArea fa) {
+    final i = editingDetailIndex;
+    if (i == null || i >= selectedDetails.length) {
+      _insertDetail(selectedDetails.length, fa);
+      return;
+    }
+    selectedDetails[i] = fa;
+    notifyListeners();
+  }
+
+  /// Заполняет шторку мевали майдоном [index] для правки. Справочники
+  /// догружаются уже при открытой шторке; закрыли её или выбрали другую
+  /// меву — результат загрузки не подставляем.
+  Future<void> prefillDetail(int index, WidgetRef ref) async {
+    if (index < 0 || index >= selectedDetails.length) return;
+    final fa = selectedDetails[index];
+    _resetFieldsInternal();
+    editingDetailIndex = index;
+    final iqtisodiy = fa.iqtisodiysamarasiz == true;
+    ref.read(switchIqtisodiy.notifier).state = iqtisodiy;
+    ref.read(switchFenced.notifier).state = !iqtisodiy && fa.fenced == true;
+    if (iqtisodiy) {
+      economicInefficientAreaController.text =
+          _fieldNum(fa.economicInefficientArea);
+    } else {
+      _selectedDate2 = plantedDateFromApi(
+          fa.plantedDate, int.tryParse(fa.plantedYear ?? ''));
+      cultivatedArea.text = _fieldNum(fa.area);
+      if (fa.weight != null) tonnaController.text = _fieldNum(fa.weight);
+      final parts = (fa.schema ?? '').split('X');
+      if (parts.length == 2) {
+        sxema1.text = parts[0].replaceAll('.', ',');
+        sxema2.text = parts[1].replaceAll('.', ',');
+      }
+    }
+    notifyListeners();
+
+    if (fruitList.isEmpty) await getFruit();
+    if (editingDetailIndex != index) return;
+    final fruit = fruitList.where((f) => f.id == fa.fruit).firstOrNull;
+    if (fruit == null) return;
+    selectedFruit = fruit;
+    await loadFruitDetails(fruit);
+    if (editingDetailIndex != index || selectedFruit != fruit) return;
+    selectedFruitVariety =
+        fruitVerityList.where((v) => v.id == fa.variety).firstOrNull;
+    selectedFruitRoot =
+        fruitRootList.where((r) => r.id == fa.rootstock).firstOrNull;
     notifyListeners();
   }
 
   void _resetFieldsInternal() {
+    editingDetailIndex = null;
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;
@@ -1164,6 +1597,7 @@ class DetailVM extends ChangeNotifier {
     sxema2.clear();
     tonnaController.clear();
     economicInefficientAreaController.clear();
+    _clearSheetError('sheet_');
     notifyListeners();
   }
 
@@ -1180,34 +1614,35 @@ class DetailVM extends ChangeNotifier {
     p.log('🔍 Loaded isSpecialUser: $_isSpecialUser');
   }
 
-  /// Показать диалог выбора источника изображения (Camera/Gallery)
+  /// Источник фото: обычным пользователям — сразу камера, специальным
+  /// — выбор «Kamera»/«Galereya».
   Future<void> showImagePicker(BuildContext context, int cardId) async {
-    // Загружаем информацию о пользователе перед показом диалога
     await loadUserInfo();
-
     if (!context.mounted) return;
+    if (!_isSpecialUser) {
+      await pickImage(
+          cardId: cardId, source: ImageSource.camera, context: context);
+      return;
+    }
 
     final ImageSource? source = await showModalBottomSheet<ImageSource>(
       context: context,
+      showDragHandle: true,
       builder: (context) {
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.camera_alt),
-                title: const Text('Camera'),
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Kameradan oliş'),
                 onTap: () => Navigator.pop(context, ImageSource.camera),
               ),
-              // Показываем опцию Gallery только для специальных пользователей
-              if (_isSpecialUser) ...[
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.photo_library),
-                  title: const Text('Gallery'),
-                  onTap: () => Navigator.pop(context, ImageSource.gallery),
-                ),
-              ],
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Galereyadan tanlaş'),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
             ],
           ),
         );
@@ -1273,55 +1708,9 @@ class DetailVM extends ChangeNotifier {
       if (isReservoir) {
         minPhotos += 1;
       }
-
-      debugPrint(
-          "📸 Minimum photos required: $minPhotos (base: 1, fruits: ${selectedDetails.length}, lalmi: ${selectedYerType == 1 ? 1 : 0}, ochiq maydon: ${emptyAreaValue > 0 ? 1 : 0}, tomchi: ${isTomchiEnabled ? 1 : 0}, shpaller: ${isShpaller ? 1 : 0}, suv havzasi: ${isReservoir ? 1 : 0})");
-    } else {
-      debugPrint(
-          "📸 Minimum photos required: $minPhotos (base: 1, fruits: ${selectedDetails.length}, lalmi: ${selectedYerType == 1 ? 1 : 0}, ochiq maydon: ${emptyAreaValue > 0 ? 1 : 0})");
     }
 
     return minPhotos;
-  }
-
-  /// Returns detailed explanation of photo requirements
-  String getPhotoRequirementDetails([WidgetRef? ref]) {
-    final details = <String>[];
-
-    details.add("• Asosiy plantatsiya: 1 ta rasm");
-
-    if (selectedDetails.isNotEmpty) {
-      details.add(
-          "• Mevalar (${selectedDetails.length} ta): ${selectedDetails.length} ta rasm");
-    }
-
-    if (selectedYerType == 1) {
-      details.add("• Lalmi (yaroqsiz) maydon: 1 ta rasm");
-    }
-
-    final emptyAreaValue = double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0;
-    if (emptyAreaValue > 0) {
-      details.add("• Ochiq maydon: 1 ta rasm");
-    }
-
-    if (ref != null) {
-      final isTomchiEnabled = ref.read(switchTomchi);
-      if (isTomchiEnabled) {
-        details.add("• Tomchilab sug'orish: 1 ta rasm");
-      }
-
-      final isShpaller = ref.read(switchTrellis);
-      if (isShpaller) {
-        details.add("• Shpaller: 1 ta rasm");
-      }
-
-      final isReservoir = ref.read(switchReservoir);
-      if (isReservoir) {
-        details.add("• Suv havzasi: 1 ta rasm");
-      }
-    }
-
-    return details.join('\n');
   }
 
   /// Возвращает описание того, что нужно сфотографировать для указанного индекса фото
@@ -1355,7 +1744,7 @@ class DetailVM extends ChangeNotifier {
     final emptyAreaValue = double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0;
     if (emptyAreaValue > 0) {
       if (index == currentIndex) {
-        return "Ochiq maydon";
+        return "Oçiq maydon";
       }
       currentIndex++;
     }
@@ -1365,7 +1754,7 @@ class DetailVM extends ChangeNotifier {
       final isTomchiEnabled = ref.read(switchTomchi);
       if (isTomchiEnabled) {
         if (index == currentIndex) {
-          return "Tomchilab sug'orish";
+          return "Tomçilab suğoriş";
         }
         currentIndex++;
       }
@@ -1374,7 +1763,7 @@ class DetailVM extends ChangeNotifier {
       final isShpaller = ref.read(switchTrellis);
       if (isShpaller) {
         if (index == currentIndex) {
-          return "Shpaller";
+          return "Şpaller";
         }
         currentIndex++;
       }
@@ -1390,7 +1779,33 @@ class DetailVM extends ChangeNotifier {
     }
 
     // Если индекс выходит за пределы требуемых фото, возвращаем общее описание
-    return "Qo'shimcha rasm";
+    return "Qöşimça rasm";
+  }
+
+  /// Android может выгрузить приложение, пока открыта камера: снимок
+  /// тогда отдаёт только retrieveLostData. Кладём его в слот, для которого
+  /// открывали камеру, иначе в первый пустой.
+  Future<void> _recoverLostPhoto(WidgetRef ref, int? slot) async {
+    lostPhotoRecovered = false;
+    if (!Platform.isAndroid) return;
+    try {
+      final lost = await _picker.retrieveLostData();
+      final file = lost.file;
+      if (lost.isEmpty ||
+          file == null ||
+          !Utils.isValidImageFormat(file.path)) {
+        return;
+      }
+      final target = (slot != null && _imageFiles[slot] == null)
+          ? slot
+          : firstMissingPhotoSlot(ref) ?? lastPhotoSlot + 1;
+      final stablePath = await UploadQueueStore.instance
+          .copyToStableDir(file.path, prefix: 'create_${target}_');
+      _imageFiles[target] = File(stablePath);
+      lostPhotoRecovered = true;
+    } catch (e) {
+      p.log("DetailVM: retrieveLostData failed: $e");
+    }
   }
 
   /// Основной метод для выбора изображения
@@ -1401,6 +1816,7 @@ class DetailVM extends ChangeNotifier {
   }) async {
     if (_isPickerActive) return;
     _isPickerActive = true;
+    _pendingPickSlot = cardId;
     try {
       final XFile? pickedFile = await _picker.pickImage(
         source: source,
@@ -1412,13 +1828,10 @@ class DetailVM extends ChangeNotifier {
 
       // Валидация формата изображения
       if (!Utils.isValidImageFormat(pickedFile.path)) {
-        final mountedContext = context;
-        if (mountedContext != null && mountedContext.mounted) {
-          Utils.fireTopSnackBar(
-            "Faqat JPEG yoki JPG formatidagi rasmlar qabul qilinadi",
-            design_colors.AppColors.error,
-            mountedContext,
-          );
+        if (context != null && context.mounted) {
+          AppSnackBar.error(context,
+              message:
+                  "Faqat JPEG yoki JPG formatidagi rasmlar qabul qilinadi");
         }
         return;
       }
@@ -1429,84 +1842,133 @@ class DetailVM extends ChangeNotifier {
       final stablePath = await UploadQueueStore.instance
           .copyToStableDir(pickedFile.path, prefix: 'create_${cardId}_');
       _imageFiles[cardId] = File(stablePath);
+      _clearFieldError('photos');
       notifyListeners();
+    } on PlatformException catch (e) {
+      // Без catch ошибка уходила в zone: тап по плитке молча не работал.
+      p.log("DetailVM: pickImage failed: ${e.code}");
+      if (context != null && context.mounted) {
+        AppSnackBar.error(context,
+            message: e.code.endsWith('access_denied')
+                ? "Kameraga ruxsat berilmagan. Sozlamalardan ruxsat bering"
+                : "Rasmni olib bölmadi. Qayta urinib köring");
+      }
+    } catch (e) {
+      p.log("DetailVM: pickImage failed: $e");
+      if (context != null && context.mounted) {
+        AppSnackBar.error(context,
+            message: "Rasmni olib bölmadi. Qayta urinib köring");
+      }
     } finally {
       _isPickerActive = false;
+      _pendingPickSlot = null;
     }
   }
+
+  /// Ошибки загрузки справочников — отдельно от ошибок сохранения.
+  String? fruitLoadError;
+  String? varietyLoadError;
+
+  static const _noReference =
+      "Röyxat yuklanmadi. Internetni tekşirib, qayta urinib köring";
 
   Future<void> getFruit() async {
     isLoading = true;
+    fruitLoadError = null;
     notifyListeners();
     try {
       final data = await _appRepositoryImpl.getFruits();
-      if (data == null) {
-        return;
-      } else {
-        try {
-          fruitList = fruitModelFromJson(data);
-        } catch (e) {
-          p.log("Ma'lumotlarni qayta ishlashda muammo yuzaga keldi: $e");
-        }
-      }
+      if (data != null) fruitList = fruitModelFromJson(data);
     } catch (e) {
-      l.e("$e");
+      l.e("getFruit: $e");
     } finally {
+      if (fruitList.isEmpty) fruitLoadError = _noReference;
       isLoading = false;
       notifyListeners();
     }
+    unawaited(_prefetchFruitDetails());
   }
 
-  Future<void> getFruitVerity({required String verity}) async {
-    isLoading2 = true;
-    notifyListeners();
-    try {
-      final data = await _appRepositoryImpl.getFruitsVerity(verity: verity);
-      if (data == null) {
-        return;
-      } else {
-        try {
-          fruitVerityList = fruitVarietyModelFromJson(data);
-        } catch (e) {
-          p.log("Malumotlarni Qayta ishlashda muammo yuzaga keldi");
-        }
+  static DateTime? _detailsPrefetchedAt;
+
+  /// Сорт обязателен, а без сети шторка берёт сорта/подвои только из
+  /// кеша. Поэтому при сети раз в 12 ч кешируем справочники всех мев —
+  /// по одной меве за раз, в фоне.
+  Future<void> _prefetchFruitDetails() async {
+    final last = _detailsPrefetchedAt;
+    if (fruitList.isEmpty ||
+        (last != null &&
+            DateTime.now().difference(last) < const Duration(hours: 12))) {
+      return;
+    }
+    // Метку ставим до await: повторный getFruit не запустит второй проход.
+    _detailsPrefetchedAt = DateTime.now();
+    if (!await NetworkUtils.hasInternetConnection()) {
+      _detailsPrefetchedAt = last;
+      return;
+    }
+    for (final fruit in List.of(fruitList)) {
+      try {
+        await Future.wait([
+          _appRepositoryImpl.getFruitsVerity(verity: fruit.id.toString()),
+          _appRepositoryImpl.getFruitsRootstocks(rootstocks: fruit.name),
+        ]);
+      } catch (e) {
+        l.e("prefetchFruitDetails: $e");
       }
-    } catch (e) {
-      l.e("$e");
-    } finally {
-      isLoading2 = false;
-      notifyListeners();
     }
   }
 
-  Future<void> getFruitRootstocks({required String rootstocks}) async {
+  /// Сорта и подвои выбранной мевы. Подвой необязателен — ошибка
+  /// показывается только для сортов.
+  Future<void> loadFruitDetails(FruitModel fruit) async {
+    fruitVerityList = [];
+    fruitRootList = [];
     isLoading2 = true;
+    varietyLoadError = null;
     notifyListeners();
+    List<FruitVarietyModel>? varieties;
+    List<FruitRootstocksModel> roots = [];
     try {
-      final data =
-          await _appRepositoryImpl.getFruitsRootstocks(rootstocks: rootstocks);
-      if (data == null) {
-        return;
-      } else {
-        // print("Fruit Rootstocks: $data _____");
-        try {
-          fruitRootList = fruitRootstocksModelFromJson(data);
-        } catch (e) {
-          debugPrint("Malumotlarni Qayta ishlashda muammo yuzaga keldi");
-        }
+      final results = await Future.wait([
+        _appRepositoryImpl.getFruitsVerity(verity: fruit.id.toString()),
+        _appRepositoryImpl.getFruitsRootstocks(rootstocks: fruit.name),
+      ]);
+      if (results[0] != null) {
+        varieties = fruitVarietyModelFromJson(results[0]!);
+      }
+      if (results[1] != null) {
+        roots = fruitRootstocksModelFromJson(results[1]!);
       }
     } catch (e) {
-      l.e("$e");
-    } finally {
-      isLoading2 = false;
-      notifyListeners();
+      l.e("loadFruitDetails: $e");
     }
+    // Пока грузилось, выбрали другую меву — ответ устарел (её загрузка
+    // сама снимет спиннер). Меву сбросили — спиннер снимаем здесь.
+    if (selectedFruit != fruit) {
+      if (selectedFruit == null) {
+        isLoading2 = false;
+        notifyListeners();
+      }
+      return;
+    }
+    fruitVerityList = varieties ?? [];
+    fruitRootList = roots;
+    if (varieties == null) {
+      varietyLoadError = _noReference;
+    } else if (varieties.isEmpty) {
+      varietyLoadError = "Bu meva uçun navlar topilmadi";
+    }
+    isLoading2 = false;
+    notifyListeners();
   }
 
   int? _selectedPlantationType;
   int? get selectedPlantationType => _selectedPlantationType;
   void setPlantationType(int? bogTuri) {
     _selectedPlantationType = bogTuri;
+    _clearFieldError('plantation_type');
+    _clearFieldError('type_choice');
     // Type-specific dropdowns (bog/uzum/issiqxona type + bog subtype) are
     // each shown only for their matching plantationType — switching away
     // must clear all of them, otherwise a stale selection from a
@@ -1528,6 +1990,7 @@ class DetailVM extends ChangeNotifier {
   int? get selectedBogType => _selectedBogType;
   void setBogType(int? bogType) {
     _selectedBogType = bogType;
+    _clearFieldError('type_choice');
     // Subtype-дропдаун виден в UI только при bogType == 1 (intensiv) —
     // переключение на любой другой bogType должно сбрасывать ранее
     // выбранный subtype, иначе он остаётся в payload невидимым для
@@ -1543,6 +2006,7 @@ class DetailVM extends ChangeNotifier {
   int? get selectedIssiqxonaType => _selectedIssiqxonaType;
   void setIssiqxonaType(int? issiqxonaType) {
     _selectedIssiqxonaType = issiqxonaType;
+    _clearFieldError('type_choice');
     notifyListeners();
   }
 
@@ -1550,6 +2014,7 @@ class DetailVM extends ChangeNotifier {
   int? get selectedUzumType => _selectedUzumType;
   void setUzumType(int? uzumType) {
     _selectedUzumType = uzumType;
+    _clearFieldError('type_choice');
     notifyListeners();
   }
 
@@ -1557,6 +2022,7 @@ class DetailVM extends ChangeNotifier {
   int? get selectedBogSubtype => _selectedBogSubtype;
   void setBogSubtype(int? bogSubtype) {
     _selectedBogSubtype = bogSubtype;
+    _clearFieldError('subtype');
     notifyListeners();
   }
 
@@ -1564,6 +2030,7 @@ class DetailVM extends ChangeNotifier {
   int? get selectedYerType => _selectedYerType;
   void setYerType(int? yerType) {
     _selectedYerType = yerType;
+    _clearFieldError('land_type');
     notifyListeners();
   }
 
@@ -1571,6 +2038,7 @@ class DetailVM extends ChangeNotifier {
   int? get selectedSubsidyType => _selectedSubsidyType;
   void setSubsidyType(int? subsidyType) {
     _selectedSubsidyType = subsidyType;
+    _clearFieldError('sub_type');
     notifyListeners();
   }
 
@@ -1645,11 +2113,12 @@ class DetailVM extends ChangeNotifier {
     selectedFruitVariety = null;
     selectedFruitRoot = null;
     selectedDetails = [];
-    selectedFruitVerityRoot = [];
     selectedSubsidy = [];
     konturNumbers = [];
     _imageFiles.clear();
-    erroredField = null;
+    _hiddenSlotPhotos.clear();
+    editingDetailIndex = null;
+    _resetErrors();
     errorMessage = null;
 
     _selectedPlantationType = null;
@@ -1659,6 +2128,7 @@ class DetailVM extends ChangeNotifier {
     _selectedBogSubtype = null;
     _selectedYerType = null;
     _selectedSubsidyType = null;
+    syncPhotoSlots(ref, shift: false);
 
     notifyListeners();
   }
@@ -1675,34 +2145,136 @@ class DetailVM extends ChangeNotifier {
     this.userLocation = userLocation;
     this.polygonArea = polygonArea;
     _collectedAt = collectedAt;
-    p.log("✅ DetailVM setValue: userLocation: $userLocation, "
-        "polygonArea: $polygonArea");
   }
 
-  void setTonna(String value) {
-    // Простое присвоение текста — controller сам обновляет TextField,
-    // notifyListeners() тут не нужен и без него не триггерит rebuild
-    // всей 1000+ строчной формы на каждый нажатый символ.
-    tonnaController.text = value;
+  /// Фото мев идут слотами 1..n после основного (см. getPhotoDescription):
+  /// при вставке/удалении мевы сдвигаем фото, чтобы подписи не съезжали.
+  void _shiftImages(int from, int delta) {
+    final moved = {
+      for (final e in _imageFiles.entries)
+        if (e.key >= from) e.key + delta: e.value,
+    };
+    _imageFiles.removeWhere((k, _) => k >= from);
+    _imageFiles.addAll(moved);
   }
 
-  void removeDetailAt(int index) {
-    if (index < selectedDetails.length) {
-      selectedDetails.removeAt(index);
+  // Условные слоты фото после мев (порядок — как в getPhotoDescription):
+  // какие сейчас показаны и фото скрытых слотов.
+  final Map<String, bool> _photoSlotOn = {};
+  final Map<String, File> _hiddenSlotPhotos = {};
+
+  /// Вызывать после смены yer turi, ochiq maydon и свитчей tomchi/
+  /// shpaller/suv havzasi: появился или исчез слот — сдвигаем фото после
+  /// него, иначе снимок «Shpaller» подпишется как «Tomchilab sug'orish».
+  /// Фото исчезнувшего слота откладываем и возвращаем вместе со слотом.
+  /// [shift] = false — только запомнить состояние (черновик, сброс).
+  void syncPhotoSlots(WidgetRef ref, {bool shift = true}) {
+    final want = {
+      'lalmi': selectedYerType == 1,
+      'ochiq': (double.tryParse(_norm(emptyArea.text.trim())) ?? 0) > 0,
+      'tomchi': ref.read(switchTomchi),
+      'shpaller': ref.read(switchTrellis),
+      'suv': ref.read(switchReservoir),
+    };
+    var slot = 1 + selectedDetails.length;
+    for (final MapEntry(key: tag, value: on) in want.entries) {
+      if (shift && on != (_photoSlotOn[tag] ?? false)) {
+        if (on) {
+          _shiftImages(slot, 1);
+          final photo = _hiddenSlotPhotos.remove(tag);
+          if (photo != null) _imageFiles[slot] = photo;
+        } else {
+          final photo = _imageFiles.remove(slot);
+          if (photo != null) _hiddenSlotPhotos[tag] = photo;
+          _shiftImages(slot + 1, -1);
+        }
+      }
+      _photoSlotOn[tag] = on;
+      if (on) slot++;
     }
-    if (index < selectedFruitVerityRoot.length) {
-      selectedFruitVerityRoot.removeAt(index);
-    }
+    if (shift) notifyListeners();
+  }
+
+  void _insertDetail(int index, FruitArea fa) {
+    _clearFieldError('fruit');
+    _shiftImages(1 + index, 1);
+    selectedDetails.insert(index, fa);
     notifyListeners();
   }
 
-  void removeSubsidy(int index) {
-    selectedSubsidy.removeAt(index);
+  /// Удаляет мевали майдон вместе с его фото; возвращает функцию отмены.
+  VoidCallback? removeDetailAt(int index) {
+    if (index < 0 || index >= selectedDetails.length) return null;
+    final fa = selectedDetails.removeAt(index);
+    final photo = _imageFiles.remove(1 + index);
+    _shiftImages(2 + index, -1);
     notifyListeners();
+    return () {
+      _insertDetail(index, fa);
+      if (photo != null) _imageFiles[1 + index] = photo;
+      notifyListeners();
+    };
+  }
+
+  /// Удаляет субсидию; возвращает функцию отмены.
+  VoidCallback? removeSubsidy(int index) {
+    if (index < 0 || index >= selectedSubsidy.length) return null;
+    final item = selectedSubsidy.removeAt(index);
+    notifyListeners();
+    return () {
+      selectedSubsidy.insert(index.clamp(0, selectedSubsidy.length), item);
+      notifyListeners();
+    };
+  }
+
+  /// Есть ли что терять при выходе с формы.
+  bool hasChanges(WidgetRef ref) {
+    final controllers = [
+      notUsableArea,
+      emptyArea,
+      dealNumberController,
+      resolutionNumberController,
+      konturInputController,
+      tomchiSystemsArea,
+      tomchiSystemsCount,
+      investmentMahhalliyAmount,
+      investmentXorijiyAmount,
+      trellisTemirInstalledArea,
+      trellisTemirCount,
+      trellisBetonInstalledArea,
+      trellisBetonCount,
+      commentsController,
+      ...reservoirsBetonliVolumes,
+      ...reservoirsQoplamaliVolumes,
+    ];
+    final switches = [
+      switchTomchi,
+      switchIsFertile,
+      switchSubsidiya,
+      switchTrellis,
+      switchReservoir,
+      switchInvestmentXorjiy,
+      switchInvestmentMahhalliy,
+    ];
+    return controllers.any((c) => c.text.trim().isNotEmpty) ||
+        switches.any((s) => ref.read(s)) ||
+        _selectedDate != null ||
+        unumdorlikValue != 50 ||
+        _selectedPlantationType != null ||
+        _selectedYerType != null ||
+        dealDate != null ||
+        resolutionDate != null ||
+        dealFilePath != null ||
+        resolutionFilePath != null ||
+        konturNumbers.isNotEmpty ||
+        selectedDetails.isNotEmpty ||
+        selectedSubsidy.isNotEmpty ||
+        _imageFiles.isNotEmpty;
   }
 
   void setFruitVariety(FruitVarietyModel? fruitVariety) {
     selectedFruitVariety = fruitVariety;
+    _clearFieldError('sheet_variety');
     notifyListeners();
   }
 
@@ -1713,16 +2285,19 @@ class DetailVM extends ChangeNotifier {
 
   void setFruit(FruitModel? fruit) {
     selectedFruit = fruit;
+    _clearFieldError('sheet_fruit');
     notifyListeners();
   }
 
   void setSelectedDate(DateTime date) {
     _selectedDate = date;
+    _clearFieldError('date');
     notifyListeners();
   }
 
   void setSelectedDate2(DateTime date) {
     _selectedDate2 = date;
+    _clearFieldError('sheet_date');
     notifyListeners();
   }
 
@@ -1733,55 +2308,26 @@ class DetailVM extends ChangeNotifier {
 
   void setSelectedDate3(DateTime date) {
     _selectedDate3 = date;
+    _clearFieldError('sub_year');
     notifyListeners();
   }
 
-  void setNotUsableArea(String value) {
-    String cleaned = _onlyDigitsDot(_norm(value.replaceAll('-', '')));
-    final dot = cleaned.indexOf('.');
-    if (dot != -1) {
-      final before = cleaned.substring(0, dot + 1);
-      final after = cleaned.substring(dot + 1).replaceAll('.', '');
-      cleaned = before + after;
-    }
-    notUsableArea.value = TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
+  // Маску держит decimalFormatter поля: здесь только снять ошибку и
+  // пересчитать итог площади (без правки text — курсор не прыгает).
+  void setNotUsableArea(String _) {
+    _clearFieldError('not_usable_area');
     notifyListeners();
   }
 
-  void setEmptyArea(String value) {
-    String cleaned = _onlyDigitsDot(_norm(value.replaceAll('-', '')));
-    final dot = cleaned.indexOf('.');
-    if (dot != -1) {
-      final before = cleaned.substring(0, dot + 1);
-      final after = cleaned.substring(dot + 1).replaceAll('.', '');
-      cleaned = before + after;
-    }
-    emptyArea.value = TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
-    notifyListeners();
+  /// «Oçiq maydon» > 0 добавляет слот фото — syncPhotoSlots уведомляет.
+  void setEmptyArea(WidgetRef ref) {
+    _clearFieldError('empty_area');
+    syncPhotoSlots(ref);
   }
 
-  void setEconomicInefficientArea(String value) {
-    String cleaned = _onlyDigitsDot(_norm(value.replaceAll('-', '')));
-    final dot = cleaned.indexOf('.');
-    if (dot != -1) {
-      final before = cleaned.substring(0, dot + 1);
-      final after = cleaned.substring(dot + 1).replaceAll('.', '');
-      cleaned = before + after;
-    }
-    economicInefficientAreaController.value = TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
-    notifyListeners();
-  }
-
-  double getTotalArea(WidgetRef ref) {
+  /// [includePending] — прибавить меву, которая ещё заполняется в шторке
+  /// (только для итога в самой шторке: смахнутая шторка оставляет поля).
+  double getTotalArea(WidgetRef ref, {bool includePending = false}) {
     // empty_area
     final empty = double.tryParse(emptyArea.text.replaceAll(',', '.')) ?? 0.0;
 
@@ -1789,9 +2335,15 @@ class DetailVM extends ChangeNotifier {
     final notUsable =
         double.tryParse(notUsableArea.text.replaceAll(',', '.')) ?? 0.0;
 
+    // Правка в шторке: старые значения мевы заменяет то, что в полях.
+    final details = [
+      for (var i = 0; i < selectedDetails.length; i++)
+        if (!includePending || i != editingDetailIndex) selectedDetails[i],
+    ];
+
     // economic_inefficient_area (сумма всех экономически неэффективных площадей)
     double economicInefficient = 0.0;
-    for (final fruitArea in selectedDetails) {
+    for (final fruitArea in details) {
       if (fruitArea.iqtisodiysamarasiz == true) {
         economicInefficient += fruitArea.economicInefficientArea ?? 0.0;
       }
@@ -1799,10 +2351,14 @@ class DetailVM extends ChangeNotifier {
 
     // planted_area (сумма всех обычных площадей)
     double planted = 0.0;
-    for (final fruitArea in selectedDetails) {
+    for (final fruitArea in details) {
       if (fruitArea.iqtisodiysamarasiz == false) {
         planted += fruitArea.area ?? 0.0;
       }
+    }
+
+    if (!includePending) {
+      return empty + notUsable + economicInefficient + planted;
     }
 
     // Добавляем текущий фрукт, если он заполняется
@@ -1819,69 +2375,14 @@ class DetailVM extends ChangeNotifier {
     return empty + notUsable + economicInefficient + planted;
   }
 
-  void setTomchiSystemsCount(String value) {
-    tomchiSystemsCount.text = value;
-  }
-
-  void setTomchiSystemsArea(String value) {
-    tomchiSystemsArea.text = value;
-  }
-
   void setUnumdorlikValue(double value) {
-    unumdorlikValue = value;
+    unumdorlikValue = value.roundToDouble().clamp(1, 100);
     notifyListeners();
   }
 
-  void setSubsidiyaConract(String value) {
-    subsidiyaContract.text = value;
-  }
-
-  void setSubsidiyaAmount(String value) {
-    subsidiyaAmount.text = value;
-  }
-
-  void setTrellisTemirInstalledArea(String value) {
-    trellisTemirInstalledArea.text = value;
-  }
-
-  void setTrellisBetonInstalledArea(String value) {
-    trellisBetonInstalledArea.text = value;
-  }
-
-  void setTrellisTemirCount(String value) {
-    trellisTemirCount.text = value;
-  }
-
-  void setTrellisBetonCount(String value) {
-    trellisBetonCount.text = value;
-  }
-
-  void setInvestmentMahhalliyAmount(String value) {
-    investmentMahhalliyAmount.text = value;
-  }
-
-  void setInvestmentXorijiyAmount(String value) {
-    investmentXorijiyAmount.text = value;
-  }
-
-  void setCultivatedArea(String value) {
-    cultivatedArea.text = value;
+  /// Поле площади в шторке мевы: снять ошибку, пересчитать итог.
+  void onSheetAreaChanged(String field) {
+    _clearFieldError(field);
     notifyListeners();
-  }
-
-  void setSxema1(String value) {
-    sxema1.text = value;
-  }
-
-  void setSxema2(String value) {
-    sxema2.text = value;
-  }
-
-  void setReservoirQoplamaliVolume(String value) {
-    reservoirsQoplamaliVolume.text = value;
-  }
-
-  void setReservoirsBetonliVolume(String value) {
-    reservoirsBetonliVolume.text = value;
   }
 }

@@ -1,218 +1,217 @@
 import 'package:agro_employee_public/src/feature/edit/vm/edit_vm.dart';
 import 'package:flutter/material.dart';
+import '../../../detail_page/view/widgets/form_style.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../../localization/app_strings.dart';
-import '../../../../core/utils/thousands_separator_input_formatter.dart';
 import '../../../../core/widgets/year_wheel_picker.dart';
 import '../../../detail_page/view/widgets/detail_dropdown_widget.dart';
 import '../../../detail_page/view/widgets/detail_text_fild_widget.dart';
 import '../../../detail_page/view/widgets/switch_card_widget.dart';
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
+import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
-import 'package:agro_employee_public/design_system/tokens/typography.dart';
-import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import '../../../../core/utils/thousands_separator_input_formatter.dart';
 
-class EditSubsidyBottomShit extends ConsumerWidget {
+/// «Subsidiya qöşiş» в форме правки: перед открытием и после закрытия
+/// шторки (кнопкой или смахиванием) форма субсидии сбрасывается.
+class EditSubsidyAddRow extends ConsumerWidget {
+  final EditVM viewModel;
+  const EditSubsidyAddRow({super.key, required this.viewModel});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: FormAddRow(
+        label: "Subsidiya qöşiş",
+        inset: 0,
+        onPressed: () {
+          viewModel.resetSubsudy(ref);
+          showFormSheet(
+                  context, (_) => EditSubsidyBottomShit(viewModel: viewModel))
+              .whenComplete(() {
+            if (context.mounted) viewModel.resetSubsudy(ref);
+          });
+        },
+      ),
+    );
+  }
+}
+
+class EditSubsidyBottomShit extends ConsumerStatefulWidget {
   final EditVM viewModel;
 
   const EditSubsidyBottomShit({super.key, required this.viewModel});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<EditSubsidyBottomShit> createState() =>
+      _EditSubsidyBottomShitState();
+}
+
+class _EditSubsidyBottomShitState extends ConsumerState<EditSubsidyBottomShit> {
+  final _money = <TextInputFormatter>[ThousandsSeparatorInputFormatter()];
+
+  /// Поле с ошибкой проверки и её текст — показываются под полем.
+  (String, String)? _error;
+
+  String? _errorFor(String field) => _error?.$1 == field ? _error!.$2 : null;
+
+  void _clearError([Object? _]) {
+    if (_error != null) setState(() => _error = null);
+  }
+
+  final _fieldKeys = <String, GlobalKey>{};
+  GlobalKey _key(String field) => _fieldKeys.putIfAbsent(field, GlobalKey.new);
+
+  /// Поле с ошибкой может быть за краем шторки (клавиатура, textScale).
+  void _scrollToError(String field) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _fieldKeys[field]?.currentContext;
+      if (ctx == null || !mounted) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration: AppMotion.of(context, AppMotion.normal),
+        curve: AppMotion.easeOut,
+        alignment: 0.2,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final vm = ref.watch(editVm);
     final isEfficiency = ref.watch(switchEfficiency);
-    final textStyle = AppTypography.headlineMedium(context).copyWith(
-      fontSize: 16.sp,
-      fontWeight: FontWeight.w600,
-      color: design_colors.AppColors.darkTextPrimary,
-    );
 
     // Получаем текущий год из контроллера для year wheel picker
-    final yearText = vm.subsidiyaYear.text.trim();
-    final currentSelectedYear = int.tryParse(yearText);
+    final currentSelectedYear = int.tryParse(vm.subsidiyaYear.text.trim());
 
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return Container(
+    return Padding(
       padding: EdgeInsets.only(
-        left: AppSpacing.lg,
-        right: AppSpacing.lg,
-        top: AppSpacing.lg,
-        bottom: (MediaQuery.of(context).padding.bottom > 0
-                ? MediaQuery.of(context).padding.bottom
-                : AppSpacing.lg) +
-            AppSpacing.md,
+        left: AppSpacing.screenPadding,
+        right: AppSpacing.screenPadding,
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
       ),
-      decoration: BoxDecoration(
-        color: design_colors.AppColors.darkSurface,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(AppRadii.modal),
-          topRight: Radius.circular(AppRadii.modal),
-        ),
-      ),
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-          Text("Subsidiya qo`shish va to`ldirish", style: textStyle),
-          SizedBox(height: AppSpacing.lg.h),
-          // Год — выбор колёсиком
-          YearWheelPicker(
-            label: "Subsidiya ajratilgan yil",
-            hint: "Yilni tanlang",
-            selectedYear: currentSelectedYear,
-            onYearSelected: (year) {
-              vm.setSubsidiya(year.toString());
-            },
-          ),
-          CustomTextFieldWithLabel(
-            controller: vm.subsidiyaContract,
-            onTextChanged: vm.setSubsidiyaContract,
-            hintText: "subsidiya shartnoma raqami kiriting",
-            label: "Subsidiya shartnoma raqami",
-          ),
-          CustomTextFieldWithLabel(
-            controller: vm.subsidiyaAmount,
-            onTextChanged: vm.setSubsidiyaAmount,
-            hintText: "ajratilgan subsidiya miqdori",
-            keyboardType: TextInputType.number,
-            label: "Ajratilgan subsidiya miqdori",
-            suffixText: "so'm",
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              ThousandsSeparatorInputFormatter(),
-            ],
-          ),
-          DropdownWithLabel(
-            items: AppLocalizedMaps.subsidyTypes,
-            hint: "subsidiya ajratilgan yo`nalish kiriting",
-            selectedValue: vm.selectedEnergy,
-            label: "Subsidiya ajratilgan yo`nalish",
-            onChanged: (value) {
-              vm.setEnergy(value);
-            },
-          ),
-          SizedBox(height: AppSpacing.lg.h),
-          CustomSwitchCard(
-            label: "Subsidiya samaradormi",
-            switchValue: isEfficiency,
-            onChanged: (value) {
-              ref.read(switchEfficiency.notifier).state = value;
-            },
-          ),
-          SizedBox(height: AppSpacing.lg.h),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              Expanded(
-                child: FilledButton.tonal(
-                  onPressed: () {
-                    vm.resetSubsudy();
-                    Navigator.pop(context);
-                  },
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.md,
-                    ),
-                    backgroundColor: Colors.red.withValues(alpha: 0.15),
-                    foregroundColor: Colors.red,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SheetHeader("Subsidiya qöşiş va töldiriş"),
+                  // Год — выбор колёсиком
+                  YearWheelPicker(
+                    key: _key('year'),
+                    label: "Subsidiya ajratilgan yil",
+                    required: true,
+                    hint: "Yilni tanlang",
+                    selectedYear: currentSelectedYear,
+                    onYearSelected: (year) {
+                      _clearError();
+                      vm.setSubsidiya(year.toString());
+                    },
+                    errorText: _errorFor('year'),
                   ),
-                  child: Text(
-                    "Bekor qilish",
-                    style: AppTypography.labelLarge(context).copyWith(
-                      color: Colors.red,
-                    ),
+                  CustomTextFieldWithLabel(
+                    key: _key('contract'),
+                    controller: vm.subsidiyaContract,
+                    onTextChanged: _clearError,
+                    hintText: "Raqamni kiriting",
+                    label: "Subsidiya şartnoma raqami",
+                    required: true,
+                    errorText: _errorFor('contract'),
+                    maxLength: 50,
+                    textCapitalization: TextCapitalization.characters,
                   ),
-                ),
+                  CustomTextFieldWithLabel(
+                    key: _key('amount'),
+                    controller: vm.subsidiyaAmount,
+                    onTextChanged: _clearError,
+                    hintText: "Miqdorni kiriting",
+                    keyboardType: TextInputType.number,
+                    label: "Ajratilgan subsidiya miqdori",
+                    required: true,
+                    suffixText: "söm",
+                    errorText: _errorFor('amount'),
+                    // 15 цифр + разделители, как в create.
+                    maxLength: 19,
+                    inputFormatters: _money,
+                  ),
+                  DropdownWithLabel(
+                    key: _key('direction'),
+                    items: AppLocalizedMaps.subsidyTypes,
+                    hint: "Tanlang",
+                    selectedValue: vm.selectedEnergy,
+                    label: "Subsidiya ajratilgan yönaliş",
+                    required: true,
+                    errorText: _errorFor('direction'),
+                    onChanged: (value) {
+                      _clearError();
+                      vm.setEnergy(value);
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  CustomSwitchCard(
+                    label: "Subsidiya samaradormi?",
+                    switchValue: isEfficiency,
+                    onChanged: (value) {
+                      ref.read(switchEfficiency.notifier).state = value;
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () {
-                    final errorMessage = _validate(vm);
-                    if (errorMessage != null) {
-                      _showError(context, errorMessage);
-                      return;
-                    }
-                    vm.addSubsidiyaList(ref);
-                    Navigator.pop(context);
-                  },
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.md,
-                    ),
-                    backgroundColor: design_colors.AppColors.accentGreen,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: Text(
-                    "Qo'shish",
-                    style: AppTypography.labelLarge(context).copyWith(
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
+          ),
+          SheetActions(
+            confirmLabel: AppStrings.buttonAdd,
+            onCancel: () => Navigator.pop(context),
+            onConfirm: () {
+              final error = _validate(vm);
+              if (error != null) {
+                HapticFeedback.heavyImpact();
+                setState(() => _error = error);
+                _scrollToError(error.$1);
+                SemanticsService.sendAnnouncement(
+                    View.of(context), error.$2, Directionality.of(context));
+                return;
+              }
+              HapticFeedback.lightImpact();
+              vm.addSubsidiyaList(ref);
+              Navigator.pop(context);
+            },
           ),
         ],
-      ),
       ),
     );
   }
 
-  String? _validate(EditVM vm) {
+  (String, String)? _validate(EditVM vm) {
     if (vm.subsidiyaYear.text.trim().isEmpty) {
-      return "Subsidiya ajratilgan yilni kiriting";
+      return ('year', "Subsidiya ajratilgan yilni tanlang");
     }
-    if (vm.subsidiyaContract.text.trim().isEmpty) {
-      return "Subsidiya shartnoma raqamini kiriting";
+    final contractNum = vm.subsidiyaContract.text.trim().toUpperCase();
+    if (contractNum.isEmpty) {
+      return ('contract', "Subsidiya şartnoma raqamini kiriting");
     }
-    // Проверка дубликата номера договора
-    final contractNum = vm.subsidiyaContract.text.trim();
-    final hasDuplicate = vm.selectedEditSubsidy.any(
-      (s) => s.contractNumber == contractNum,
-    );
-    if (hasDuplicate) {
-      return "Bu shartnoma raqami allaqachon qo'shilgan. Shartnoma raqami bir xil bo'lishi mumkin emas";
+    if (vm.selectedEditSubsidy.any(
+        (s) => (s.contractNumber ?? '').trim().toUpperCase() == contractNum)) {
+      return ('contract', "Bu şartnoma raqami allaqaçon qöşilgan");
     }
-    if (vm.subsidiyaAmount.text.trim().isEmpty) {
-      return "Ajratilgan subsidiya miqdorini kiriting";
+    final amount = int.tryParse(
+            vm.subsidiyaAmount.text.replaceAll(RegExp(r'[^0-9]'), '')) ??
+        0;
+    if (amount <= 0) {
+      return ('amount', "Ajratilgan subsidiya miqdorini kiriting");
     }
     if (vm.selectedEnergy == null) {
-      return "Subsidiya turini tanlang";
+      return ('direction', "Subsidiya yönalişini tanlang");
     }
     return null;
-  }
-
-  void _showError(BuildContext context, String message) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: design_colors.AppColors.darkSurfaceVariant,
-        title: Text(
-          "Xatolik",
-          style: AppTypography.headlineMedium(context).copyWith(
-            color: design_colors.AppColors.darkTextPrimary,
-          ),
-        ),
-        content: Text(
-          message,
-          style: AppTypography.bodyMedium(context).copyWith(
-            color: design_colors.AppColors.darkTextSecondary,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("OK"),
-          ),
-        ],
-      ),
-    );
   }
 }

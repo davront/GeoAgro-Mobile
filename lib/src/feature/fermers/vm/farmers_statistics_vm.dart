@@ -19,13 +19,13 @@ extension PlantationStatusX on PlantationStatus {
   String get labelUz {
     switch (this) {
       case PlantationStatus.all:
-        return "Barchasi";
+        return "Barçasi";
       case PlantationStatus.approved:
         return "Tasdiqlangan";
       case PlantationStatus.rejected:
         return "Rad etilgan";
       case PlantationStatus.pending:
-        return "Ko'rib chiqilmoqda";
+        return "Körib çiqilmoqda";
     }
   }
 }
@@ -41,6 +41,13 @@ class FarmersStatisticsVm extends ChangeNotifier {
   int? totalCount;
   bool hasMore = false;
   bool isLoadingMore = false;
+
+  /// Ошибка догрузки страницы: список остаётся, внизу — «Qayta urinish».
+  /// Пока не null, догрузка при скролле не идёт.
+  String? loadMoreError;
+
+  /// Растёт с каждым запросом списка: ответ на старый фильтр отбрасывается.
+  int _generation = 0;
   int? districtId;
   int? regionId;
   int? _defaultDistrictId;
@@ -54,6 +61,10 @@ class FarmersStatisticsVm extends ChangeNotifier {
   bool isSearching = false;
   List<FarmerModel>? searchResults;
   String? searchErrorMessage;
+
+  /// Растёт при новом поиске, очистке и правке текста: ответ на старый
+  /// запрос отбрасывается.
+  int _searchGen = 0;
 
   /// Статистика только по своему району (не по всему региону) — сервер
   /// отдаёт разбивку по всем районам региона, здесь оставляем только тот,
@@ -84,6 +95,25 @@ class FarmersStatisticsVm extends ChangeNotifier {
     fetchStatistics();
   }
 
+  /// Выбран регион, а не «свой район» по умолчанию.
+  bool get isRegionFiltered =>
+      regionId != _defaultRegionId || districtId != _defaultDistrictId;
+
+  bool get hasActiveFilters =>
+      selectedStatus != PlantationStatus.all ||
+      plantedMonth != null ||
+      isRegionFiltered;
+
+  void resetFilters() {
+    selectedStatus = PlantationStatus.all;
+    plantedMonth = null;
+    regionId = _defaultRegionId;
+    districtId = _defaultDistrictId;
+    fetchStatistics();
+  }
+
+  /// null — свой район (по умолчанию). Запроса «все регионы» у API нет:
+  /// без region/district сервер не отдаёт статистику.
   void setRegion(int? id) {
     if (id == null) {
       regionId = _defaultRegionId;
@@ -97,86 +127,65 @@ class FarmersStatisticsVm extends ChangeNotifier {
 
   /// Инициализация (вызывается вручную при открытии страницы)
   Future<void> initialize() async {
-    if (_isDisposed) {
-      debugPrint(
-          "📊 FarmersStatisticsVM: initialize() called but already disposed");
-      return;
-    }
-
-    debugPrint("📊 FarmersStatisticsVM: initialize() called");
-    if (districtId != null && statistics != null) {
-      debugPrint("📊 FarmersStatisticsVM: Already initialized, skipping");
-      return;
-    }
+    if (_isDisposed || (districtId != null && statistics != null)) return;
     isLoading = true;
     _safeNotifyListeners();
-    debugPrint("📊 FarmersStatisticsVM: Getting district/region IDs...");
     await _getDistrictAndRegionIds();
-
-    if (_isDisposed) {
-      debugPrint(
-          "📊 FarmersStatisticsVM: Disposed after _getDistrictId, aborting");
-      return;
-    }
+    if (_isDisposed) return;
 
     if (districtId != null || regionId != null) {
-      debugPrint(
-          "📊 FarmersStatisticsVM: IDs found: districtId=$districtId, regionId=$regionId");
       await fetchStatistics();
       unawaited(fetchMyDistrictStat());
     } else {
-      debugPrint("❌ FarmersStatisticsVM: District/Region IDs not found");
-      if (!_isDisposed) {
-        errorMessage = "Hudud ma'lumoti topilmadi";
-        isLoading = false;
-        _safeNotifyListeners();
-      }
+      // Без сети это не «нет района» — показываем причину.
+      errorMessage =
+          AppRepositoryImpl.lastErrorMessage ?? "Hudud maʼlumoti topilmadi";
+      isLoading = false;
+      _safeNotifyListeners();
     }
   }
 
   Future<void> _getDistrictAndRegionIds() async {
     try {
-      debugPrint("📊 FarmersStatisticsVM: Calling getUserInfo API...");
+      AppRepositoryImpl.lastErrorMessage = null;
       final userInfoData = await _appRepositoryImpl.getUserInfo();
       if (userInfoData != null) {
-        debugPrint("📊 FarmersStatisticsVM: getUserInfo response received");
         final userInfo = jsonDecode(userInfoData);
         districtId = userInfo['district_id'];
         regionId = userInfo['region_id'];
         _defaultDistrictId = districtId;
         _defaultRegionId = regionId;
-        debugPrint(
-            "📊 FarmersStatisticsVM: District ID extracted: $districtId");
-        debugPrint("📊 FarmersStatisticsVM: Region ID extracted: $regionId");
-      } else {
-        debugPrint("❌ FarmersStatisticsVM: getUserInfo returned null");
       }
     } catch (e) {
-      debugPrint(
-          "❌ FarmersStatisticsVM: Error getting district/region IDs: $e");
+      log("FarmersStatisticsVM: user info: $e");
     }
   }
 
-  Future<void> fetchStatistics() async {
+  /// [silent] — обновление жестом: данные не прячутся под скелетон, а
+  /// ошибка не заменяет их экраном ошибки, а возвращается (тост).
+  Future<String?> fetchStatistics({bool silent = false}) async {
     if (_isDisposed) {
-      debugPrint(
-          "📊 FarmersStatisticsVM: fetchStatistics() called but already disposed");
-      return;
+      return null;
     }
 
     if (districtId == null && regionId == null) {
-      debugPrint(
-          "❌ FarmersStatisticsVM: Cannot fetch statistics - both districtId and regionId are null");
-      return;
+      return null;
     }
 
-    errorMessage = null;
-    isLoading = true;
+    // Пока идёт полная загрузка, тихий запрос её перебьёт (gen) — значит
+    // снимать скелетон должен он.
+    silent = silent && !isLoading && statistics != null && errorMessage == null;
+    final gen = ++_generation;
+    String? error;
+    loadMoreError = null;
+    if (!silent) {
+      errorMessage = null;
+      isLoading = true;
+    }
     _safeNotifyListeners();
 
     try {
-      debugPrint(
-          "📊 FarmersStatisticsVM: Fetching statistics for districtId=$districtId, regionId=$regionId, status=${selectedStatus.param}");
+      AppRepositoryImpl.lastErrorMessage = null;
       final data = await _appRepositoryImpl.getFarmersStatistics(
         districtId: districtId,
         regionId: regionId,
@@ -184,52 +193,37 @@ class FarmersStatisticsVm extends ChangeNotifier {
         plantedMonth: plantedMonth,
       );
 
-      if (_isDisposed) {
-        debugPrint(
-            "📊 FarmersStatisticsVM: Disposed after getFarmersStatistics, aborting");
-        return;
-      }
+      if (_isDisposed || gen != _generation) return null;
 
       if (data == null) {
-        debugPrint("❌ FarmersStatisticsVM: getFarmersStatistics returned null");
-        if (!_isDisposed) {
-          errorMessage = AppRepositoryImpl.lastErrorMessage ??
-              "Server bilan bog'liq xatolik yuzaga keldi.";
-        }
+        error = AppRepositoryImpl.lastErrorMessage ??
+            "Server bilan boğliq xatolik yuzaga keldi.";
       } else {
-        debugPrint("✅ FarmersStatisticsVM: Statistics data received");
         try {
           final page = _parsePage(data);
           statistics = page.items;
           totalCount = page.count;
           hasMore = page.hasMore;
-          debugPrint(
-              "✅ FarmersStatisticsVM: Parsed ${statistics?.length ?? 0} of $totalCount farmers");
         } catch (jsonError) {
-          debugPrint("❌ FarmersStatisticsVM: JSON Parsing Error: $jsonError");
-          debugPrint("Raw data: $data");
-          if (!_isDisposed) {
-            errorMessage = "Ma'lumotlarni qayta ishlashda xatolik yuz berdi.";
-          }
+          log("FarmersStatisticsVM: parse: $jsonError");
+          error = "Maʼlumotlarni qayta işlaşda xatolik yuz berdi.";
         }
       }
     } catch (e) {
-      debugPrint("❌ FarmersStatisticsVM: Error fetching statistics: $e");
-      if (!_isDisposed) {
-        errorMessage = DioErrorUtils.messageFromAny(e);
-      }
-    } finally {
-      if (!_isDisposed) {
-        isLoading = false;
-        _safeNotifyListeners();
-        debugPrint("📊 FarmersStatisticsVM: fetchStatistics completed");
-      }
+      if (_isDisposed || gen != _generation) return null;
+      error = DioErrorUtils.messageFromAny(e);
     }
+    if (!silent) {
+      errorMessage = error;
+      isLoading = false;
+    }
+    _safeNotifyListeners();
+    return silent ? error : null;
   }
 
   /// Подгружает следующую страницу списка (вызывается при прокрутке к
-  /// концу). Ошибка не сбрасывает уже загруженное — следующий скролл
-  /// попробует снова.
+  /// концу). Ошибка не сбрасывает уже загруженное — её показывает строка
+  /// с повтором под списком.
   Future<void> loadMore() async {
     final loaded = statistics;
     if (_isDisposed ||
@@ -240,8 +234,10 @@ class FarmersStatisticsVm extends ChangeNotifier {
       return;
     }
     isLoadingMore = true;
+    loadMoreError = null;
     _safeNotifyListeners();
     try {
+      AppRepositoryImpl.lastErrorMessage = null;
       final data = await _appRepositoryImpl.getFarmersStatistics(
         districtId: districtId,
         regionId: regionId,
@@ -249,15 +245,22 @@ class FarmersStatisticsVm extends ChangeNotifier {
         plantedMonth: plantedMonth,
         offset: loaded.length,
       );
-      if (_isDisposed || data == null) return;
+      if (_isDisposed) return;
       // Фильтр сменился, пока шёл запрос, — страница от старой выборки.
       if (!identical(loaded, statistics)) return;
+      if (data == null) {
+        loadMoreError = AppRepositoryImpl.lastErrorMessage ??
+            "Server bilan boğliq xatolik yuzaga keldi.";
+        return;
+      }
       final page = _parsePage(data);
       statistics = [...loaded, ...page.items];
       totalCount = page.count ?? totalCount;
       hasMore = page.hasMore;
     } catch (e) {
-      debugPrint("❌ FarmersStatisticsVM: loadMore failed: $e");
+      if (identical(loaded, statistics)) {
+        loadMoreError = DioErrorUtils.messageFromAny(e);
+      }
     } finally {
       if (!_isDisposed) {
         isLoadingMore = false;
@@ -308,7 +311,7 @@ class FarmersStatisticsVm extends ChangeNotifier {
       }
       myDistrictStat = found;
     } catch (e) {
-      debugPrint("❌ FarmersStatisticsVM: fetchMyDistrictStat failed: $e");
+      log("FarmersStatisticsVM: district stat: $e");
     } finally {
       if (!_isDisposed) {
         isLoadingDistrictStat = false;
@@ -317,13 +320,20 @@ class FarmersStatisticsVm extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() async {
-    await fetchStatistics();
+  /// Жест обновления: при ошибке данные остаются, текст ошибки — для тоста.
+  Future<String?> refresh() async {
+    // Район не узнали при открытии (например, не было сети) — заново.
+    if (districtId == null && regionId == null) {
+      await initialize();
+      return null;
+    }
     unawaited(fetchMyDistrictStat());
+    return fetchStatistics(silent: true);
   }
 
   Future<void> searchByInn() async {
-    if (_isDisposed) return;
+    if (_isDisposed || isSearching) return;
+    final gen = ++_searchGen;
 
     final innText = searchInnController.text.trim();
     if (innText.isEmpty) {
@@ -336,7 +346,7 @@ class FarmersStatisticsVm extends ChangeNotifier {
     try {
       final inn = int.tryParse(innText);
       if (inn == null) {
-        searchErrorMessage = "Noto'g'ri INN formati";
+        searchErrorMessage = "Notöğri INN formati";
         searchResults = null;
         _safeNotifyListeners();
         return;
@@ -346,12 +356,14 @@ class FarmersStatisticsVm extends ChangeNotifier {
       searchErrorMessage = null;
       _safeNotifyListeners();
 
+      AppRepositoryImpl.lastErrorMessage = null;
       final data = await _appRepositoryImpl.searchFarmers(inn: inn);
 
-      if (_isDisposed) return;
+      if (_isDisposed || gen != _searchGen) return;
 
       if (data == null) {
-        searchErrorMessage = "Server bilan bog'liq xatolik yuzaga keldi.";
+        searchErrorMessage = AppRepositoryImpl.lastErrorMessage ??
+            "Server bilan boğliq xatolik yuzaga keldi.";
         searchResults = null;
       } else {
         try {
@@ -360,37 +372,44 @@ class FarmersStatisticsVm extends ChangeNotifier {
             searchResults = model.results;
             searchErrorMessage = null;
           } else {
-            searchErrorMessage = "Bunday INN bo'yicha fermer topilmadi";
+            searchErrorMessage = "Bunday INN böyiça fermer topilmadi";
             searchResults = null;
           }
         } catch (jsonError) {
           log("JSON Parsing Error: $jsonError");
-          log("Raw data: $data");
-          searchErrorMessage =
-              "Ma'lumotlarni qayta ishlashda xatolik yuz berdi.";
+          searchErrorMessage = "Maʼlumotlarni qayta işlaşda xatolik yuz berdi.";
           searchResults = null;
         }
       }
     } catch (e) {
       log("Error searching by INN: $e");
-      if (!_isDisposed) {
-        searchErrorMessage = "Internet bilan bog'liq muammo yuzaga keldi.";
+      if (!_isDisposed && gen == _searchGen) {
+        searchErrorMessage = "Internet bilan boğliq muammo yuzaga keldi.";
         searchResults = null;
       }
     } finally {
-      if (!_isDisposed) {
+      // Устаревший запрос флаги не трогает — их уже сбросили.
+      if (!_isDisposed && gen == _searchGen) {
         isSearching = false;
         _safeNotifyListeners();
       }
     }
   }
 
+  /// Текст поиска изменился: прошлый запрос больше не про него.
   void onSearchChanged(String value) {
+    _searchGen++;
+    // Уведомляем, только если на экране что-то меняется, — не на каждую цифру.
+    if (searchErrorMessage == null && !isSearching) return;
+    searchErrorMessage = null;
+    isSearching = false;
     _safeNotifyListeners();
   }
 
   void clearSearch() {
     if (_isDisposed) return;
+    _searchGen++;
+    isSearching = false;
     searchInnController.clear();
     searchResults = null;
     searchErrorMessage = null;

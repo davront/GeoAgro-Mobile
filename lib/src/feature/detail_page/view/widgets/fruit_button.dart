@@ -1,9 +1,34 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import 'package:agro_employee_public/design_system/components/banners.dart';
 import '../../vm/detail_vm.dart';
 import 'fruit_bottom_shit_widget.dart.dart';
+import 'form_style.dart';
+
+/// Правка добавленного мевали майдона: шторка заполнена его данными,
+/// «Saqlash» заменяет его на месте. Любое закрытие сбрасывает поля, чтобы
+/// правка не попала в следующее «Meva maydoni qo'shish».
+Future<void> editFruitArea(
+    BuildContext context, WidgetRef ref, int index) async {
+  // Двойной тап (строка и «Tahrirlaş») не открывает вторую шторку.
+  if (_editOpen) return;
+  _editOpen = true;
+  try {
+    final detailVm = ref.read(detailVM);
+    unawaited(detailVm.prefillDetail(index, ref));
+    await showFormSheet(
+      context,
+      (context) => const FruitBottomShitWidget(),
+    );
+    if (context.mounted) detailVm.resetFields(ref);
+  } finally {
+    _editOpen = false;
+  }
+}
+
+bool _editOpen = false;
 
 class FruitButton extends ConsumerStatefulWidget {
   const FruitButton({super.key});
@@ -14,82 +39,46 @@ class FruitButton extends ConsumerStatefulWidget {
 
 class _FruitButtonState extends ConsumerState<FruitButton> {
   bool _isOpening = false;
+  // Двойной тап не открывает вторую шторку поверх первой.
+  bool _sheetOpen = false;
+
+  Future<void> _open() async {
+    if (_isOpening || _sheetOpen) return;
+    final detailVm = ref.read(detailVM);
+    // Справочник грузится один раз (с кешем на офлайн); пока грузится —
+    // спиннер, чтобы кнопку не жали повторно.
+    if (detailVm.fruitList.isEmpty) {
+      setState(() => _isOpening = true);
+      await detailVm.getFruit();
+      if (!mounted) return;
+      setState(() => _isOpening = false);
+    }
+    if (!mounted) return;
+    if (detailVm.fruitList.isEmpty) {
+      AppSnackBar.error(
+        context,
+        message: detailVm.fruitLoadError ?? "Mevalar röyxati yuklanmadi",
+        actionLabel: "Qayta uriniş",
+        onAction: _open,
+      );
+      return;
+    }
+    // Свайп/тап мимо шторки не стирает введённое: при повторном открытии
+    // поля на месте. Очищают их только «Bekor qilish» и «Qo'shish».
+    _sheetOpen = true;
+    try {
+      await showFormSheet(context, (context) => const FruitBottomShitWidget());
+    } finally {
+      _sheetOpen = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    var textStyle = TextStyle(
-      fontSize: 16.sp,
-      color: context.colors.textPrimary,
-    );
-    var text = _isOpening
-        ? SizedBox(
-            height: 20.h,
-            width: 20.h,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: context.colors.textPrimary,
-            ),
-          )
-        : Text(
-            "Maydon haqida ma'lumotlar",
-            style: textStyle,
-          );
-    return MaterialButton(
-      height: 56.h,
-      minWidth: MediaQuery.of(context).size.width,
-      color: context.colors.surfaceVariant,
-      elevation: context.colors.isDark ? 0 : 1,
-      padding: REdgeInsets.symmetric(horizontal: 20.w),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8.r),
-        side: context.colors.isDark
-            ? BorderSide(color: context.colors.border, width: 1)
-            : BorderSide.none,
-      ),
-      // Мева ро'йхати то'лиқ ёзилгунча (баъзан секин интернетда бир неча
-      // сония) тугма ҳеч нарса кўрсатмасди — фойдаланувчи тугма ишламаяпти
-      // деб қайта-қайта босар, шу боис disabled+spinner ҳолати қўшилди.
-      onPressed: _isOpening
-          ? null
-          : () async {
-              final detailVm = ref.read(detailVM);
-              // Reset switch and form values before opening
-              ref.read(detailVm.switchFenced.notifier).state = false;
-              detailVm.resetFields(ref);
-
-              setState(() => _isOpening = true);
-              await detailVm.getFruit();
-              if (!mounted) return;
-              setState(() => _isOpening = false);
-              if (!context.mounted) return;
-              await showModalBottomSheet(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(16.r),
-                  ),
-                ),
-                backgroundColor: context.colors.surface,
-                context: context,
-                isScrollControlled: true,
-                builder: (context) {
-                  final detailVm = ref.read(detailVM);
-                  return FractionallySizedBox(
-                    heightFactor: 0.9,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 480),
-                        child: FruitBottomShitWidget(detailVm: detailVm),
-                      ),
-                    ),
-                  );
-                },
-              );
-
-              // If sheet dismissed (tap outside or drag), clear values and switch
-              ref.read(detailVm.switchFenced.notifier).state = false;
-              detailVm.resetFields(ref);
-            },
-      child: text,
+    return FormAddRow(
+      label: "Meva maydoni qöşiş",
+      isLoading: _isOpening,
+      onPressed: _open,
     );
   }
 }

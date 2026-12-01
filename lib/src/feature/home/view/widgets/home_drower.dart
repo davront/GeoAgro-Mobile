@@ -1,19 +1,31 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
+import 'package:agro_employee_public/src/core/queue/upload_queue_provider.dart';
 import 'package:agro_employee_public/src/core/routes/app_route_names.dart';
+import 'package:agro_employee_public/src/core/services/analytics_service.dart';
+import 'package:agro_employee_public/src/core/services/fcm_service.dart';
 import 'package:agro_employee_public/src/core/setting/setup.dart';
 import 'package:agro_employee_public/src/core/storage/app_storage.dart';
 import 'package:agro_employee_public/src/core/version/version_check_service.dart';
 import 'package:agro_employee_public/src/data/model/user/user_info_model.dart';
 import 'package:agro_employee_public/src/data/repository/app_repository_impl.dart';
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
+import 'package:agro_employee_public/src/feature/fermers/view/pages/fermers_page.dart'
+    show fermerPageVM;
+import 'package:agro_employee_public/src/feature/home/view/pages/home_page.dart'
+    show homePageVM;
+import 'package:agro_employee_public/src/feature/home/view/pages/natification_page.dart'
+    show notificationsVM;
+import 'package:agro_employee_public/src/feature/tasks/view/pages/tasks_page.dart'
+    show tasksVM;
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import 'home_ui.dart';
+import 'support_bot.dart';
+import 'package:agro_employee_public/src/core/tools/uzbek_phone_formatter.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 
@@ -75,171 +87,235 @@ class _HomeDrawerState extends ConsumerState<HomeDrawer> {
 
   @override
   Widget build(BuildContext context) {
+    // Сначала закрываем панель, иначе после «назад» она снова открыта.
+    VoidCallback open(String path) => () {
+          Navigator.of(context).pop();
+          context.push(path);
+        };
+    final items = <(IconData, String, VoidCallback)>[
+      (
+        Icons.highlight_off_rounded,
+        "Rad etilgan",
+        open("${AppRouteNames.home}${AppRouteNames.recheckPage}"),
+      ),
+      (
+        Icons.timelapse_rounded,
+        "Körib çiqilmoqda",
+        open("${AppRouteNames.home}${AppRouteNames.pendingPage}"),
+      ),
+      (
+        Icons.verified_outlined,
+        "Tasdiqlangan",
+        open("${AppRouteNames.home}${AppRouteNames.approvedPage}"),
+      ),
+      (
+        Icons.analytics_outlined,
+        "Fermerlar statistikasi",
+        open(
+            "${AppRouteNames.home}${AppRouteNames.farmers}/${AppRouteNames.farmersStatistics}"),
+      ),
+      (
+        Icons.support_agent_rounded,
+        "Qöllab-quvvatlaş",
+        () => openSupportBot(context),
+      ),
+    ];
     return Drawer(
       backgroundColor: context.colors.background,
+      // Чёрное меню на чёрной странице: скрим не виден, край держит линия.
+      shape: context.colors.isDark
+          ? Border(right: BorderSide(color: context.colors.divider))
+          : null,
       child: SafeArea(
-        child: Column(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md, AppSpacing.lg, AppSpacing.md, AppSpacing.md),
           children: [
             _ModernDrawerHeader(userInfo: userInfo, isLoading: isLoading),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.lg,
+            const SizedBox(height: AppSpacing.lg),
+            for (var i = 0; i < items.length; i++)
+              GroupedTile(
+                first: i == 0,
+                last: i == items.length - 1,
+                dividerIndent: 54,
+                onTap: items[i].$3,
+                child: _DrawerRow(icon: items[i].$1, label: items[i].$2),
+              ),
+            const SizedBox(height: AppSpacing.lg),
+            GroupedTile(
+              first: true,
+              last: true,
+              onTap: () => confirmAndLogout(context),
+              child: _DrawerRow(
+                icon: Icons.logout_rounded,
+                label: "Çiqiş",
+                color: context.colors.destructive,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (currentAppVersion != null)
+              Text(
+                'GeoAgro v$currentAppVersion',
+                textAlign: TextAlign.center,
+                style: AppTypography.caption(context).copyWith(
+                  color: context.colors.textTertiary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                children: [
-                  _DrawerActionButton(
-                    icon: Icons.refresh,
-                    label: "Qayta ko'rishga",
-                    onTap: () => context.go(
-                      "${AppRouteNames.home}${AppRouteNames.recheckPage}",
-                    ),
-                  ),
-                  _DrawerActionButton(
-                    icon: Icons.timelapse_outlined,
-                    label: "Ko'rib chiqilmoqda",
-                    onTap: () => context.go(
-                      "${AppRouteNames.home}${AppRouteNames.pendingPage}",
-                    ),
-                  ),
-                  _DrawerActionButton(
-                    icon: Icons.verified_outlined,
-                    label: "Tasdiqlangan",
-                    onTap: () => context.go(
-                      "${AppRouteNames.home}${AppRouteNames.approvedPage}",
-                    ),
-                  ),
-                  _DrawerActionButton(
-                    icon: Icons.analytics_outlined,
-                    label: "Fermerlar statistikasi",
-                    onTap: () => context.go(
-                      "${AppRouteNames.home}${AppRouteNames.farmers}/${AppRouteNames.farmersStatistics}",
-                    ),
-                  ),
-                  _DrawerActionButton(
-                    icon: Icons.support_agent,
-                    label: "Qo'llab-quvvatlash",
-                    onTap: _openTelegramBot,
-                  ),
-                ],
               ),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'geoAgro v${currentAppVersion ?? "3.0.1"}',
-                    textAlign: TextAlign.center,
-                    style: AppTypography.caption(context).copyWith(
-                      color: context.colors.textTertiary,
-                    ),
-                  ),
-                  SizedBox(height: AppSpacing.sm),
-                  _DrawerActionButton(
-                    icon: Icons.logout,
-                    label: "Chiqish",
-                    isAccent: true,
-                    onTap: () async {
-                      await AppStorage.clearAllData();
-                      accessToken = null;
-                      if (context.mounted) {
-                        context.go(AppRouteNames.login);
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
     );
   }
+}
 
-  Future<void> _openTelegramBot() async {
-    // Различные способы открытия Telegram бота для Android
-    final telegramUrls = [
-      'tg://resolve?domain=geoagro_bot', // Прямое открытие в Telegram приложении
-      'https://t.me/geoagro_bot', // Веб-версия Telegram
-      'intent://t.me/geoagro_bot#Intent;scheme=tg;package=org.telegram.messenger;end', // Android Intent для Telegram
-      'intent://t.me/geoagro_bot#Intent;scheme=tg;package=org.telegram.plus;end', // Android Intent для Telegram Plus
-    ];
+bool _loggingOut = false;
 
-    bool success = false;
-
-    for (final url in telegramUrls) {
+/// Выход из бокового меню и из профиля: подтверждение, снятие push-токена,
+/// очистка очереди, хранилища (вместе с черновиками) и кэша, переход на логин.
+/// Контейнер и роутер берём до await: экран могут закрыть, пока идёт сеть,
+/// а сбросить кэш и уйти на логин нужно в любом случае.
+Future<void> confirmAndLogout(BuildContext context) async {
+  if (_loggingOut) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final router = GoRouter.of(context);
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final queue = container.read(uploadQueueServiceProvider);
+  final pending = queue.pendingCount;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text(AppStrings.logoutTitle),
+      content: Text(pending > 0
+          ? AppStrings.logoutQueueWarning(pending)
+          : AppStrings.logoutMessage),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text(AppStrings.buttonCancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: TextButton.styleFrom(
+              foregroundColor: dialogContext.colors.destructive),
+          child: const Text(AppStrings.logout),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || _loggingOut) return;
+  // Пока снимаем токен (до ~4 с), повторное «Çiqiş» игнорируем, а
+  // пользователь видит, что выход идёт.
+  _loggingOut = true;
+  final progress = OverlayEntry(builder: (_) => const _LogoutProgress());
+  overlay.insert(progress);
+  try {
+    // Push-токен снимаем с бэкенда, пока access-токен ещё жив. deleteToken
+    // сам ждёт не дольше ~4 с; catch — если Firebase не инициализирован.
+    try {
+      await FcmService().deleteToken();
+    } catch (_) {}
+    // Очередь не привязана к аккаунту: после входа другого пользователя
+    // чужие записи ушли бы от его имени. Пользователь предупреждён выше.
+    // Сбой одного шага (напр. FileSystemException в каталоге очереди) не
+    // должен оставить пользователя залогиненным — идём дальше.
+    for (final step in [
+      queue.clearAll,
+      AppStorage.clearAllData,
+      AnalyticsService.clearUser,
+    ]) {
       try {
-        final uri = Uri.parse(url);
-
-        // Проверяем, можем ли мы открыть этот URL
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(
-            uri,
-            mode: LaunchMode.externalApplication,
-            webViewConfiguration: const WebViewConfiguration(
-              enableJavaScript: false,
-              enableDomStorage: false,
-            ),
-          );
-          success = true;
-          break;
-        }
-      } catch (e) {
-        // Продолжаем пробовать следующий URL
-        continue;
-      }
+        await step();
+      } catch (_) {}
     }
-
-    // Если ни один способ не сработал, показываем ошибку
-    if (!success) {
-      _showTelegramError();
-    }
+    accessToken = null;
+    userId = 0;
+    districtId = 0;
+    username = null;
+    invalidateUserProviders(container);
+    router.go(AppRouteNames.login);
+  } finally {
+    progress.remove();
+    _loggingOut = false;
   }
+}
 
-  void _showTelegramError() {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Telegram botiga kirishda xatolik yuz berdi'),
-              SizedBox(height: 4),
-              Text('Telegram ilovasini o\'rnating va qo\'lda kiriting:',
-                  style: TextStyle(fontSize: 12)),
-              SizedBox(height: 2),
-              Text('@geoagro_bot',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            ],
-          ),
-          backgroundColor: Colors.orange,
-          duration: Duration(seconds: 8),
-          action: SnackBarAction(
-            label: 'Kopiya qilish',
-            textColor: Colors.white,
-            onPressed: () {
-              // Копируем имя бота в буфер обмена
-              Clipboard.setData(ClipboardData(text: '@geoagro_bot'));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('@geoagro_bot nusxa olindi!'),
-                  duration: Duration(seconds: 2),
-                  backgroundColor: Colors.green,
+/// Плашка «Çiqilmoqda…» поверх экрана на время выхода. Касания глотает:
+/// иначе за эти секунды можно начать запись, которую clearAll тут же сотрёт.
+/// BlockSemantics — то же для TalkBack: его двойной тап идёт мимо hit-test.
+class _LogoutProgress extends StatelessWidget {
+  const _LogoutProgress();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return BlockSemantics(
+        child: Stack(
+      children: [
+        const ModalBarrier(dismissible: false),
+        Center(
+          child: Semantics(
+            liveRegion: true,
+            child: Material(
+              color: c.surfaceElevated,
+              elevation: 6,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: c.accent),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(AppStrings.loggingOut,
+                        style: AppTypography.body(context)
+                            .copyWith(color: c.textPrimary)),
+                  ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ),
-      );
-    }
+      ],
+    ));
   }
+}
+
+/// Инициалы для аватара — одни в меню и профиле: две буквы (имя и
+/// фамилия или первые две одного слова), без имени — «GA».
+String userInitials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty);
+  if (parts.isEmpty) return "GA";
+  final initials = parts.length == 1
+      ? parts.first.characters.take(2).toString()
+      : '${parts.first.characters.first}${parts.last.characters.first}';
+  return initials.toUpperCase();
+}
+
+/// Сбрасывает кэш данных пользователя (фермеры, задачи, уведомления),
+/// иначе следующий вошедший увидит чужие данные. Общая для ручного выхода
+/// и форс-логаута в TokenInterceptor.
+void invalidateUserProviders(ProviderContainer container) {
+  container.invalidate(homePageVM);
+  container.invalidate(fermerPageVM);
+  container.invalidate(notificationsVM);
+  container.invalidate(tasksVM);
+  clearUserImageCache();
+}
+
+/// Фото плантаций прошлого пользователя — в кэше картинок (диск и память).
+/// Best-effort: сбой очистки не должен мешать выходу. Отдельно — для
+/// форс-логаута без контекста, где провайдеры сбросить нечем.
+void clearUserImageCache() {
+  unawaited(CachedNetworkImageProvider.defaultCacheManager
+      .emptyCache()
+      .catchError((Object _) {}));
+  PaintingBinding.instance.imageCache.clear();
 }
 
 class _ModernDrawerHeader extends StatelessWidget {
@@ -253,169 +329,87 @@ class _ModernDrawerHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initials = _userInitials(userInfo);
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.xl,
-      ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            design_colors.AppColors.accentGreen,
-            design_colors.AppColors.accentGreenDark.withValues(alpha: 0.8),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppRadii.xl),
-          bottomRight: Radius.circular(AppRadii.xl),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: context.colors.background.withValues(alpha: 0.2),
-            child: Text(
-              initials,
-              style: AppTypography.headline3(context).copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+    final c = context.colors;
+    final secondary =
+        AppTypography.bodySmall(context).copyWith(color: c.textSecondary);
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 28,
+          backgroundColor: c.accent.withValues(alpha: 0.15),
+          child: Text(
+            userInitials(userInfo?.displayName ?? ""),
+            style: AppTypography.title(context).copyWith(color: c.accent),
           ),
-          SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isLoading
-                      ? "Ma'lumotlar yuklanmoqda..."
-                      : (userInfo?.displayName.isNotEmpty == true
-                          ? userInfo!.displayName
-                          : "Foydalanuvchi"),
-                  style: AppTypography.title(context).copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isLoading
+                    ? "Maʼlumotlar yuklanmoqda…"
+                    : (userInfo?.displayName.isNotEmpty == true
+                        ? userInfo!.displayName
+                        : "Foydalanuvçi"),
+                style: AppTypography.title(context).copyWith(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w600,
                 ),
-                SizedBox(height: AppSpacing.xs),
-                if ((userInfo?.districtName ?? "").isNotEmpty) ...[
-                  Text(
-                    userInfo!.districtName,
-                    style: AppTypography.bodySmall(context).copyWith(
-                      color: Colors.white.withValues(alpha: 0.85),
-                    ),
-                  ),
-                  SizedBox(height: AppSpacing.xs),
-                ],
-                if ((userInfo?.phoneNumber ?? "").isNotEmpty)
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.phone_outlined,
-                        size: 16,
-                        color: Colors.white.withValues(alpha: 0.85),
-                      ),
-                      SizedBox(width: AppSpacing.xs),
-                      Flexible(
-                        child: Text(
-                          userInfo!.phoneNumber,
-                          style: AppTypography.bodySmall(context).copyWith(
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              if ((userInfo?.districtName ?? "").isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(userInfo!.districtName, style: secondary),
               ],
-            ),
+              if ((userInfo?.phoneNumber ?? "").isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  UzbekPhoneFormatter.display(userInfo!.phoneNumber),
+                  style: secondary.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+              ],
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
-  }
-
-  String _userInitials(UserInfoModel? info) {
-    final source = info?.displayName.trim();
-    if (source == null || source.isEmpty) {
-      return "GA";
-    }
-    final parts = source.split(" ").where((e) => e.isNotEmpty).toList();
-    if (parts.length == 1) {
-      return parts.first.substring(0, 1).toUpperCase();
-    }
-    final first = parts.first.substring(0, 1).toUpperCase();
-    final last = parts.last.substring(0, 1).toUpperCase();
-    return "$first$last";
   }
 }
 
-class _DrawerActionButton extends StatelessWidget {
+/// Строка grouped-блока меню: иконка, подпись, шеврон.
+class _DrawerRow extends StatelessWidget {
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
-  final bool isAccent;
+  final Color? color;
 
-  const _DrawerActionButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.isAccent = false,
-  });
+  const _DrawerRow({required this.icon, required this.label, this.color});
 
   @override
   Widget build(BuildContext context) {
-    final backgroundColor = isAccent
-        ? design_colors.AppColors.accentGreen
-        : context.colors.surfaceVariant;
-    final foregroundColor =
-        isAccent ? Colors.white : context.colors.textSecondary;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.button),
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.md,
-          ),
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            borderRadius: BorderRadius.circular(AppRadii.button),
-            border: Border.all(
-              color: isAccent
-                  ? design_colors.AppColors.accentGreenDark
-                  : context.colors.border,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: foregroundColor),
-              SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  label,
-                  style: AppTypography.body(context).copyWith(
-                    color: foregroundColor,
-                    fontWeight: FontWeight.w600,
-                  ),
+    final c = context.colors;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.ms),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: color ?? c.textTertiary),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(
+                label,
+                style: AppTypography.body(context).copyWith(
+                  color: color ?? c.textPrimary,
                 ),
               ),
-              Icon(
-                Icons.chevron_right,
-                color: foregroundColor,
-              ),
-            ],
-          ),
+            ),
+            if (color == null)
+              Icon(Icons.chevron_right_rounded,
+                  size: 22, color: c.textTertiary),
+          ],
         ),
       ),
     );

@@ -5,31 +5,34 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
-import '../../../../core/widgets/custom_text_field.dart';
 import '../../../../core/widgets/error_state_widget.dart';
-import '../../../../core/widgets/loading_widget.dart' hide EmptyStateWidget;
 import '../../../../data/model/farmer/district_area_stat_model.dart';
 import '../../../../data/model/farmer/farmer_statistics_model.dart';
 import '../../../../core/widgets/empty_state_widget.dart';
 import '../../../../data/model/farmer/farmer_list_model.dart';
-import '../../../../../design_system/tokens/colors.dart' as design_colors;
-import '../../../../../design_system/tokens/radii.dart';
-import '../../../../../design_system/tokens/spacing.dart';
-import '../../../../../design_system/tokens/typography.dart';
 import '../../vm/farmers_statistics_vm.dart';
+import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
+import 'package:agro_employee_public/design_system/tokens/motion.dart';
+import 'package:agro_employee_public/design_system/tokens/radii.dart';
+import 'package:agro_employee_public/design_system/tokens/spacing.dart';
+import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 import '../../../../../localization/app_strings.dart';
 import '../../../../core/utils/date_utils.dart' as app_date;
+import '../../../../core/utils/network_utils.dart';
+import '../../../../core/tools/uzbek_phone_formatter.dart';
+import '../widgets/farmer_ui.dart';
 
 final farmersStatisticsVM =
     ChangeNotifierProvider.autoDispose<FarmersStatisticsVm>((ref) {
   return FarmersStatisticsVm();
 });
+
+const _title = "Fermerlar kesimida statistika";
 
 class FarmersStatisticsPage extends ConsumerStatefulWidget {
   const FarmersStatisticsPage({super.key});
@@ -43,42 +46,50 @@ class _FarmersStatisticsPageState extends ConsumerState<FarmersStatisticsPage> {
   @override
   void initState() {
     super.initState();
-    debugPrint("📊 FarmersStatisticsPage: initState called");
     // Инициализируем данные только при открытии страницы
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      debugPrint("📊 FarmersStatisticsPage: PostFrameCallback executing");
+      if (!mounted) return;
       final vm = ref.read(farmersStatisticsVM);
-      debugPrint(
-          "📊 FarmersStatisticsPage: statistics=${vm.statistics}, isLoading=${vm.isLoading}");
-      if (vm.statistics == null && !vm.isLoading) {
-        debugPrint("📊 FarmersStatisticsPage: Calling initialize()");
-        vm.initialize();
-      } else {
-        debugPrint(
-            "⚠️ FarmersStatisticsPage: Skipping initialize - statistics exists or is loading");
-      }
+      if (vm.statistics == null && !vm.isLoading) vm.initialize();
     });
+  }
+
+  /// Открыта отдельным маршрутом (/farmers/farmersStatistics) — с app bar и
+  /// кнопкой назад; внутри вкладки «Statistika» — app bar как у других
+  /// вкладок (заголовок по центру, без «назад»). Он же закрывает
+  /// статус-бар: контент не уезжает под системные иконки.
+  bool _isOwnRoute(BuildContext context) {
+    try {
+      return GoRouterState.of(context)
+          .uri
+          .path
+          .endsWith(AppRouteNames.farmersStatistics);
+    } catch (_) {
+      return true;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final vm = ref.watch(farmersStatisticsVM);
+    final isRoute = _isOwnRoute(context);
 
     return Scaffold(
+      backgroundColor: context.colors.background,
       appBar: CustomAppBarWidget(
-        title: "Fermerlar kesimida statistika",
-        canPop: true,
-        onBackPressed: () =>
-            context.go('/farmers'), // Переход на страницу фермеров
+        title: isRoute ? _title : "Statistika",
+        canPop: isRoute,
       ),
-      body: Container(
-        color: context.colors.background,
-        child: RefreshIndicator(
-          onRefresh: () => vm.refresh(),
-          color: design_colors.AppColors.accentGreen,
-          backgroundColor: context.colors.surface,
-          child: _BodyContent(vm: vm),
-        ),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          final error = await vm.refresh();
+          if (error != null && context.mounted) {
+            AppSnackBar.error(context, message: error);
+          }
+        },
+        color: context.colors.accent,
+        backgroundColor: context.colors.surfaceVariant,
+        child: _BodyContent(vm: vm),
       ),
     );
   }
@@ -91,90 +102,140 @@ class _BodyContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final padding = MediaQuery.of(context).padding;
+    final statistics = vm.statistics;
+
+    final String key;
+    final Widget content;
     if (vm.isLoading) {
-      return LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: SizedBox(
-            height: constraints.maxHeight,
-            child: const LoadingWidget(),
-          ),
+      key = 'loading';
+      content = const _StatsSkeleton();
+    } else if (vm.errorMessage != null) {
+      key = 'error';
+      content = SizedBox(
+        height: MediaQuery.of(context).size.height * 0.5,
+        child: ErrorStateWidget(
+          errorMessage: vm.errorMessage!,
+          onTap: vm.refresh,
         ),
       );
-    }
-
-    if (vm.errorMessage != null) {
-      return LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: SizedBox(
-            height: constraints.maxHeight,
-            child: ErrorStateWidget(
-              errorMessage: vm.errorMessage!,
-              onTap: vm.refresh,
+    } else if (vm.searchResults != null) {
+      key = 'search';
+      content = _SearchResultsList(vm: vm);
+    } else if (statistics == null || statistics.isEmpty) {
+      key = 'empty';
+      final filtered = vm.hasActiveFilters;
+      content = Column(
+        children: [
+          SizedBox(
+            height: MediaQuery.of(context).size.height * 0.4,
+            child: EmptyStateWidget(
+              subMessage: filtered
+                  ? "Tanlangan filtrlar böyiça fermer yöq"
+                  : "Maʼlumotlarni yangilaş uçun pastga torting",
             ),
           ),
-        ),
+          if (filtered)
+            TextButton.icon(
+              onPressed: vm.resetFilters,
+              icon: const Icon(Icons.filter_alt_off_outlined),
+              label: const Text("Filtrlarni tozalaş"),
+            ),
+        ],
+      );
+    } else {
+      key = 'stats';
+      // Загружена не вся выборка: суммы по списку — нижняя граница («≥»).
+      final partial = statistics.length < (vm.totalCount ?? 0);
+      final showDistrict =
+          vm.myDistrictStat != null || vm.isLoadingDistrictStat;
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Без фильтров выборка = свой район: его точные итоги уже в
+          // карточке района, общую не дублируем.
+          if (vm.hasActiveFilters || !showDistrict) ...[
+            _OverviewCard(
+              statistics: statistics,
+              totalFarmers: vm.totalCount,
+              partial: partial,
+            ),
+            SizedBox(height: 16.r),
+          ],
+          if (showDistrict) ...[
+            _MyDistrictSection(
+              stat: vm.myDistrictStat,
+              isLoading: vm.isLoadingDistrictStat,
+            ),
+            SizedBox(height: 16.r),
+          ],
+          // Оговорка относится к плиткам ниже, а не к точным итогам.
+          if (partial) ...[
+            _PartialNote(loaded: statistics.length, total: vm.totalCount!),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          _SummaryGrid(statistics: statistics, partial: partial),
+          SizedBox(height: 32.r),
+        ],
       );
     }
-
-    final statistics = vm.statistics;
 
     // Список приходит страницами — догружаем, когда до конца осталось
     // меньше ~экрана.
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.extentAfter < 600) vm.loadMore();
+        // depth 0 — только сама страница, не горизонтальная лента фильтров.
+        if (n.depth == 0 &&
+            n.metrics.extentAfter < 600 &&
+            vm.loadMoreError == null) {
+          vm.loadMore();
+        }
         return false;
       },
-      child: SingleChildScrollView(
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.symmetric(
-          horizontal: AppSpacing.screenPadding,
-          vertical: AppSpacing.lg,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _SearchSection(),
-            SizedBox(height: AppSpacing.lg),
-            const _StatisticsFiltersSection(),
-            SizedBox(height: AppSpacing.lg),
-            if (vm.searchResults != null) ...[
-              _SearchResultsList(vm: vm),
-            ] else if (statistics == null || statistics.isEmpty) ...[
-              SizedBox(
-                height: MediaQuery.of(context).size.height * 0.4,
-                child: const EmptyStateWidget(
-                  subMessage: "Ma'lumotlarni yangilash uchun pastga torting",
-                ),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+                AppSpacing.screenPadding, 8.r, AppSpacing.screenPadding, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _SearchSection(),
+                  SizedBox(height: 12.r),
+                  const _FiltersRow(),
+                  SizedBox(height: 16.r),
+                  AnimatedSwitcher(
+                    duration: AppMotion.of(context, AppMotion.normal),
+                    switchInCurve: AppMotion.easeOut,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topCenter,
+                      children: [...previous, if (current != null) current],
+                    ),
+                    child: KeyedSubtree(key: ValueKey(key), child: content),
+                  ),
+                ],
               ),
-            ] else ...[
-              _OverviewHeader(
-                  statistics: statistics, totalFarmers: vm.totalCount),
-              if (vm.myDistrictStat != null || vm.isLoadingDistrictStat) ...[
-                SizedBox(height: AppSpacing.sectionSpacing),
-                _MyDistrictSection(
-                  stat: vm.myDistrictStat,
-                  isLoading: vm.isLoadingDistrictStat,
-                ),
-              ],
-              SizedBox(height: AppSpacing.sectionSpacing),
-              _SummaryGrid(statistics: statistics),
-              SizedBox(height: AppSpacing.sectionSpacing),
-              _FarmersList(statistics: statistics),
-              if (vm.isLoadingMore)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-            ],
-          ],
-        ),
+            ),
+          ),
+          // Список — ленивым sliver'ом: строятся только видимые карточки.
+          if (key == 'stats')
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.screenPadding),
+              sliver: _FarmersList(vm: vm),
+            ),
+          SliverPadding(
+              padding: EdgeInsets.only(bottom: padding.bottom + 24.r)),
+        ],
       ),
     );
   }
 }
+
+// ─── Search ───────────────────────────────────────────────
 
 class _SearchSection extends ConsumerWidget {
   const _SearchSection();
@@ -182,192 +243,186 @@ class _SearchSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.watch(farmersStatisticsVM);
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: CustomTextField(
-                  controller: vm.searchInnController,
-                  hintText: "INN",
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  textInputAction: TextInputAction.search,
-                  suffixIcon: vm.searchInnController.text.isNotEmpty
-                      ? IconButton(
-                          icon: Icon(
-                            Icons.clear,
-                            color: context.colors.textSecondary,
-                            size: 20.sp,
-                          ),
-                          onPressed: () {
-                            vm.clearSearch();
-                          },
-                        )
-                      : null,
-                  onChanged: (value) {
-                    ref
-                        .read(farmersStatisticsVM.notifier)
-                        .onSearchChanged(value);
-                  },
-                ),
-              ),
-              SizedBox(width: AppSpacing.md),
-              FilledButton(
-                onPressed: vm.isSearching ? null : vm.searchByInn,
-                style: FilledButton.styleFrom(
-                  backgroundColor: design_colors.AppColors.accentGreen,
-                  foregroundColor: context.colors.textPrimary,
-                  padding: EdgeInsets.all(AppSpacing.md),
-                  minimumSize: Size(48.w, 48.h),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.r),
-                  ),
-                ),
-                child: vm.isSearching
-                    ? SizedBox(
-                        width: 20.sp,
-                        height: 20.sp,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            context.colors.textPrimary,
-                          ),
-                        ),
-                      )
-                    : Icon(
-                        Icons.search,
-                        size: 20.sp,
-                      ),
-              ),
-            ],
-          ),
-          if (vm.searchErrorMessage != null) ...[
-            SizedBox(height: AppSpacing.sm),
-            Text(
-              vm.searchErrorMessage!,
-              style: AppTypography.caption(context).copyWith(
-                color: design_colors.AppColors.error,
-              ),
-            ),
-          ],
-        ],
-      ),
+    return FarmerSearchField(
+      controller: vm.searchInnController,
+      isSearching: vm.isSearching,
+      onSearch: vm.searchByInn,
+      onClear: vm.clearSearch,
+      onChanged: (value) =>
+          ref.read(farmersStatisticsVM.notifier).onSearchChanged(value),
+      onSubmitted: (_) => vm.searchByInn(),
+      errorText: vm.searchErrorMessage,
     );
   }
 }
 
-class _StatisticsFiltersSection extends ConsumerWidget {
-  const _StatisticsFiltersSection();
+// ─── Filters: compact capsule menus ───────────────────────
+
+class _FiltersRow extends ConsumerWidget {
+  const _FiltersRow();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.watch(farmersStatisticsVM);
+    final notifier = ref.read(farmersStatisticsVM.notifier);
+    final regions = AppLocalizedMaps.regions;
+    final month = vm.plantedMonth;
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
         children: [
-          Text(
-            "Filtrlar",
-            style: AppTypography.body(context).copyWith(
-              fontWeight: FontWeight.w700,
-              color: context.colors.textPrimary,
-            ),
-          ),
-          SizedBox(height: AppSpacing.md),
-          DropdownButtonFormField<PlantationStatus>(
-            initialValue: vm.selectedStatus,
-            decoration: const InputDecoration(
-              labelText: "Holati",
-              border: OutlineInputBorder(),
-            ),
-            items: PlantationStatus.values
-                .map(
-                  (status) => DropdownMenuItem<PlantationStatus>(
-                    value: status,
-                    child: Text(status.labelUz),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              if (value != null) {
-                ref.read(farmersStatisticsVM.notifier).setStatus(value);
-              }
-            },
-          ),
-          SizedBox(height: AppSpacing.md),
-          DropdownButtonFormField<int?>(
-            initialValue: vm.regionId,
-            decoration: const InputDecoration(
-              labelText: "Viloyat",
-              border: OutlineInputBorder(),
-            ),
+          _FilterMenu(
+            tooltip: "Holati",
+            label: vm.selectedStatus == PlantationStatus.all
+                ? "Holati"
+                : vm.selectedStatus.labelUz,
+            active: vm.selectedStatus != PlantationStatus.all,
+            selectedKey: vm.selectedStatus.index,
             items: [
-              const DropdownMenuItem<int?>(
-                value: null,
-                child: Text("Barcha viloyatlar"),
-              ),
-              ...AppLocalizedMaps.regions.entries.map(
-                (entry) => DropdownMenuItem<int?>(
-                  value: entry.key,
-                  child: Text(entry.value),
-                ),
-              ),
+              for (final s in PlantationStatus.values) (s.index, s.labelUz),
             ],
-            onChanged: (value) {
-              ref.read(farmersStatisticsVM.notifier).setRegion(value);
-            },
+            onSelected: (i) => notifier.setStatus(PlantationStatus.values[i]),
           ),
-          SizedBox(height: AppSpacing.md),
-          DropdownButtonFormField<int?>(
-            initialValue: vm.plantedMonth,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: "Ekilgan oyi",
-              border: OutlineInputBorder(),
-            ),
+          SizedBox(width: 8.r),
+          // По умолчанию — свой район: запроса «все регионы» у API нет.
+          _FilterMenu(
+            tooltip: "Viloyat",
+            label: vm.isRegionFiltered
+                ? regions[vm.regionId] ?? "Viloyat"
+                : vm.myDistrictStat?.districtName ?? "Mening hududim",
+            active: vm.isRegionFiltered,
+            selectedKey: vm.isRegionFiltered ? vm.regionId ?? -1 : -1,
             items: [
-              const DropdownMenuItem<int?>(
-                value: null,
-                child: Text("Barcha oylar"),
-              ),
+              (-1, "Mening hududim"),
+              for (final e in regions.entries) (e.key, e.value),
+            ],
+            onSelected: (k) => notifier.setRegion(k == -1 ? null : k),
+          ),
+          SizedBox(width: 8.r),
+          _FilterMenu(
+            tooltip: "Ekilgan oyi",
+            label: month == null
+                ? "Ekilgan oyi"
+                : app_date.DateUtils.getMonthName(month),
+            active: month != null,
+            selectedKey: month ?? 0,
+            items: [
+              (0, "Barça oylar"),
               for (var m = 1; m <= 12; m++)
-                DropdownMenuItem<int?>(
-                  value: m,
-                  // Старые зоны бэк перенёс с датой 1 января, поэтому в
-                  // январь попадают и зоны без указанного месяца.
-                  child: Text(m == 1
-                      ? "Yanvar (oyi ko'rsatilmaganlar ham)"
-                      : app_date.DateUtils.getMonthName(m)),
+                // Старые зоны бэк перенёс с датой 1 января, поэтому в
+                // январь попадают и зоны без указанного месяца.
+                (
+                  m,
+                  m == 1
+                      ? "Yanvar (oyi körsatilmaganlar ham)"
+                      : app_date.DateUtils.getMonthName(m)
                 ),
             ],
-            onChanged: (value) {
-              ref.read(farmersStatisticsVM.notifier).setPlantedMonth(value);
-            },
+            onSelected: (k) => notifier.setPlantedMonth(k == 0 ? null : k),
           ),
         ],
       ),
     );
   }
 }
+
+/// Капсула-меню фильтра: по умолчанию — имя фильтра, после выбора — значение
+/// акцентным цветом. Ключи — int, чтобы «Barcha…» (null) не путался с
+/// закрытием меню.
+class _FilterMenu extends StatelessWidget {
+  final String tooltip;
+  final String label;
+  final bool active;
+  final int selectedKey;
+  final List<(int, String)> items;
+  final ValueChanged<int> onSelected;
+
+  const _FilterMenu({
+    required this.tooltip,
+    required this.label,
+    required this.active,
+    required this.selectedKey,
+    required this.items,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    // Материал, радиус и положение меню — из popupMenuTheme.
+    return PopupMenuButton<int>(
+      tooltip: tooltip,
+      initialValue: selectedKey,
+      onSelected: (k) {
+        if (k != selectedKey) HapticFeedback.selectionClick();
+        onSelected(k);
+      },
+      itemBuilder: (context) => [
+        for (final (k, text) in items)
+          PopupMenuItem<int>(
+            value: k,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 28.r,
+                  child: k == selectedKey
+                      ? Icon(Icons.check_rounded, size: 20.r, color: c.accent)
+                      : null,
+                ),
+                Flexible(
+                  child: Text(
+                    text,
+                    style: AppTypography.bodyLarge(context)
+                        .copyWith(color: c.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      // Видимая капсула 36, зона нажатия — вся полоса 48.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+        child: Center(
+          widthFactor: 1,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 36),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.only(left: 14, right: 10),
+            decoration: BoxDecoration(
+              color: c.surfaceVariant,
+              borderRadius: BorderRadius.circular(AppRadii.full),
+            ),
+            child: AnimatedSize(
+              duration: AppMotion.of(context, AppMotion.normal),
+              curve: AppMotion.easeOut,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTypography.secondary(context).copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: active ? c.accent : c.textPrimary,
+                    ),
+                  ),
+                  SizedBox(width: 4.r),
+                  Icon(Icons.keyboard_arrow_down_rounded,
+                      size: 18.r, color: c.textTertiary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Search results ───────────────────────────────────────
 
 class _SearchResultsList extends StatelessWidget {
   final FarmersStatisticsVm vm;
@@ -376,79 +431,51 @@ class _SearchResultsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (vm.searchResults == null || vm.searchResults!.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        decoration: BoxDecoration(
-          color: context.colors.surfaceVariant,
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          border: context.colors.cardBorder,
-          boxShadow: context.colors.cardShadow,
+    final c = context.colors;
+    final results = vm.searchResults;
+    final header = FarmerSectionHeader(
+      "Qidiruv natijalari",
+      trailing: TextButton.icon(
+        onPressed: vm.clearSearch,
+        style: TextButton.styleFrom(
+          foregroundColor: c.textSecondary,
+          minimumSize:
+              const Size(AppSpacing.minTouchTarget, AppSpacing.minTouchTarget),
         ),
-        child: Center(
-          child: Column(
-            children: [
-              Icon(
-                Icons.search_off,
-                size: 48.sp,
-                color: context.colors.textSecondary,
-              ),
-              SizedBox(height: AppSpacing.md),
-              Text(
-                "Fermer topilmadi",
-                style: AppTypography.body(context).copyWith(
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+        icon: Icon(Icons.close_rounded, size: 18.r),
+        label: const Text("Tozalaş"),
+      ),
+    );
 
+    // Пустой список VM не ставит: «не найдено» — ошибкой под полем.
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              "Qidiruv natijalari",
-              style: AppTypography.title(context).copyWith(
-                color: context.colors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
+        header,
+        for (final (i, farmer) in (results ?? const <FarmerModel>[]).indexed)
+          FarmerStagger(
+            index: i,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 12.r),
+              child: _SearchResultCard(farmer: farmer),
             ),
-            TextButton.icon(
-              onPressed: vm.clearSearch,
-              icon: Icon(
-                Icons.close,
-                size: 18.sp,
-                color: context.colors.textSecondary,
-              ),
-              label: Text(
-                "Tozalash",
-                style: AppTypography.bodySmall(context).copyWith(
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: AppSpacing.md),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: vm.searchResults!.length,
-          separatorBuilder: (_, __) => SizedBox(height: AppSpacing.md),
-          itemBuilder: (context, index) {
-            final farmer = vm.searchResults![index];
-            return _SearchResultCard(farmer: farmer);
-          },
-        ),
+          ),
       ],
     );
   }
+}
+
+void _openFarmerPlantations(
+    BuildContext context, int? id, int? inn, String? name) {
+  context.push(Uri(
+    path: "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}",
+    queryParameters: {
+      'id': '${id ?? 0}',
+      // Только настоящий INN — не ID под его видом.
+      if (inn != null) 'inn': '$inn',
+      'name': name ?? 'Fermer',
+    },
+  ).toString());
 }
 
 class _SearchResultCard extends StatelessWidget {
@@ -458,140 +485,190 @@ class _SearchResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: "Fermer ma'lumotlari",
-      child: GestureDetector(
-        onTap: () {
-          final farmerId = farmer.id ?? 0;
-          final farmerInn = farmer.inn ?? farmer.id ?? 0;
-          final farmerName = farmer.name ?? 'Fermer';
-          final route =
-              "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}?id=$farmerId&inn=$farmerInn&name=${Uri.encodeComponent(farmerName)}";
-          context.push(route);
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: context.colors.surfaceVariant,
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: context.colors.cardBorder,
-            boxShadow: context.colors.cardShadow,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            farmer.name ?? "Noma'lum fermer",
-                            style: AppTypography.title(context).copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          if (farmer.inn != null) ...[
-                            SizedBox(height: AppSpacing.xs),
-                            Text(
-                              "INN: ${farmer.inn}",
-                              style: AppTypography.caption(context).copyWith(
-                                color: context.colors.textTertiary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 16.sp,
-                      color: context.colors.textTertiary,
-                    ),
-                  ],
+    final c = context.colors;
+    Widget line(IconData icon, String text) => Padding(
+          padding: EdgeInsets.only(top: 6.r),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 18.r, color: c.textTertiary),
+              SizedBox(width: 8.r),
+              Expanded(
+                child: Text(
+                  text,
+                  style: AppTypography.secondary(context)
+                      .copyWith(color: c.textSecondary),
                 ),
-                if (farmer.phoneNumber != null || farmer.address != null) ...[
-                  SizedBox(height: AppSpacing.md),
-                  Divider(
-                    color: context.colors.divider.withValues(alpha: 0.6),
-                    height: 1,
-                  ),
-                  SizedBox(height: AppSpacing.md),
-                  if (farmer.phoneNumber != null)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: AppSpacing.xs),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.phone,
-                            size: 16.sp,
-                            color: context.colors.textSecondary,
-                          ),
-                          SizedBox(width: AppSpacing.sm),
-                          Text(
-                            farmer.phoneNumber!,
-                            style: AppTypography.bodySmall(context).copyWith(
-                              color: context.colors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (farmer.address != null)
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.location_on,
-                          size: 16.sp,
-                          color: context.colors.textSecondary,
-                        ),
-                        SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            farmer.address!,
-                            style: AppTypography.bodySmall(context).copyWith(
-                              color: context.colors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  if (farmer.createdBy != null) ...[
-                    SizedBox(height: AppSpacing.xs),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.person_outline,
-                          size: 16.sp,
-                          color: context.colors.textSecondary,
-                        ),
-                        SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            "Yaratgan: ${farmer.createdBy!.fullName} (${farmer.createdBy!.username})",
-                            style: AppTypography.bodySmall(context).copyWith(
-                              color: context.colors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
+        );
+
+    final phone = farmer.phoneNumber ?? '';
+    final local = NetworkUtils.stripCountryCode(phone);
+    final address = farmer.address ?? '';
+    final createdBy = farmer.createdBy;
+    return FarmerPressable(
+      // Имя уже в тексте карточки.
+      tapHint: "plantatsiyalarni köriş",
+      onTap: () =>
+          _openFarmerPlantations(context, farmer.id, farmer.inn, farmer.name),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: farmerCardDecoration(context),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _FarmerTitleRow(
+              id: farmer.id,
+              name: farmer.name,
+              inn: farmer.inn,
+            ),
+            if (phone.isNotEmpty || address.isNotEmpty || createdBy != null)
+              SizedBox(height: 6.r),
+            if (phone.isNotEmpty)
+              line(
+                Icons.phone_outlined,
+                // Не 9 цифр (городской, старые записи) — как пришёл.
+                local.length == 9
+                    ? UzbekPhoneFormatter.display('998$local')
+                    : phone,
+              ),
+            if (address.isNotEmpty) line(Icons.location_on_outlined, address),
+            if (createdBy != null)
+              line(
+                Icons.person_outline_rounded,
+                "Yaratgan: ${farmerCreatorLabel(createdBy.fullName, createdBy.username)}",
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
-// _EmptyState removed
+/// Аватар + имя + INN + подзаголовок + шеврон.
+class _FarmerTitleRow extends StatelessWidget {
+  final int? id;
+  final String? name;
+  final int? inn;
+  final String? subtitle;
+
+  const _FarmerTitleRow({
+    required this.id,
+    required this.name,
+    required this.inn,
+    this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FarmerAvatar(
+          name: name,
+          size: 40,
+          heroTag: id != null ? farmerAvatarHeroTag(id!) : null,
+        ),
+        SizedBox(width: 12.r),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name ?? "Nomaʼlum fermer",
+                style: AppTypography.headlineSmall(context)
+                    .copyWith(color: c.textPrimary),
+              ),
+              if (inn != null) ...[
+                SizedBox(height: 2.r),
+                FarmerInnLine(inn: inn.toString()),
+              ],
+              if (subtitle != null) ...[
+                SizedBox(height: 2.r),
+                Text(
+                  subtitle!,
+                  style: AppTypography.caption(context)
+                      .copyWith(color: c.textTertiary),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Icon(Icons.chevron_right_rounded, size: 22.r, color: c.textTertiary),
+      ],
+    );
+  }
+}
+
+// ─── Overview + my district ───────────────────────────────
+
+class _OverviewCard extends StatelessWidget {
+  final List<FarmerData> statistics;
+
+  /// `count` с сервера — все фермеры по фильтру, а не только загруженные.
+  final int? totalFarmers;
+
+  /// Список загружен не весь — площади по нему со знаком «≥».
+  final bool partial;
+
+  const _OverviewCard({
+    required this.statistics,
+    this.totalFarmers,
+    this.partial = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final totalFarmers = this.totalFarmers ?? statistics.length;
+    final totalArea = statistics.fold<double>(
+      0.0,
+      (sum, farmer) => sum + (farmer.totalArea ?? 0),
+    );
+    final plantedArea = statistics.fold<double>(
+      0.0,
+      (sum, farmer) => sum + (farmer.plantedArea ?? 0),
+    );
+    final atLeast = partial ? "≥ " : "";
+    final small =
+        AppTypography.secondary(context).copyWith(color: c.textSecondary);
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: farmerCardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("Fermerlar soni", style: small),
+          FarmerRollingNumber(
+            value: totalFarmers.toDouble(),
+            format: FarmerRollingNumber.integer,
+            // Крупнейший шаг шкалы — герой-число экрана.
+            style: Theme.of(context)
+                .textTheme
+                .displayLarge!
+                .copyWith(color: c.textPrimary),
+          ),
+          SizedBox(height: 4.r),
+          // Две строки: разделитель «•» не повисает в конце переноса.
+          FarmerRollingNumber(
+            value: totalArea,
+            format: (v) => "Umumiy maydon: $atLeast${farmerHectares(v)}",
+            style: small,
+          ),
+          FarmerRollingNumber(
+            value: plantedArea,
+            format: (v) => "Ekilgan: $atLeast${farmerHectares(v)}",
+            style: small,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Показывает разбивку только по своему району (не по всему региону) —
 /// сад/виноградник/площади. `stat == null` значит район ещё не найден в
@@ -605,364 +682,305 @@ class _MyDistrictSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = stat;
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: farmerCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                Icons.location_on_outlined,
-                size: 18.sp,
-                color: design_colors.AppColors.accentGreen,
-              ),
-              SizedBox(width: AppSpacing.sm),
-              Text(
-                stat?.districtName ?? "Mening tumanim",
-                style: AppTypography.title(context).copyWith(
-                  color: context.colors.textPrimary,
-                  fontWeight: FontWeight.w700,
+              Icon(Icons.near_me_rounded, size: 18.r, color: c.accent),
+              SizedBox(width: 8.r),
+              Expanded(
+                child: Text(
+                  s?.districtName ?? "Mening tumanim",
+                  style: AppTypography.headlineSmall(context)
+                      .copyWith(color: c.accent),
                 ),
               ),
             ],
           ),
-          SizedBox(height: AppSpacing.md),
-          if (isLoading && stat == null)
-            const Center(child: CircularProgressIndicator())
-          else if (stat != null)
-            Wrap(
-              spacing: AppSpacing.md,
-              runSpacing: AppSpacing.sm,
-              children: [
-                _MetricPill(
-                  label: "Fermerlar",
-                  value: "${stat!.total.farmerCount}",
-                  icon: Icons.groups_outlined,
-                ),
-                _MetricPill(
-                  label: "Umumiy maydon",
-                  value: "${stat!.total.totalArea.toStringAsFixed(1)} ga",
-                  icon: Icons.map_outlined,
-                ),
-                _MetricPill(
-                  label: "Ekilgan",
-                  value: "${stat!.total.plantedArea.toStringAsFixed(1)} ga",
-                  icon: Icons.grass_outlined,
-                ),
-                _MetricPill(
-                  label: "Bog'lar",
-                  value: "${stat!.fruitGarden.farmerCount}",
-                  icon: Icons.park_outlined,
-                ),
-                _MetricPill(
-                  label: "Uzumzorlar",
-                  value: "${stat!.vineyard.farmerCount}",
-                  icon: Icons.landscape_outlined,
-                ),
-              ],
-            ),
+          SizedBox(height: 12.r),
+          AnimatedSize(
+            duration: AppMotion.of(context, AppMotion.page),
+            curve: AppMotion.easeOut,
+            alignment: Alignment.topCenter,
+            child: isLoading && s == null
+                ? Center(
+                    child: CircularProgressIndicator(color: c.accent),
+                  )
+                : s == null
+                    ? const SizedBox(width: double.infinity)
+                    : _MetricsGrid(columns: 2, metrics: [
+                        _Metric("Fermerlar", s.total.farmerCount.toDouble(),
+                            FarmerRollingNumber.integer),
+                        _Metric("Umumiy maydon", s.total.totalArea,
+                            FarmerRollingNumber.hectares),
+                        _Metric("Ekilgan", s.total.plantedArea,
+                            FarmerRollingNumber.hectares),
+                        _Metric(
+                            "Mevazorli fermerlar",
+                            s.fruitGarden.farmerCount.toDouble(),
+                            FarmerRollingNumber.integer),
+                        _Metric(
+                            "Uzumzorli fermerlar",
+                            s.vineyard.farmerCount.toDouble(),
+                            FarmerRollingNumber.integer),
+                      ]),
+          ),
         ],
       ),
     );
   }
 }
 
-class _OverviewHeader extends StatelessWidget {
-  final List<FarmerData> statistics;
+class _Metric {
+  final String label;
+  final double value;
+  final String Function(double) format;
 
-  /// `count` с сервера — все фермеры по фильтру, а не только загруженные.
-  final int? totalFarmers;
+  const _Metric(this.label, this.value, this.format);
+}
 
-  const _OverviewHeader({required this.statistics, this.totalFarmers});
+/// Сетка «подпись сверху, число снизу» без рамок и подложек. Текст не
+/// ужимается: длинное переносится на вторую строку.
+class _MetricsGrid extends StatelessWidget {
+  final int columns;
+  final List<_Metric> metrics;
+
+  /// Мельче значения — для карточки фермера в списке.
+  final bool compact;
+
+  const _MetricsGrid({
+    required this.columns,
+    required this.metrics,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final totalFarmers = this.totalFarmers ?? statistics.length;
-    final totalArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.totalArea ?? 0),
-    );
-    final plantedArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.plantedArea ?? 0),
-    );
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            context.colors.highlight,
-            context.colors.surfaceVariant,
+    final c = context.colors;
+    final gap = 8.r;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = (box.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: 12.r,
+          children: [
+            for (final m in metrics)
+              SizedBox(
+                width: w,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      m.label,
+                      style: AppTypography.caption(context)
+                          .copyWith(color: c.textTertiary),
+                    ),
+                    SizedBox(height: 2.r),
+                    FarmerRollingNumber(
+                      value: m.value,
+                      format: m.format,
+                      maxLines: 2,
+                      style: (compact
+                              ? AppTypography.secondary(context)
+                                  .copyWith(fontWeight: FontWeight.w600)
+                              : AppTypography.headlineSmall(context))
+                          .copyWith(color: c.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
           ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(AppRadii.lg),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            "Fermerlar kesimida statistika",
-            style: AppTypography.headline3(context).copyWith(
-              color: context.colors.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: AppSpacing.sm),
-          Text(
-            "Fermerlar soni: $totalFarmers",
-            style: AppTypography.bodySmall(context).copyWith(
-              color: context.colors.textSecondary,
-            ),
-          ),
-          SizedBox(height: AppSpacing.xs),
-          Text(
-            "Umumiy maydon: ${totalArea.toStringAsFixed(1)} ga • Ekilgan: ${plantedArea.toStringAsFixed(1)} ga",
-            style: AppTypography.bodySmall(context).copyWith(
-              color: context.colors.textSecondary,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
+}
+
+// ─── Summary grid: flat tiles ─────────────────────────────
+
+class _SummaryItem {
+  final String title;
+  final double value;
+  final String Function(double) format;
+  final Color color;
+
+  const _SummaryItem({
+    required this.title,
+    required this.value,
+    required this.format,
+    required this.color,
+  });
 }
 
 class _SummaryGrid extends StatelessWidget {
   final List<FarmerData> statistics;
 
-  const _SummaryGrid({required this.statistics});
+  /// Список загружен не весь — суммы со знаком «≥».
+  final bool partial;
+
+  const _SummaryGrid({required this.statistics, this.partial = false});
 
   @override
   Widget build(BuildContext context) {
-    final totalPlantations = statistics.fold<int>(
-      0,
-      (sum, farmer) => sum + (farmer.totalPlantations ?? 0),
-    );
-    final approvedPlantations = statistics.fold<int>(
-      0,
-      (sum, farmer) => sum + (farmer.approvedPlantations ?? 0),
-    );
-    final rejectedPlantations = statistics.fold<int>(
-      0,
-      (sum, farmer) => sum + (farmer.rejectedPlantations ?? 0),
-    );
-    final fruitGardens = statistics.fold<int>(
-      0,
-      (sum, farmer) => sum + (farmer.fruitGardenCount ?? 0),
-    );
-    final vineyards = statistics.fold<int>(
-      0,
-      (sum, farmer) => sum + (farmer.vineyardCount ?? 0),
-    );
-    final totalArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.totalArea ?? 0.0),
-    );
-    final plantedArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.plantedArea ?? 0.0),
-    );
-    final approvedArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.approvedArea ?? 0.0),
-    );
+    int sumI(int? Function(FarmerData) f) =>
+        statistics.fold<int>(0, (s, x) => s + (f(x) ?? 0));
+    double sumD(double? Function(FarmerData) f) =>
+        statistics.fold<double>(0.0, (s, x) => s + (f(x) ?? 0.0));
+
+    final c = context.colors;
+    final atLeast = partial ? "≥ " : "";
+    String integer(double v) => "$atLeast${FarmerRollingNumber.integer(v)}";
+    String hectares(double v) => "$atLeast${FarmerRollingNumber.hectares(v)}";
 
     final items = [
+      // Плитки без перехода: общие списки «Tasdiqlangan»/«Qayta
+      // ko'rib chiqish» не учитывают фильтры этой страницы.
       _SummaryItem(
         title: "Jami plantatsiyalar",
-        value: "$totalPlantations",
-        icon: Icons.eco_outlined,
-        accent: design_colors.AppColors.accentGreen,
+        value: sumI((f) => f.totalPlantations).toDouble(),
+        format: integer,
+        color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Tasdiqlangan",
-        value: "$approvedPlantations",
-        icon: Icons.verified_outlined,
-        accent: design_colors.AppColors.chartBlue,
-        onTap: () {
-          context.push("${AppRouteNames.home}${AppRouteNames.approvedPage}");
-        },
+        value: sumI((f) => f.approvedPlantations).toDouble(),
+        format: integer,
+        color: c.statusApprovedText,
       ),
       _SummaryItem(
         title: "Rad etilgan",
-        value: "$rejectedPlantations",
-        icon: Icons.highlight_off_outlined,
-        accent: design_colors.AppColors.chartRed,
-        onTap: () {
-          context.push("${AppRouteNames.home}${AppRouteNames.recheckPage}");
-        },
+        value: sumI((f) => f.rejectedPlantations).toDouble(),
+        format: integer,
+        color: c.statusRejectedText,
       ),
       _SummaryItem(
         title: "Mevazorlar",
-        value: "$fruitGardens",
-        icon: Icons.park_outlined,
-        accent: design_colors.AppColors.chartEmerald,
+        value: sumI((f) => f.fruitGardenCount).toDouble(),
+        format: integer,
+        color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Uzumzorlar",
-        value: "$vineyards",
-        icon: Icons.landscape_outlined,
-        accent: design_colors.AppColors.chartMint,
+        value: sumI((f) => f.vineyardCount).toDouble(),
+        format: integer,
+        color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Umumiy maydon",
-        value: "${totalArea.toStringAsFixed(1)} ga",
-        icon: Icons.map_outlined,
-        accent: design_colors.AppColors.chartPurple,
+        value: sumD((f) => f.totalArea),
+        format: hectares,
+        color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Ekilgan maydon",
-        value: "${plantedArea.toStringAsFixed(1)} ga",
-        icon: Icons.grass_outlined,
-        accent: design_colors.AppColors.chartTeal,
+        value: sumD((f) => f.plantedArea),
+        format: hectares,
+        color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Tasdiqlangan maydon",
-        value: "${approvedArea.toStringAsFixed(1)} ga",
-        icon: Icons.check_circle_outline,
-        accent: design_colors.AppColors.chartBlue,
+        value: sumD((f) => f.approvedArea),
+        format: hectares,
+        color: c.textPrimary,
       ),
     ];
 
-    // Fixed childAspectRatio grids overflow once real content (longer
-    // values/titles) doesn't match the guessed ratio — masonry sizes each
-    // cell by its own content instead of a fixed guess.
-    final columns = Responsive.getGridColumns(context);
+    // Masonry: высота плитки — по содержимому, без угаданного aspect ratio.
     return MasonryGridView.count(
       shrinkWrap: true,
+      padding: EdgeInsets.zero,
       itemCount: items.length,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: columns,
-      mainAxisSpacing: AppSpacing.md,
-      crossAxisSpacing: AppSpacing.md,
-      itemBuilder: (context, index) => _SummaryCard(item: items[index]),
+      crossAxisCount: Responsive.getGridColumns(context),
+      mainAxisSpacing: 12.r,
+      crossAxisSpacing: 12.r,
+      itemBuilder: (context, index) => _SummaryTile(item: items[index]),
     );
   }
 }
 
-class _SummaryItem {
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color accent;
-  final VoidCallback? onTap;
-
-  const _SummaryItem({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.accent,
-    this.onTap,
-  });
-}
-
-class _SummaryCard extends StatelessWidget {
+class _SummaryTile extends StatelessWidget {
   final _SummaryItem item;
 
-  const _SummaryCard({required this.item});
+  const _SummaryTile({required this.item});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     return Container(
-      decoration: BoxDecoration(
-        color: context.colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: context.colors.cardBorder,
-        boxShadow: context.colors.cardShadow,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: item.onTap,
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: item.accent.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    item.icon,
-                    color: item.accent,
-                    size: 22.sp,
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.value,
-                      style: AppTypography.headline3(context).copyWith(
-                        fontSize: 22.sp,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    SizedBox(height: AppSpacing.xs),
-                    Text(
-                      item.title,
-                      style: AppTypography.caption(context).copyWith(
-                        color: context.colors.textTertiary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: farmerCardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            item.title,
+            style:
+                AppTypography.caption(context).copyWith(color: c.textTertiary),
           ),
-        ),
+          SizedBox(height: 4.r),
+          FarmerRollingNumber(
+            value: item.value,
+            format: item.format,
+            maxLines: 2,
+            style: AppTypography.title(context).copyWith(color: item.color),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _FarmersList extends StatelessWidget {
-  final List<FarmerData> statistics;
+// ─── Farmers list ─────────────────────────────────────────
 
-  const _FarmersList({required this.statistics});
+class _FarmersList extends StatelessWidget {
+  final FarmersStatisticsVm vm;
+
+  const _FarmersList({required this.vm});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          "Fermerlar ro'yxati",
-          style: AppTypography.title(context).copyWith(
-            color: context.colors.textPrimary,
-            fontWeight: FontWeight.w700,
+    final statistics = vm.statistics ?? const <FarmerData>[];
+    return SliverMainAxisGroup(slivers: [
+      const SliverToBoxAdapter(child: FarmerSectionHeader("Fermerlar röyxati")),
+      SliverList.builder(
+        itemCount: statistics.length,
+        itemBuilder: (context, i) {
+          final farmer = statistics[i];
+          return FarmerStagger(
+            key: ValueKey(farmer.id ?? -i - 1),
+            index: i,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 12.r),
+              child: _FarmerCard(farmer: farmer),
+            ),
+          );
+        },
+      ),
+      if (vm.isLoadingMore)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 24.r),
+            child: Center(
+              child: CircularProgressIndicator(color: context.colors.accent),
+            ),
+          ),
+        )
+      else if (vm.loadMoreError != null)
+        SliverToBoxAdapter(
+          child: FarmerLoadMoreError(
+            message: vm.loadMoreError!,
+            onRetry: vm.loadMore,
           ),
         ),
-        SizedBox(height: AppSpacing.md),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: statistics.length,
-          separatorBuilder: (_, __) => SizedBox(height: AppSpacing.md),
-          itemBuilder: (context, index) =>
-              _FarmerCard(farmer: statistics[index]),
-        ),
-      ],
-    );
+    ]);
   }
 }
 
@@ -973,158 +991,58 @@ class _FarmerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: "Fermer statistikasi",
-      child: GestureDetector(
-        onTap: () {
-          final farmerId = farmer.id ?? 0;
-          final farmerInn = farmer.inn ?? farmer.id ?? 0;
-          final farmerName = farmer.name ?? 'Fermer';
-          final route =
-              "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}?id=$farmerId&inn=$farmerInn&name=${Uri.encodeComponent(farmerName)}";
+    final c = context.colors;
+    // 0% — тоже данные (нет одобренных); прячем только при null.
+    final percent = farmer.approvePercent;
+    const integer = FarmerRollingNumber.integer;
+    const hectares = FarmerRollingNumber.hectares;
 
-          debugPrint(
-              'FarmersStatisticsPage: Navigating to farmer plantations: $route');
-          debugPrint(
-              'FarmersStatisticsPage: farmerId=$farmerId, farmerInn=$farmerInn');
-          context.push(route);
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: context.colors.surfaceVariant,
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: context.colors.cardBorder,
-            boxShadow: context.colors.cardShadow,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            farmer.name ?? "Noma'lum fermer",
-                            style: AppTypography.title(context).copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          SizedBox(height: AppSpacing.xs),
-                          Text(
-                            farmer.lastAddedPlantations?.isNotEmpty == true
-                                ? "Oxirgi qo'shilgan: ${_formatDate(farmer.lastAddedPlantations!)}"
-                                : "Yangilangan ma'lumot mavjud emas",
-                            style: AppTypography.caption(context).copyWith(
-                              color: context.colors.textTertiary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 16.sp,
-                      color: context.colors.textTertiary,
-                    ),
-                  ],
-                ),
-                SizedBox(height: AppSpacing.md),
-                Divider(
-                  color: context.colors.divider.withValues(alpha: 0.6),
-                  height: 1,
-                ),
-                SizedBox(height: AppSpacing.md),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final spacing = AppSpacing.lg;
-                    final availableWidth = constraints.maxWidth;
-
-                    // Минимальная ширина для одного элемента (примерно 140-160px)
-                    final minTileWidth = 140.0;
-
-                    // Список всех метрик
-                    final metrics = [
-                      _MetricPill(
-                        label: "Plantatsiyalar",
-                        value: "${farmer.totalPlantations ?? 0}",
-                        icon: Icons.forest_outlined,
-                      ),
-                      _MetricPill(
-                        label: "Tasdiqlangan",
-                        value: "${farmer.approvedPlantations ?? 0}",
-                        icon: Icons.check_circle_outlined,
-                      ),
-                      _MetricPill(
-                        label: "Rad etilgan",
-                        value: "${farmer.rejectedPlantations ?? 0}",
-                        icon: Icons.highlight_off_outlined,
-                      ),
-                      _MetricPill(
-                        label: "Mevazorlar",
-                        value: "${farmer.fruitGardenCount ?? 0}",
-                        icon: Icons.park_outlined,
-                      ),
-                      _MetricPill(
-                        label: "Uzumzorlar",
-                        value: "${farmer.vineyardCount ?? 0}",
-                        icon: Icons.landscape_outlined,
-                      ),
-                      _MetricPill(
-                        label: "Umumiy maydon",
-                        value:
-                            "${(farmer.totalArea ?? 0).toStringAsFixed(1)} ga",
-                        icon: Icons.map_outlined,
-                      ),
-                      _MetricPill(
-                        label: "Ekilgan",
-                        value:
-                            "${(farmer.plantedArea ?? 0).toStringAsFixed(1)} ga",
-                        icon: Icons.grass_outlined,
-                      ),
-                      if ((farmer.approvePercent ?? 0) > 0)
-                        _MetricPill(
-                          label: "Tasdiqlash %",
-                          value:
-                              "${(farmer.approvePercent ?? 0).toStringAsFixed(0)}%",
-                          icon: Icons.percent_outlined,
-                        ),
-                    ];
-
-                    // Вычисляем, помещаются ли все элементы в одну строку
-                    // Если ширина каждого элемента при размещении в одну строку >= minTileWidth, используем один столбец
-                    // Если нет - используем два столбца
-                    final singleRowWidth = availableWidth / metrics.length;
-                    final useTwoColumns =
-                        singleRowWidth < minTileWidth && metrics.length > 1;
-
-                    // Вычисляем ширину элемента
-                    final tileWidth = useTwoColumns
-                        ? (availableWidth - spacing) / 2
-                        : (availableWidth - (spacing * (metrics.length - 1))) /
-                            metrics.length;
-
-                    return Wrap(
-                      spacing: spacing,
-                      runSpacing: AppSpacing.sm,
-                      alignment: WrapAlignment.start,
-                      children: metrics.map((metric) {
-                        return SizedBox(
-                          width: tileWidth,
-                          child: metric,
-                        );
-                      }).toList(),
-                    );
-                  },
-                ),
+    return FarmerPressable(
+      // Имя уже в тексте карточки.
+      tapHint: "plantatsiyalarni köriş",
+      onTap: () =>
+          _openFarmerPlantations(context, farmer.id, farmer.inn, farmer.name),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: farmerCardDecoration(context),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _FarmerTitleRow(
+              id: farmer.id,
+              name: farmer.name,
+              inn: farmer.inn,
+              subtitle: farmer.lastAddedPlantations?.isNotEmpty == true
+                  // Дата и время не разрываются переносом.
+                  ? "Oxirgi qöşilgan: ${_formatDate(farmer.lastAddedPlantations!).replaceAll(' ', '\u00A0')}"
+                  : "Yangilangan maʼlumot mavjud emas",
+            ),
+            SizedBox(height: 14.r),
+            _MetricsGrid(
+              columns: 2,
+              compact: true,
+              metrics: [
+                _Metric("Plantatsiyalar",
+                    (farmer.totalPlantations ?? 0).toDouble(), integer),
+                _Metric("Tasdiqlangan",
+                    (farmer.approvedPlantations ?? 0).toDouble(), integer),
+                _Metric("Rad etilgan",
+                    (farmer.rejectedPlantations ?? 0).toDouble(), integer),
+                _Metric("Mevazorlar", (farmer.fruitGardenCount ?? 0).toDouble(),
+                    integer),
+                _Metric("Uzumzorlar", (farmer.vineyardCount ?? 0).toDouble(),
+                    integer),
+                _Metric("Umumiy maydon", farmer.totalArea ?? 0, hectares),
+                _Metric("Ekilgan", farmer.plantedArea ?? 0, hectares),
+                if (percent != null)
+                  _Metric("Tasdiqlaş %", percent, (v) => "${farmerInt(v)}%"),
               ],
             ),
-          ),
+            if (percent != null) ...[
+              SizedBox(height: 12.r),
+              FarmerGrowBar(fraction: percent / 100, color: c.accent),
+            ],
+          ],
         ),
       ),
     );
@@ -1134,8 +1052,7 @@ class _FarmerCard extends StatelessWidget {
     try {
       // Парсим ISO 8601 формат (например: 2025-10-18T07:24:03.910158Z)
       final date = DateTime.parse(dateString);
-      // Форматируем в читаемый формат: dd.MM.yyyy HH:mm
-      return DateFormat('dd.MM.yyyy HH:mm').format(date);
+      return app_date.DateUtils.formatDateTime(date.toLocal());
     } catch (e) {
       // Если не удалось распарсить, возвращаем исходную строку
       return dateString;
@@ -1143,67 +1060,73 @@ class _FarmerCard extends StatelessWidget {
   }
 }
 
-class _MetricPill extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
+// ─── Skeleton ─────────────────────────────────────────────
 
-  const _MetricPill({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
+class _StatsSkeleton extends StatelessWidget {
+  const _StatsSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: context.colors.isDark
-            ? context.colors.surfaceElevated
-            : context.colors.background,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: context.colors.isDark
-            ? Border.all(color: context.colors.border)
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    Widget card(double height, List<Widget> children) => Container(
+          height: height.r,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: farmerCardDecoration(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        );
+    final tile = card(76, [
+      const FarmerSkeletonBlock(width: 90, height: 10),
+      SizedBox(height: 12.r),
+      const FarmerSkeletonBlock(width: 60, height: 18),
+    ]);
+    return ExcludeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            icon,
-            size: 16.sp,
-            color: design_colors.AppColors.accentGreen,
-          ),
-          SizedBox(width: AppSpacing.sm),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  value,
-                  style: AppTypography.bodySmall(context).copyWith(
-                    color: context.colors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  label,
-                  style: AppTypography.caption(context).copyWith(
-                    color: context.colors.textTertiary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                ),
-              ],
-            ),
-          ),
+          card(124, [
+            const FarmerSkeletonBlock(width: 110, height: 12),
+            SizedBox(height: 12.r),
+            const FarmerSkeletonBlock(width: 60, height: 36),
+            SizedBox(height: 12.r),
+            const FarmerSkeletonBlock(width: 220, height: 12),
+          ]),
+          SizedBox(height: 16.r),
+          Row(children: [
+            Expanded(child: tile),
+            SizedBox(width: 12.r),
+            Expanded(child: tile),
+          ]),
+          SizedBox(height: 12.r),
+          Row(children: [
+            Expanded(child: tile),
+            SizedBox(width: 12.r),
+            Expanded(child: tile),
+          ]),
         ],
+      ),
+    );
+  }
+}
+
+/// Сводка считается по загруженным страницам («≥») — честно говорим об
+/// этом, пока не догружен весь список. Левый край — как у текста карточек.
+class _PartialNote extends StatelessWidget {
+  final int loaded;
+  final int total;
+
+  const _PartialNote({required this.loaded, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      child: Text(
+        "Yiğindilar yuklangan ${farmerInt(loaded)}\u00A0ta fermer böyiça "
+        "(jami ${farmerInt(total)}\u00A0ta)",
+        style: AppTypography.caption(context)
+            .copyWith(color: context.colors.textSecondary),
       ),
     );
   }

@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import 'package:agro_employee_public/design_system/tokens/colors.dart'
-    as design_colors;
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import 'package:agro_employee_public/design_system/tokens/radii.dart';
-import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
+
+import 'form_style.dart';
 
 class CustomTextFieldWithLabel extends StatelessWidget {
   final String? label;
@@ -18,7 +16,15 @@ class CustomTextFieldWithLabel extends StatelessWidget {
   final List<TextInputFormatter>? inputFormatters;
   final String? suffixText;
   final bool hasError;
+  final String? errorText;
   final int? maxLength;
+  final TextInputAction textInputAction;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onEditingComplete;
+  final TextCapitalization textCapitalization;
+
+  /// «*» у подписи, TalkBack: «…, majburiy».
+  final bool required;
 
   const CustomTextFieldWithLabel({
     super.key,
@@ -30,77 +36,61 @@ class CustomTextFieldWithLabel extends StatelessWidget {
     this.inputFormatters,
     this.suffixText,
     this.hasError = false,
+    this.errorText,
     this.maxLength,
+    this.textInputAction = TextInputAction.next,
+    this.onSubmitted,
+    this.onEditingComplete,
+    this.textCapitalization = TextCapitalization.none,
+    this.required = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (label != null)
-          Padding(
-            padding: REdgeInsets.only(bottom: 8.h),
-            child: Text(
-              label!,
-              style: AppTypography.headlineSmall(context).copyWith(
-                fontSize: 16.sp,
+    // MergeSemantics: TalkBack читает подпись вместе с полем.
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (label != null)
+              Semantics(
+                label: suffixText == null
+                    ? null
+                    : [
+                        label,
+                        suffixText,
+                        if (required) AppStrings.requiredSuffix
+                      ].join(', '),
+                excludeSemantics: suffixText != null,
+                child: FormFieldLabel(label!, required: required),
+              ),
+            TextField(
+              controller: controller,
+              keyboardType: keyboardType,
+              inputFormatters: inputFormatters,
+              maxLength: maxLength,
+              textInputAction: textInputAction,
+              textCapitalization: textCapitalization,
+              onSubmitted: onSubmitted,
+              onEditingComplete: onEditingComplete,
+              style: AppTypography.input(context).copyWith(
                 color: context.colors.textPrimary,
               ),
-            ),
-          ),
-        TextField(
-          controller: controller,
-          keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
-          maxLength: maxLength,
-          style: AppTypography.input(context).copyWith(
-            fontSize: 14.sp,
-            color: context.colors.textPrimary,
-          ),
-          decoration: InputDecoration(
-            hintText: hintText,
-            filled: true,
-            fillColor: context.colors.surfaceVariant,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.inputPaddingHorizontal,
-              vertical: AppSpacing.inputPaddingVertical,
-            ),
-            counterText: maxLength != null ? "" : null,
-            suffixText: suffixText,
-            suffixStyle: AppTypography.bodyLarge(context).copyWith(
-              fontSize: 14.sp,
-              color: design_colors.AppColors.darkTextSecondary,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadii.input),
-              borderSide: BorderSide(
-                color: hasError
-                    ? design_colors.AppColors.error
-                    : context.colors.isDark
-                        ? context.colors.border
-                        : context.colors.border.withValues(alpha: 0.5),
-                width: hasError ? 1.6 : 1.2,
+              decoration: formInputDecoration(
+                context,
+                hintText: hintText,
+                hasError: hasError,
+                errorText: errorText,
+                suffixText: suffixText,
+                hideCounter: maxLength != null,
               ),
+              onChanged: onTextChanged,
             ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadii.input),
-              borderSide: BorderSide(
-                color: hasError
-                    ? design_colors.AppColors.error
-                    : design_colors.AppColors.accentGreen,
-                width: 1.6,
-              ),
-            ),
-            hintStyle: AppTypography.bodySmall(context).copyWith(
-              fontSize: 14.sp,
-              color: context.colors.textTertiary,
-            ),
-          ),
-          onChanged: onTextChanged,
+          ],
         ),
-        SizedBox(height: AppSpacing.formFieldGap.h),
-      ],
+      ),
     );
   }
 }
