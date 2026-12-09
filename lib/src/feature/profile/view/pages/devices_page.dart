@@ -31,6 +31,7 @@ class _DeviceItem {
   final String? platform;
   final String? appVersion;
   final String? deviceName;
+  final String? osVersion;
   final DateTime? createdAt;
   final DateTime? lastUsed;
 
@@ -39,6 +40,7 @@ class _DeviceItem {
     this.platform,
     this.appVersion,
     this.deviceName,
+    this.osVersion,
     this.createdAt,
     this.lastUsed,
   });
@@ -61,6 +63,7 @@ class _DeviceItem {
           .map((v) => v?.toString().trim() ?? '')
           .where((v) => v.isNotEmpty)
           .firstOrNull,
+      osVersion: json['os_version']?.toString().trim(),
       createdAt: parse(json['created_at']),
       lastUsed: parse(json['last_used'] ?? json['updated_at']),
     );
@@ -419,8 +422,8 @@ class _DeviceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    // Без имени устройства — платформа и версия приложения, а не сырое
-    // «android 4.2.4».
+    // Заголовок — модель, а без неё платформа (не сырое «android»);
+    // ниже ОС и версия приложения.
     final platform = switch (item.platform?.trim().toLowerCase()) {
       'android' => 'Android',
       'ios' => 'iOS',
@@ -428,8 +431,11 @@ class _DeviceCard extends StatelessWidget {
       final p => p[0].toUpperCase() + p.substring(1),
     };
     final version = item.appVersion?.trim() ?? '';
-    final title = item.deviceName ??
-        (version.isEmpty ? platform : '$platform · v$version');
+    final title = item.deviceName ?? platform;
+    final details = [
+      if (item.osVersion?.isNotEmpty ?? false) item.osVersion!,
+      if (version.isNotEmpty) 'v$version',
+    ].join(' · ');
     final seen = item.lastUsed ?? item.createdAt;
     final lastUsed =
         seen == null ? '' : app_date.DateUtils.formatDateTime(seen.toLocal());
@@ -477,6 +483,14 @@ class _DeviceCard extends StatelessWidget {
                     ],
                   ],
                 ),
+                if (details.isNotEmpty) ...[
+                  SizedBox(height: 2.r),
+                  Text(
+                    details,
+                    style: AppTypography.secondary(context)
+                        .copyWith(color: c.textSecondary),
+                  ),
+                ],
                 if (lastUsed.isNotEmpty) ...[
                   SizedBox(height: 2.r),
                   Text(

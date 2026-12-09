@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
@@ -198,10 +199,14 @@ class FcmService {
           ? 'android'
           : (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android');
 
+      final (deviceModel, osVersion) = await _deviceInfo();
+
       final response = await _repository.registerDeviceToken(
         token: _fcmToken!,
         platform: platform,
         appVersion: packageInfo.version,
+        deviceModel: deviceModel,
+        osVersion: osVersion,
       );
       if (response == null) {
         debugPrint('FCM: backend token registration failed (null response)');
@@ -215,6 +220,25 @@ class FcmService {
       log('Error sending FCM token to server: $e');
       debugPrint('FCM: error sending token to backend: $e');
       _scheduleTokenRetry();
+    }
+  }
+
+  /// «Samsung SM-A515F», «Android 14» — для списка устройств в профиле.
+  /// Сбой не должен мешать регистрации токена.
+  Future<(String?, String?)> _deviceInfo() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return (null, null);
+    try {
+      final info = await DeviceInfoPlugin().androidInfo;
+      final brand = info.manufacturer.isEmpty
+          ? ''
+          : info.manufacturer[0].toUpperCase() + info.manufacturer.substring(1);
+      final model = info.model.toLowerCase().startsWith(brand.toLowerCase())
+          ? info.model
+          : '$brand ${info.model}'.trim();
+      return (model, 'Android ${info.version.release}');
+    } catch (e) {
+      debugPrint('FCM: device info unavailable: $e');
+      return (null, null);
     }
   }
 

@@ -67,6 +67,8 @@ abstract class AppRepo {
     required String token,
     required String platform,
     String? appVersion,
+    String? deviceModel,
+    String? osVersion,
   });
   Future<String?> removeDeviceToken({required String token});
   Future<String?> getDeviceTokens();
