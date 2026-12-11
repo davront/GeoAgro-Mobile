@@ -362,18 +362,18 @@ class _HomePageState extends ConsumerState<HomePage> {
             const SizedBox(width: 4),
           ],
         ),
-        // «+» внизу справа, как в 4.2.x: пользователи ищут его там. Над
-        // таб-баром — Scaffold учитывает нижний отступ из extendBody.
-        // Scaffold ставит FAB с учётом только клавиатуры — таб-бар
+        // Кнопка внизу справа, где в 4.2.x был «+»: открывает карту
+        // плантаций, добавление — оттуда («+» на карте). Над таб-баром —
+        // Scaffold ставит FAB с учётом только клавиатуры, таб-бар
         // (extendBody внешнего Scaffold) обходим сами.
         floatingActionButton: Padding(
           padding: EdgeInsets.only(bottom: tabBarInset),
           child: FloatingActionButton(
             heroTag: 'homeFab',
-            tooltip: AppStrings.buttonAdd,
-            onPressed: () =>
-                context.push("${AppRouteNames.home}${AppRouteNames.farmers}"),
-            child: const Icon(Icons.add_rounded, size: 28),
+            tooltip: AppStrings.nearbyTitle,
+            onPressed: () => context.push(
+                "${AppRouteNames.home}${AppRouteNames.nearbyPlantations}"),
+            child: const Icon(Icons.map_rounded, size: 28),
           ),
         ),
         // MediaQuery этого State — до внешнего Scaffold: в нём нет нижнего

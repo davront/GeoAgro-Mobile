@@ -17,6 +17,12 @@ abstract class AppRepo {
 
   Future<String?> getUserPlantationsForMap();
 
+  Future<String?> getNearbyPlantations(Map<String, dynamic> params);
+
+  Future<String?> getNearbyPlantationsMap(Map<String, dynamic> params);
+
+  Future<String?> getDistricts();
+
   Future<String?> getFermersList({int? page});
 
   Future<String?> searchFarmers({required int inn});

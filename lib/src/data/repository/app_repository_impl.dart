@@ -251,6 +251,35 @@ class AppRepositoryImpl implements AppRepo {
     return null;
   }
 
+  // ===== Nearby (GA-33) =====
+  // ApiService.get отдаёт null на любой не-200 (400 за параметры, 429 за
+  // лимит) — экран показывает общую ошибку и повторяет на следующем действии.
+  @override
+  Future<String?> getNearbyPlantations(Map<String, dynamic> params) =>
+      _getNearby(ApiConst.apiPlantationsNearby, params);
+
+  @override
+  Future<String?> getNearbyPlantationsMap(Map<String, dynamic> params) =>
+      _getNearby(ApiConst.apiPlantationsNearbyMap, params);
+
+  Future<String?> _getNearby(String api, Map<String, dynamic> params) async {
+    _clearError();
+    try {
+      return await ApiService.get(api, params);
+    } on DioException catch (e) {
+      debugPrint("$api error: ${e.response?.data ?? e.message}");
+      _recordError(e);
+    } catch (e) {
+      debugPrint("$api unexpected error: $e");
+      _recordError(e);
+    }
+    return null;
+  }
+
+  @override
+  Future<String?> getDistricts() =>
+      _getNearby(ApiConst.apiGetDistrcts, ApiParams.emptyParams());
+
   // ===== Farmers API =====
   @override
   Future<String?> getFermersList({int? page}) async {

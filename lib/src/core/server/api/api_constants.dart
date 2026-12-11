@@ -23,6 +23,9 @@ final class ApiConst {
   static const String apiPlantations = "/api/plantations/";
   // Карта пока остаётся на /forme/: в compact замены для неё нет.
   static const String apiPlantationsFormeMap = "/api/plantations/forme/map/";
+  // GA-33: все плантации для любой роли, не только свои.
+  static const String apiPlantationsNearby = "/api/plantations/nearby/";
+  static const String apiPlantationsNearbyMap = "/api/plantations/nearby/map/";
 
   static const String apiCreatePlantation = "/api/plantations/create/";
   static const String apiGetUserInfo = "/api/users/profile/";

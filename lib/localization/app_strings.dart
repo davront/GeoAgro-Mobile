@@ -125,6 +125,43 @@ class AppStrings {
   // ===== MAPS =====
   static const String mapViewPlantation = "Plantatsiyani köriş";
 
+  // ===== NEARBY (GA-33) =====
+  static const String nearbyTitle = "Yaqin plantatsiyalar";
+  static const String nearbySearchHint = "ID, F.I.O., INN, kontur...";
+  static const String nearbyMap = "Xarita";
+  static const String nearbyList = "Röyxat";
+  static const String nearbyFilters = "Filtrlar";
+  static const String nearbyZoomIn =
+      "Plantatsiyalarni köriş uçun xaritani yaqinlaştiring";
+  static const String nearbyTooMany =
+      "Bu hududda plantatsiyalar juda köp. Çegaralarni köriş uçun yaqinlaştiring";
+  static const String nearbyLocationOff =
+      "Joylaşuv aniqlanmadi. Yaqinlarini köriş uçun joylaşuvni yoqing";
+  static const String nearbyListNoLocation =
+      "Joylaşuv yöq: avval yangi qöşilganlar körsatiladi";
+  static const String nearbyEmpty = "Plantatsiyalar topilmadi";
+  static const String nearbyOnMap = "Xaritada";
+  static const String nearbyDetails = "Batafsil";
+  static const String nearbyMine = "Meniki";
+  static const String nearbyOnlyMine = "Faqat meniki";
+  static const String nearbyOnlyMyDistrict = "Faqat mening tumanim";
+  static const String nearbyRegion = "Viloyat";
+  static const String nearbyDistrict = "Tuman";
+  static const String nearbyAllRegions = "Barça viloyatlar";
+  static const String nearbyStatus = "Holati";
+  static const String nearbyFruit = "Meva turi";
+  static const String nearbyApply = "Qöllaş";
+  static const String nearbyReset = "Filtrlarni tozalaş";
+  static const String nearbyArea = "Hudud";
+  static const String nearbyAll = "Barçasi";
+  static const String nearbyPickRegionFirst = "Avval viloyatni tanlang";
+  static const String nearbyDone = "Tayyor";
+  static String nearbySelected(int n) => "$n ta tanlangan";
+  static const String nearbyInside = "Siz şu yerdasiz";
+  static const String statusPending = "Körib çiqilmoqda";
+  static const String statusApproved = "Tasdiqlangan";
+  static const String statusRejected = "Rad etilgan";
+
   // ===== TASKS =====
   static const String tasks = "Vazifalar";
   static const String taskTitle = "Vazifa";
