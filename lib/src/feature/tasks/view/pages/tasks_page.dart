@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -11,7 +10,6 @@ import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/radii.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
-import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 
 import '../../../../../localization/app_strings.dart';
@@ -280,7 +278,7 @@ class _FiltersBar extends StatelessWidget {
       child: Row(
         children: [
           for (final status in TaskStatus.values) ...[
-            _FilterPill(
+            FilterPill(
               label: status.label,
               count: statusStats?.countOf(status),
               selected: vm.statusFilter.contains(status),
@@ -288,7 +286,7 @@ class _FiltersBar extends StatelessWidget {
             ),
             SizedBox(width: 8.r),
           ],
-          _FilterPill(
+          FilterPill(
             label: AppStrings.taskOverdue,
             count: overallStats == null ? null : vm.overdueCount,
             icon: Icons.alarm_rounded,
@@ -296,83 +294,6 @@ class _FiltersBar extends StatelessWidget {
             onTap: () => _toastError(context, vm, vm.toggleOverdue()),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Capsule filter: grey fill, accent fill when on; the count rolls.
-class _FilterPill extends StatelessWidget {
-  final String label;
-  final int? count;
-  final IconData? icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _FilterPill({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final fg = selected ? c.onAccent : c.textPrimary;
-    final dim = selected ? c.onAccent : c.textSecondary;
-    final style = AppTypography.secondary(context)
-        .copyWith(fontWeight: FontWeight.w500, color: fg);
-    // Капсула 36 dp, зона нажатия — вся полоса 48 dp.
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: SizedBox(
-          height: AppSpacing.minTouchTarget,
-          child: Center(
-            child: AnimatedContainer(
-              duration: AppMotion.of(context, AppMotion.fast),
-              curve: AppMotion.easeOut,
-              height: 36,
-              padding: EdgeInsets.symmetric(horizontal: 14.r),
-              decoration: ShapeDecoration(
-                shape: const StadiumBorder(),
-                // Полоса лежит на фоне #F2F2F7 = fieldFill, поэтому highlight.
-                color: selected ? c.accentFill : c.highlight,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 16, color: fg),
-                    SizedBox(width: 6.r),
-                  ],
-                  Text(label, style: style),
-                  if (count != null) ...[
-                    SizedBox(width: 6.r),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(end: count!.toDouble()),
-                      duration: AppMotion.of(context, AppMotion.normal),
-                      curve: AppMotion.easeOut,
-                      builder: (_, v, __) => Text(
-                        '${v.round()}',
-                        style:
-                            style.copyWith(color: dim, fontFeatures: tabular),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

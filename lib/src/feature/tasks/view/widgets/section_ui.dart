@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
@@ -57,12 +58,16 @@ class GroupedSection extends StatelessWidget {
   final List<Widget> children;
   final double? dividerIndent;
 
+  /// Фон блока; в шторке (фон surfaceVariant) — background, иначе сливается.
+  final Color? color;
+
   const GroupedSection({
     super.key,
     this.header,
     this.footer,
     required this.children,
     this.dividerIndent,
+    this.color,
   });
 
   @override
@@ -74,7 +79,7 @@ class GroupedSection extends StatelessWidget {
       children: [
         if (header != null) GroupedHeader(header!),
         Material(
-          color: c.surfaceVariant,
+          color: color ?? c.surfaceVariant,
           borderRadius: BorderRadius.circular(AppRadii.card),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -321,6 +326,86 @@ class _StaggeredEntranceState extends State<StaggeredEntrance>
           child: child,
         ),
         child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Capsule filter: grey fill, accent fill when on; the count rolls.
+class FilterPill extends StatelessWidget {
+  final String label;
+
+  /// null — без счётчика.
+  final int? count;
+  final IconData? icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const FilterPill({
+    super.key,
+    required this.label,
+    this.count,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final fg = selected ? c.onAccent : c.textPrimary;
+    final dim = selected ? c.onAccent : c.textSecondary;
+    final style = AppTypography.secondary(context)
+        .copyWith(fontWeight: FontWeight.w500, color: fg);
+    // Капсула 36 dp, зона нажатия — вся полоса 48 dp.
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: SizedBox(
+          height: AppSpacing.minTouchTarget,
+          child: Center(
+            child: AnimatedContainer(
+              duration: AppMotion.of(context, AppMotion.fast),
+              curve: AppMotion.easeOut,
+              height: 36,
+              padding: EdgeInsets.symmetric(horizontal: 14.r),
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(),
+                // Полоса лежит на фоне #F2F2F7 = fieldFill, поэтому highlight.
+                color: selected ? c.accentFill : c.highlight,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: 16, color: fg),
+                    SizedBox(width: 6.r),
+                  ],
+                  Text(label, style: style),
+                  if (count != null) ...[
+                    SizedBox(width: 6.r),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(end: count!.toDouble()),
+                      duration: AppMotion.of(context, AppMotion.normal),
+                      curve: AppMotion.easeOut,
+                      builder: (_, v, __) => Text(
+                        '${v.round()}',
+                        style:
+                            style.copyWith(color: dim, fontFeatures: tabular),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
