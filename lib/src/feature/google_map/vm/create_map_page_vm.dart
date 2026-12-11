@@ -16,7 +16,6 @@ import '../../../data/model/plantation/forme_map_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../core/services/district_boundary_service.dart';
-import 'dart:convert';
 
 import '../map_colors.dart';
 import '../map_geometry.dart';
@@ -289,45 +288,12 @@ class CreateMapPageVm extends ChangeNotifier {
 
   /// Загружает границы района пользователя на основе его district_id
   Future<void> loadRegionBoundaries() async {
-    try {
-      // Получаем district_id и region_id из API
-      final userInfoData = await _appRepositoryImpl.getUserInfo();
-      if (userInfoData == null) {
-        debugPrint('❌ CreateMapPageVm: getUserInfo returned null');
-        return;
-      }
-
-      final userInfo = jsonDecode(userInfoData);
-      final districtId = userInfo['district_id'] as int?;
-      final regionId = userInfo['region_id'] as int?;
-
-      if (districtId == null || districtId <= 0) {
-        debugPrint('❌ CreateMapPageVm: Invalid district_id: $districtId');
-        return;
-      }
-
-      debugPrint(
-          '📊 CreateMapPageVm: Loading boundaries for district_id: $districtId, region_id: $regionId');
-
-      // Загружаем границы района (с fallback на область, если API не вернул данные)
-      final boundaries = await DistrictBoundaryService.loadDistrictBoundaries(
-        districtId,
-        regionId: regionId,
-      );
-
-      if (boundaries.isNotEmpty) {
-        regionBoundaries.clear();
-        regionBoundaries.addAll(boundaries);
-        debugPrint(
-            '✅ CreateMapPageVm: Loaded ${boundaries.length} boundary polygons');
-        _safeNotifyListeners();
-      } else {
-        debugPrint(
-            '⚠️ CreateMapPageVm: No boundaries loaded for district_id: $districtId');
-      }
-    } catch (e) {
-      debugPrint('❌ CreateMapPageVm: Error loading district boundaries: $e');
-    }
+    final boundaries = await DistrictBoundaryService.loadForCurrentUser();
+    if (boundaries.isEmpty) return;
+    regionBoundaries
+      ..clear()
+      ..addAll(boundaries);
+    _safeNotifyListeners();
   }
 
   // forme/map/ не зависит от местоположения (без параметров), поэтому
