@@ -113,15 +113,17 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
       _navigating = false;
     }
     if (!mounted) return;
+    // Без проверки соседей контур не пропускаем: нарисовать поверх чужой
+    // плантации нельзя ни онлайн, ни офлайн.
+    if (!nearbyChecked) {
+      _showError(
+          "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi. Internetni tekşirib, qayta urinib köring");
+      return;
+    }
     if (vm.checkPolygonOverlap()) {
       _showError(
           "Plantatsiya boşqa plantatsiyalar ustiga çizilgan. Iltimos, boşqa joy tanlang");
       return;
-    }
-    // Офлайн соседей не проверить — не блокируем, но предупреждаем.
-    if (!nearbyChecked) {
-      AppSnackBar.warning(context,
-          message: "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi");
     }
 
     final value = vm.cordinatesConverter();

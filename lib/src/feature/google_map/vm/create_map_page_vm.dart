@@ -975,6 +975,11 @@ class CreateMapPageVm extends ChangeNotifier {
   /// Возвращает null если валидно, иначе сообщение об ошибке
   String? validateCoordinatesWithLimit(
       List<LatLng> coordinates, LatLng? currentLocation) {
+    // Разрешение могли отозвать или выключить GPS уже после фикса —
+    // старая точка тогда не доказывает, что юзер на месте.
+    if (!isLocationPermissionGranted || locationProblem != null) {
+      return "Joylaşuvga ruxsat bering va GPS-ni yoqing";
+    }
     if (currentLocation == null) {
       return "Foydalanuvçi joylaşuvi aniqlanmadi";
     }
