@@ -658,15 +658,20 @@ class AppRepositoryImpl implements AppRepo {
     required String token,
     required String platform,
     String? appVersion,
+    String? deviceModel,
+    String? osVersion,
   }) async {
     try {
       final body = <String, dynamic>{
         "device_token": token,
         "platform": platform,
+        if (appVersion != null && appVersion.isNotEmpty)
+          "app_version": appVersion,
+        // Пока бэк не знает этих полей, DRF их молча игнорирует.
+        if (deviceModel != null && deviceModel.isNotEmpty)
+          "device_model": deviceModel,
+        if (osVersion != null && osVersion.isNotEmpty) "os_version": osVersion,
       };
-      if (appVersion != null && appVersion.isNotEmpty) {
-        body["app_version"] = appVersion;
-      }
 
       final response = await ApiService.post(ApiConst.apiDeviceTokens, body);
       return jsonEncode(response.data);

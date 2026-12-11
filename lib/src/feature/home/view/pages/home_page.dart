@@ -31,6 +31,9 @@ import 'package:agro_employee_public/design_system/components/glass.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import '../../../../core/services/fcm_service.dart';
+import '../../../../core/setting/setup.dart' as app_setup;
+import '../../../../core/storage/draft_store.dart';
+import '../../../../data/model/plantation/new_plantation_model.dart';
 
 final homePageVM = ChangeNotifierProvider.autoDispose<HomePageVm>((ref) {
   return HomePageVm(AppRepositoryImpl());
@@ -71,7 +74,62 @@ class _HomePageState extends ConsumerState<HomePage> {
       FcmService().initialize();
       // Счётчик/список уведомлений обновляются при открытии главной и
       // страницы уведомлений (loadUnreadCount), без polling.
+      _offerCreateDraft();
     });
+  }
+
+  /// Пока открыта камера, Android может выгрузить приложение — после
+  /// перезапуска юзер попадает сюда, а не в форму. Черновик формы
+  /// сохраняется на paused, но открывался только при том же контуре,
+  /// который заново не нарисовать. Возвращаем в форму с контуром из
+  /// черновика; брошенная через «назад» форма черновик уже удалила.
+  Future<void> _offerCreateDraft() async {
+    final draft = await DraftStore.instance.readCreateDraft();
+    if (draft == null || draft["user"] != app_setup.userId) return;
+    final farmerId = draft["farmer_id"] as int?;
+    final coords = (draft["coordinates"] as List<dynamic>? ?? [])
+        .map((c) => Coordinate(
+              latitude: (c["latitude"] as num).toDouble(),
+              longitude: (c["longitude"] as num).toDouble(),
+            ))
+        .toList();
+    if (farmerId == null || coords.length < 3 || !mounted) return;
+
+    final resume = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Saqlanmagan plantatsiya"),
+        content: const Text(
+            "Oldingi safar töldirilgan ma'lumotlar saqlangan. Davom ettirasizmi?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            style: TextButton.styleFrom(
+                foregroundColor: context.colors.destructive),
+            child: const Text("Öçiriş"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text("Davom ettiriş"),
+          ),
+        ],
+      ),
+    );
+    if (resume == null || !mounted) return;
+    if (!resume) {
+      await DraftStore.instance.clearCreateDraft();
+      return;
+    }
+    context.push(
+      "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}/${AppRouteNames.detailPage}",
+      extra: <String, dynamic>{
+        "farmerId": farmerId,
+        "coordinates": coords,
+        "polygonArea": (draft["polygon_area"] as num?)?.toDouble(),
+        "userLocation": draft["user_location"] as Map<String, dynamic>?,
+        "collectedAt": draft["collected_at"] as String?,
+      },
+    );
   }
 
   Future<void> _checkAppVersion() async {
