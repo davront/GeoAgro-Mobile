@@ -135,10 +135,9 @@ class DevMenuPage extends StatelessWidget {
             'Хариталар',
             [
               _DevMenuItem(
-                title: 'Create Map',
-                route: '${AppRouteNames.home}/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}',
+                title: 'Nearby + Create Map',
+                route: '${AppRouteNames.home}${AppRouteNames.nearbyPlantations}',
                 icon: Icons.map,
-                extra: 1,
               ),
             ],
           ),

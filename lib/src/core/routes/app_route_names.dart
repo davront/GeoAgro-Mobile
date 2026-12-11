@@ -23,7 +23,6 @@ final class AppRouteNames {
   static const String editRemotePage = "editRemotePage";
 
   // Home -> Farmer -> Map -> Create Plannation -> View Plantation
-  static const String googleMaps = "googleMaps";
   static const String detailPage = "detailPage";
   static const String natificationPage = "natificationPage";
   static const String recheckPage = "recheckPage";

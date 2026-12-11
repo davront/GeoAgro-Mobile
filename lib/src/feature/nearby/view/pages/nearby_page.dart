@@ -21,6 +21,7 @@ import '../../../../core/widgets/error_state_widget.dart';
 import '../../../../core/widgets/search_bar_widget.dart';
 import '../../../../data/model/plantation/nearby_plantation_model.dart';
 import '../../../../data/repository/app_repository_impl.dart';
+import '../../../google_map/view/pages/create_map_page.dart';
 import '../../../home/view/widgets/home_ui.dart';
 import '../../../tasks/view/widgets/section_ui.dart';
 import '../../vm/nearby_vm.dart';
@@ -39,6 +40,9 @@ class NearbyPage extends ConsumerStatefulWidget {
 }
 
 class _NearbyPageState extends ConsumerState<NearbyPage> {
+  /// «+» — рисование новой плантации на этой же странице, без перехода.
+  bool _drawing = false;
+
   @override
   void initState() {
     super.initState();
@@ -64,6 +68,12 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
   Widget build(BuildContext context) {
     final vm = ref.watch(nearbyVM);
     final c = context.colors;
+
+    // Режим рисования — прежний экран «Xarita» целиком: свои шапка,
+    // проверки GPS и наложения, «Keyingi» → фермер → форма.
+    if (_drawing) {
+      return CreateMapPage(onClose: () => setState(() => _drawing = false));
+    }
 
     return Scaffold(
       backgroundColor: c.background,
@@ -91,8 +101,10 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
           : FloatingActionButton(
               heroTag: 'nearbyFab',
               tooltip: AppStrings.buttonAdd,
-              onPressed: () =>
-                  context.push("${AppRouteNames.home}${AppRouteNames.farmers}"),
+              onPressed: () => setState(() {
+                vm.clearSelection();
+                _drawing = true;
+              }),
               child: const Icon(Icons.add_rounded, size: 28),
             ),
       body: Column(
@@ -260,10 +272,12 @@ class _MapView extends StatelessWidget {
     return Stack(
       children: [
         GoogleMap(
-          initialCameraPosition: const CameraPosition(
-            target: NearbyVm.fallbackCenter,
-            zoom: NearbyVm.fallbackZoom,
-          ),
+          // После рисования карта пересоздаётся — открываем там же.
+          initialCameraPosition: vm.lastCamera ??
+              const CameraPosition(
+                target: NearbyVm.fallbackCenter,
+                zoom: NearbyVm.fallbackZoom,
+              ),
           // Как на остальных картах приложения: участки видны на снимке.
           mapType: MapType.satellite,
           onMapCreated: vm.onMapCreated,
@@ -276,7 +290,7 @@ class _MapView extends StatelessWidget {
           myLocationButtonEnabled: true,
           zoomControlsEnabled: false,
           mapToolbarEnabled: false,
-          polygons: polygons,
+          polygons: {...vm.regionBoundaries, ...polygons},
           markers: markers,
           clusterManagers: {
             ClusterManager(
