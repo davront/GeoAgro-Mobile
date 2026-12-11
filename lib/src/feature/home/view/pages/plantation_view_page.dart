@@ -1348,66 +1348,55 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     //   return const SizedBox.shrink();
     // }
 
+    final id = plantation.id;
+    // Одна кнопка: режим (joyida / masofadan) выбирается в той же шторке,
+    // что и из списка плантаций. Строки-списком не читались как кнопки.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildFilledCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              EditModeButton(
-                icon: Icons.edit_location_alt_outlined,
-                label: "Tahrirlaş (joyida)",
-                subtitle: "Maydon, tur, rasmlar — joyida turib töldiriladi",
-                onPressed: plantation.id == null
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: id == null
                     ? null
-                    : () => _openEdit(AppRouteNames.editPage, plantation.id!),
+                    : () async {
+                        final route = await showEditModeSheet(context);
+                        if (route != null && mounted) _openEdit(route, id);
+                      },
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52)),
+                icon: const Icon(Icons.edit_outlined, size: 22),
+                label: const Text("Tahrirlaş"),
               ),
-              Padding(
-                padding: const EdgeInsets.only(left: 52),
-                child:
-                    Divider(height: 0.5, thickness: 0.5, color: c.cardDivider),
-              ),
-              EditModeButton(
-                icon: Icons.edit_note_outlined,
-                label: "Tahrirlaş (masofadan)",
-                subtitle: "Subsidiya, investitsiya va h.k. — istalgan joydan",
-                onPressed: plantation.id == null
+            ),
+            const SizedBox(width: AppSpacing.ms),
+            SizedBox.square(
+              dimension: 52,
+              child: OutlinedButton(
+                onPressed: id == null
                     ? null
-                    : () =>
-                        _openEdit(AppRouteNames.editRemotePage, plantation.id!),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _buildFilledCard(
-          padding: EdgeInsets.zero,
-          child: InkWell(
-            onTap: plantation.id == null
-                ? null
-                : () => _handleDelete(context, plantation, mapVm),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 52),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Icon(Icons.delete_outline_rounded,
-                        size: 22, color: c.destructive),
-                    const SizedBox(width: 14),
-                    Text(
-                      AppStrings.buttonDelete,
-                      style: AppTypography.bodyLarge(context).copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: c.destructive,
-                      ),
-                    ),
-                  ],
+                    : () => _handleDelete(context, plantation, mapVm),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: c.destructive,
+                  side: BorderSide(color: c.destructive, width: 1.5),
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size.square(52),
+                ),
+                child: Tooltip(
+                  message: AppStrings.buttonDelete,
+                  child: const Icon(Icons.delete_outline_rounded, size: 22),
                 ),
               ),
             ),
-          ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          "Joyida yoki masofadan — keyingi qadamda tanlanadi",
+          textAlign: TextAlign.center,
+          style:
+              AppTypography.caption(context).copyWith(color: c.textSecondary),
         ),
       ],
     );

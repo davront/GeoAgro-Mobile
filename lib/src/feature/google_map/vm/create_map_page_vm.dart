@@ -656,36 +656,25 @@ class CreateMapPageVm extends ChangeNotifier {
 
     // Если есть точки, рисуем линии и полигон
     if (drawingPoints.isNotEmpty) {
-      // Если есть минимум 3 точки, весь уже отмеченный контур рисуется
-      // обводкой полигона (Polygon.strokeColor) — раньше та же линия
-      // ЕЩЁ РАЗ дублировалась отдельным Polyline (width 4) поверх
-      // Polygon.strokeWidth (2), из-за чего сегменты между уже
-      // поставленными точками визуально были толще, чем последний
-      // "прицельный" сегмент до центра карты, который рисуется только
-      // как Polyline. Теперь Polyline — только этот последний сегмент.
+      // Пока рисуем — открытая цепочка 1→…→N без замыкающего ребра N→1:
+      // обводка полигона рисовала его, и от первой точки всегда шёл
+      // «луч». Полигон даёт только заливку площади.
       if (drawingPoints.length >= 3) {
         polygons.add(
           Polygon(
             polygonId: const PolygonId('drawing_polygon'),
             points: List<LatLng>.from(drawingPoints),
             fillColor: MapColors.drawing.withValues(alpha: 0.25),
-            strokeColor: MapColors.drawing,
-            strokeWidth: 4,
+            strokeWidth: 0,
             zIndex: 2,
           ),
         );
-        _addDrawingLine(
-            'drawing_contour', [...drawingPoints, drawingPoints.first],
-            underlayOnly: true);
+      }
+      if (drawingPoints.length >= 2) {
+        _addDrawingLine('drawing_polyline_chain', drawingPoints);
       }
 
       _updateAimLine();
-
-      // Меньше 3 точек — полигон ещё не сформирован, просто рисуем
-      // цепочку уже поставленных точек одной линией.
-      if (drawingPoints.length == 2) {
-        _addDrawingLine('drawing_polyline_chain', drawingPoints);
-      }
     }
   }
 
@@ -699,9 +688,7 @@ class CreateMapPageVm extends ChangeNotifier {
   }
 
   /// Яркая линия 4 dp на тёмном подслое 8 dp: читается на любом снимке.
-  /// [underlayOnly] — сама линия уже нарисована обводкой полигона.
-  void _addDrawingLine(String id, List<LatLng> points,
-      {bool underlayOnly = false}) {
+  void _addDrawingLine(String id, List<LatLng> points) {
     polylines.add(Polyline(
       polylineId: PolylineId('${id}_underlay'),
       points: List<LatLng>.from(points),
@@ -709,7 +696,6 @@ class CreateMapPageVm extends ChangeNotifier {
       width: 8,
       zIndex: 1,
     ));
-    if (underlayOnly) return;
     polylines.add(Polyline(
       polylineId: PolylineId(id),
       points: List<LatLng>.from(points),
