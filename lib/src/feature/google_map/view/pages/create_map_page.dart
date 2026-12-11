@@ -104,13 +104,22 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
       _showError("Çegara öz-özini kesib ötmoqda");
       return;
     }
+    // Свежие соседи вокруг контура — все плантации, не только свой район.
+    _navigating = true;
+    final bool nearbyChecked;
+    try {
+      nearbyChecked = await vm.loadNearbyAroundDrawing();
+    } finally {
+      _navigating = false;
+    }
+    if (!mounted) return;
     if (vm.checkPolygonOverlap()) {
       _showError(
           "Plantatsiya boşqa plantatsiyalar ustiga çizilgan. Iltimos, boşqa joy tanlang");
       return;
     }
     // Офлайн соседей не проверить — не блокируем, но предупреждаем.
-    if (vm.nearbyLoadFailed) {
+    if (!nearbyChecked) {
       AppSnackBar.warning(context,
           message: "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi");
     }
