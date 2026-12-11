@@ -94,6 +94,11 @@ class _HomeDrawerState extends ConsumerState<HomeDrawer> {
         };
     final items = <(IconData, String, VoidCallback)>[
       (
+        Icons.travel_explore_rounded,
+        AppStrings.nearbyTitle,
+        open("${AppRouteNames.home}${AppRouteNames.nearbyPlantations}"),
+      ),
+      (
         Icons.highlight_off_rounded,
         "Rad etilgan",
         open("${AppRouteNames.home}${AppRouteNames.recheckPage}"),

@@ -23,6 +23,7 @@ import '../../feature/fermers/view/pages/fermer_create_page.dart';
 import '../../feature/fermers/view/pages/fermer_edit_page.dart';
 import '../../feature/google_map/view/pages/create_map_page.dart';
 import '../../feature/google_map/view/pages/plantation_map_view_page.dart';
+import '../../feature/nearby/view/pages/nearby_page.dart';
 import '../../feature/fermers/view/pages/farmers_statistics_page.dart';
 import '../../feature/profile/view/pages/devices_page.dart';
 import '../../feature/queue/view/pages/queue_screen.dart';
@@ -196,6 +197,14 @@ final class RouterConfigService {
                 final extra =>
                   PlantationMapViewPage(plantationId: extra as int),
               },
+            ),
+          ),
+          GoRoute(
+            path: AppRouteNames.nearbyPlantations,
+            pageBuilder: (context, state) => customEachTransitionAnimation(
+              context,
+              state,
+              const NearbyPage(),
             ),
           ),
           // Recheck (Rejected) Plantations Page
