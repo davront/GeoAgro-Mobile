@@ -30,6 +30,12 @@ final mapPageVM = ChangeNotifierProvider.autoDispose<CreateMapPageVm>((ref) {
   return CreateMapPageVm();
 });
 
+/// Своя модель для участка: экран контура в создании остаётся открытым
+/// под формой, и общий провайдер затёр бы его точки и контроллер карты.
+final subAreaMapVM = ChangeNotifierProvider.autoDispose<CreateMapPageVm>((ref) {
+  return CreateMapPageVm();
+});
+
 /// Режим рисования новой плантации на странице «Yaqin plantatsiyalar»:
 /// своей страницы и маршрута нет. Фермера выбирают после контура.
 class CreateMapPage extends ConsumerStatefulWidget {
@@ -43,12 +49,18 @@ class CreateMapPage extends ConsumerStatefulWidget {
   const CreateMapPage({super.key, this.onClose, this.subArea})
       : assert((onClose == null) != (subArea == null));
 
+  static ChangeNotifierProvider<CreateMapPageVm> vmProvider(
+          SubAreaRequest? subArea) =>
+      subArea == null ? mapPageVM : subAreaMapVM;
+
   @override
   ConsumerState<CreateMapPage> createState() => _CreateMapPageState();
 }
 
 class _CreateMapPageState extends ConsumerState<CreateMapPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final _vm = CreateMapPage.vmProvider(widget.subArea);
+
   // Тряска нижней панели при ошибке валидации (≈6 dp, 3 цикла).
   late final AnimationController _shake = AnimationController(
     vsync: this,
@@ -61,10 +73,10 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
     WidgetsBinding.instance.addObserver(this);
     final sub = widget.subArea;
     // До onMapCreated: карта открывается сразу на плантации.
-    if (sub != null) ref.read(mapPageVM).configureSubArea(sub);
+    if (sub != null) ref.read(_vm).configureSubArea(sub);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || sub != null) return;
-      final vm = ref.read(mapPageVM);
+      final vm = ref.read(_vm);
       vm.getCurrentLocation();
     });
   }
@@ -80,7 +92,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || widget.subArea != null) return;
-    final vm = ref.read(mapPageVM);
+    final vm = ref.read(_vm);
     // При denied recheck снова открыл бы системный диалог (он сам даёт
     // resumed) — запрос только по кнопке «Ruxsat berish».
     if (vm.locationProblem == LocationProblem.denied) return;
@@ -231,7 +243,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
 
   @override
   Widget build(BuildContext context) {
-    final vm = ref.watch(mapPageVM);
+    final vm = ref.watch(_vm);
     return PopScope(
       // «Назад» не уходит со страницы: закрывает карточку соседа, потом
       // спрашивает о точках и возвращает к просмотру карты.
