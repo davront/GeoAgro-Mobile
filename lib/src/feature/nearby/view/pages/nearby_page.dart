@@ -94,9 +94,9 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
           ),
         ],
       ),
-      // «+» как на главной: увидел свободный участок — сразу добавляет.
-      // Прячется под карточкой выбранной плантации, иначе перекрывает её.
-      floatingActionButton: vm.showMap && vm.selected != null
+      // «+» — рисование на карте, поэтому только в режиме карты (в списке
+      // он закрывал «Xaritada»). Прячется под карточкой выбранной плантации.
+      floatingActionButton: !vm.showMap || vm.selected != null
           ? null
           : FloatingActionButton(
               heroTag: 'nearbyFab',
@@ -515,7 +515,7 @@ class _ListView extends StatelessWidget {
               ),
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 96, // последняя строка не уходит под «+»
+                  height: 64,
                   child: vm.isFetchingMore
                       ? const Center(child: CircularProgressIndicator())
                       : null,
