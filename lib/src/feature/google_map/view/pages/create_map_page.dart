@@ -252,7 +252,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
         if (didPop) return;
         if (vm.showPlantationDialog) {
           vm.closePlantationDialog();
-        } else if (vm.drawingPoints.isNotEmpty) {
+        } else if (vm.hasUnsavedPoints) {
           _confirmLeave();
         } else {
           _exit();

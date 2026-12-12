@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:agro_employee_public/src/core/utils/area_format.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -234,6 +235,14 @@ class CreateMapPageVm extends ChangeNotifier {
   /// Режим участка (GA-32): рисуют внутри контура плантации, без
   /// соседей, GPS-проверок и выбора фермера. null — рисование контура.
   SubAreaRequest? subArea;
+
+  /// Есть что терять при выходе: точки, а в режиме участка — только если
+  /// они отличаются от прежнего рисунка («Qayta çiziş» без правок).
+  bool get hasUnsavedPoints {
+    final initial = subArea?.initial;
+    if (initial == null) return drawingPoints.isNotEmpty;
+    return !listEquals(drawingPoints, initial);
+  }
 
   /// Граница плантации и уже нарисованные участки — фон для режима участка.
   final Set<Polygon> subAreaContext = {};
