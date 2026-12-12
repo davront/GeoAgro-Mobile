@@ -12,6 +12,8 @@ import '../../vm/detail_vm.dart';
 import 'generic_drop_widget.dart';
 import 'created_time_widget.dart';
 import 'detail_text_fild_widget.dart';
+import 'sub_area_draw_row.dart';
+import '../../../google_map/sub_area_request.dart';
 import 'switch_card_widget.dart';
 
 final _area = decimalFormatter();
@@ -176,10 +178,12 @@ class _FruitBottomShitWidgetState extends ConsumerState<FruitBottomShitWidget> {
                       required: true,
                       suffixText: "ga",
                       errorText: detailVm.errorFor('sheet_area'),
+                      readOnly: detailVm.hasSubArea(SubAreaKind.fruit),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [_area],
                     ),
+                    SubAreaDrawRow(form: detailVm, kind: SubAreaKind.fruit),
                     CustomTextFieldWithLabel(
                       key: _k('sheet_tonna'),
                       label: "Kutilayotgan hosil miqdori",

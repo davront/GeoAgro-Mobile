@@ -5,6 +5,18 @@ import 'package:agro_employee_public/src/feature/detail_page/vm/detail_vm.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:agro_employee_public/src/feature/google_map/map_geometry.dart';
+import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
+
+// ~1 m по широте и долготе (на 41°).
+const _mLat = 1 / 111320.0;
+const _mLng = 1 / 84000.0;
+LatLng _p(double x, double y) => LatLng(41 + y * _mLat, 69 + x * _mLng);
+List<LatLng> _sq(double x0, double y0, double s) =>
+    [_p(x0, y0), _p(x0 + s, y0), _p(x0 + s, y0 + s), _p(x0, y0 + s)];
+List<Coordinate> _coords(List<LatLng> p) =>
+    [for (final q in p) Coordinate(latitude: q.latitude, longitude: q.longitude)];
 
 void main() {
   test('процент расхождения — с запятой', () {
@@ -75,6 +87,9 @@ void main() {
       expect(vm.errorFor('sheet_sxema1'), isNotNull);
 
       vm.sxema1.text = '4.';
+      // GA-32: зону обычной посадки без рисунка не добавить.
+      expect(vm.validateFruitSheet(false), "Ekilgan maydonni xaritada çizing");
+      vm.sheetPolygon = _coords(_sq(10, 10, 30));
       expect(vm.validateFruitSheet(false), isNull);
 
       vm.setSelectedDate(DateTime(2021));
@@ -100,6 +115,110 @@ void main() {
       }
       expect(vm.errorCount('sheet_'), greaterThanOrEqualTo(4));
     });
+  });
+
+  test('ключи ошибок участков с индексом → поля формы', () {
+    expect(DetailVM.formFieldForApi('fruit_areas[1]'), 'fruit');
+    expect(DetailVM.formFieldForApi('empty_area_polygons[0]'), 'empty_area');
+    expect(DetailVM.formFieldForApi('not_usable_area_polygons[0]'),
+        'not_usable_area');
+  });
+
+  group('GA-32 участки в форме создания', () {
+    late DetailVM vm;
+    setUp(() {
+      vm = DetailVM()
+        ..coordinates = _coords(_sq(0, 0, 100)) // ~1 га
+        ..polygonArea = polygonAreaHa(_sq(0, 0, 100));
+    });
+    tearDown(() => vm.dispose());
+
+    test('запрос: число не введено — ошибка у поля', () {
+      expect(vm.subAreaRequest(SubAreaKind.empty), isNull);
+      expect(vm.errorFor('empty_area'), "Avval maydonni kiriting");
+    });
+
+    test('запрос: сумма чисел больше контура — ошибка', () {
+      vm.selectedDetails.add(FruitArea(area: 0.8, iqtisodiysamarasiz: false));
+      vm.emptyArea.text = '0,5';
+      expect(vm.subAreaRequest(SubAreaKind.empty), isNull);
+      expect(vm.errorFor('empty_area'),
+          "Maydonlar yiğindisi plantatsiya maydonidan katta");
+    });
+
+    test('запрос: нет контура — ошибка, не падение', () {
+      vm.coordinates = [];
+      vm.emptyArea.text = '0,2';
+      expect(vm.subAreaRequest(SubAreaKind.empty), isNull);
+      expect(vm.errorFor('empty_area'),
+          "Plantatsiya çegarasi yöq — avval çegarani çizing");
+    });
+
+    test('запрос: остальные участки — текущие зоны и непригодная', () {
+      vm.selectedDetails
+        ..add(FruitArea(
+            area: 0.1,
+            iqtisodiysamarasiz: false,
+            coordinates: _coords(_sq(10, 10, 30))))
+        ..add(FruitArea(
+            area: 0.1,
+            iqtisodiysamarasiz: false,
+            coordinates: _coords(_sq(50, 10, 30))));
+      vm.removeDetailAt(1);
+      vm.notUsableAreaPolygon = _coords(_sq(10, 60, 20));
+      vm.emptyArea.text = '0,1';
+      final r = vm.subAreaRequest(SubAreaKind.empty)!;
+      expect(r.others.map((o) => o.$1),
+          [SubAreaKind.fruit, SubAreaKind.notUsable]);
+      expect(r.contour.length, 4);
+    });
+
+    test('рисунок заменяет число, поле снова свободно после «Öçiriş»', () {
+      vm.emptyArea.text = '0,2';
+      final points = _sq(10, 10, 30);
+      vm.applySubArea(SubAreaKind.empty, points);
+      expect(vm.hasSubArea(SubAreaKind.empty), isTrue);
+      expect(double.parse(vm.emptyArea.text.replaceAll(',', '.')),
+          closeTo(polygonAreaHa(points), 0.01));
+      expect(vm.enteredHa(SubAreaKind.empty), 0.2);
+      vm.clearSubArea(SubAreaKind.empty);
+      expect(vm.hasSubArea(SubAreaKind.empty), isFalse);
+    });
+
+    test('черновик: полигоны участков и зоны сохраняются', () {
+      vm.emptyAreaPolygon = _coords(_sq(10, 10, 30));
+      final draft = vm.subAreaDraft();
+      final restored = DetailVM()..restoreSubAreaDraft(draft);
+      addTearDown(restored.dispose);
+      expect(restored.emptyAreaPolygon!.length, 4);
+      expect(restored.notUsableAreaPolygon, isNull);
+
+      final zone = FruitArea(
+          fruit: 1, area: 0.1, coordinates: _coords(_sq(10, 10, 30)));
+      final back = DetailVM.fruitAreaFromDraft(DetailVM.fruitAreaToDraft(zone));
+      expect(back.coordinates!.length, 4);
+    });
+  });
+
+  testWidgets('GA-32: открытая и непригодная земля без рисунка — ошибка',
+      (tester) async {
+    final vm = DetailVM();
+    addTearDown(vm.dispose);
+    late WidgetRef ref;
+    await tester.pumpWidget(ProviderScope(
+      child: Consumer(builder: (_, r, __) {
+        ref = r;
+        return const SizedBox();
+      }),
+    ));
+    vm.emptyArea.text = '2';
+    vm.notUsableArea.text = '0';
+    vm.validateFields(ref);
+    expect(vm.errorFor('empty_area'), "Oçiq maydonni xaritada çizing");
+    expect(vm.errorFor('not_usable_area'), isNull);
+    vm.notUsableArea.text = '1';
+    vm.validateFields(ref);
+    expect(vm.errorFor('not_usable_area'), "Yaroqsiz maydonni xaritada çizing");
   });
 
   testWidgets('основная форма: все пустые поля подсвечены сразу',
