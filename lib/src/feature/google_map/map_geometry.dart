@@ -9,8 +9,11 @@ import '../../core/utils/geo_utils.dart';
 /// ребру (snap-to-edge), лежит на нём с погрешностью float.
 const double overlapToleranceMeters = 0.5;
 
-/// Контуры заходят друг на друга глубже [overlapToleranceMeters].
-bool polygonsOverlap(List<LatLng> polygon1, List<LatLng> polygon2) {
+/// Контуры заходят друг на друга глубже [toleranceMeters]. Для соседних
+/// плантаций — [overlapToleranceMeters] (точки прилипают к их рёбрам),
+/// для участков внутри плантации — почти ноль, как на бэке.
+bool polygonsOverlap(List<LatLng> polygon1, List<LatLng> polygon2,
+    {double toleranceMeters = overlapToleranceMeters}) {
   if (polygon1.length < 3 || polygon2.length < 3) return false;
   final origin = polygon1.first;
   final a = [for (final p in polygon1) _toMeters(p, origin)];
@@ -19,8 +22,8 @@ bool polygonsOverlap(List<LatLng> polygon1, List<LatLng> polygon2) {
   // Стороны пересекаются насквозь
   for (var i = 0; i < a.length; i++) {
     for (var j = 0; j < b.length; j++) {
-      if (_segmentsCross(
-          a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) {
+      if (_segmentsCross(a[i], a[(i + 1) % a.length], b[j],
+          b[(j + 1) % b.length], toleranceMeters)) {
         return true;
       }
     }
@@ -29,8 +32,9 @@ bool polygonsOverlap(List<LatLng> polygon1, List<LatLng> polygon2) {
   // Наложение без сквозных пересечений (вершины на чужой границе после
   // snap-to-edge, полный дубль): вершина, середина стороны или центр
   // глубоко внутри чужого.
-  return _probes(polygon1).any((p) => _isDeepInside(p, polygon2)) ||
-      _probes(polygon2).any((p) => _isDeepInside(p, polygon1));
+  return _probes(polygon1)
+          .any((p) => _isDeepInside(p, polygon2, toleranceMeters)) ||
+      _probes(polygon2).any((p) => _isDeepInside(p, polygon1, toleranceMeters));
 }
 
 /// Вершины, середины сторон и центр вершин (если он внутри своего контура —
@@ -67,14 +71,14 @@ bool isSelfIntersecting(List<LatLng> points) {
   return false;
 }
 
-bool _isDeepInside(LatLng p, List<LatLng> polygon) {
+bool _isDeepInside(LatLng p, List<LatLng> polygon, double toleranceMeters) {
   final coords = [for (final q in polygon) (q.latitude, q.longitude)];
   if (!GeoUtils.isPointInPolygon(p.latitude, p.longitude, coords)) {
     return false;
   }
   final (_, toEdge) =
       GeoUtils.nearestPointOnPolygonEdge(p.latitude, p.longitude, coords);
-  return toEdge > overlapToleranceMeters;
+  return toEdge > toleranceMeters;
 }
 
 /// Локальная плоскость в метрах вокруг [origin] — хватает на участок.
@@ -95,8 +99,8 @@ double _side(Offset s1, Offset s2, Offset p) {
 
 /// Отрезки пересекаются насквозь: каждый конец по свою сторону чужой
 /// прямой и дальше допуска от неё. Конец на чужом ребре — касание.
-bool _segmentsCross(Offset p1, Offset p2, Offset p3, Offset p4) {
-  const eps = overlapToleranceMeters;
+bool _segmentsCross(Offset p1, Offset p2, Offset p3, Offset p4,
+    [double eps = overlapToleranceMeters]) {
   final d1 = _side(p3, p4, p1), d2 = _side(p3, p4, p2);
   final d3 = _side(p1, p2, p3), d4 = _side(p1, p2, p4);
   if (d1.abs() <= eps || d2.abs() <= eps) return false;
@@ -126,7 +130,7 @@ double polygonAreaHa(List<LatLng> points) {
 
 /// Бэк не даёт допуска на выход за контур: «на границе» — только то, что
 /// лежит на ней с погрешностью float (вершины, прилипшие к контуру).
-const double _onBoundaryMeters = 0.05;
+const double _onBoundaryMeters = 0.001;
 
 /// Участок целиком внутри контура; касаться границы можно.
 bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
@@ -155,23 +159,13 @@ bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
   final c = [for (final p in contour) _toMeters(p, origin)];
   for (var i = 0; i < s.length; i++) {
     for (var j = 0; j < c.length; j++) {
-      if (_segmentsCrossStrict(
-          s[i], s[(i + 1) % s.length], c[j], c[(j + 1) % c.length])) {
+      if (_segmentsCross(s[i], s[(i + 1) % s.length], c[j],
+          c[(j + 1) % c.length], _onBoundaryMeters)) {
         return false;
       }
     }
   }
   return true;
-}
-
-/// Как [_segmentsCross], но с допуском «на границе», а не наложения.
-bool _segmentsCrossStrict(Offset p1, Offset p2, Offset p3, Offset p4) {
-  const eps = _onBoundaryMeters;
-  final d1 = _side(p3, p4, p1), d2 = _side(p3, p4, p2);
-  final d3 = _side(p1, p2, p3), d4 = _side(p1, p2, p4);
-  if (d1.abs() <= eps || d2.abs() <= eps) return false;
-  if (d3.abs() <= eps || d4.abs() <= eps) return false;
-  return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0);
 }
 
 /// Точка у контура встаёт ровно в его вершину — координаты не
@@ -206,7 +200,8 @@ String? validateSubArea({
   if (!isInsideContour(area, contour)) {
     return "Maydon plantatsiya çegarasidan çiqib ketgan";
   }
-  if (exclusiveOthers.any((o) => polygonsOverlap(area, o))) {
+  if (exclusiveOthers.any(
+      (o) => polygonsOverlap(area, o, toleranceMeters: _onBoundaryMeters))) {
     return "Maydon boşqa maydon bilan kesişmoqda";
   }
   if (otherAreasHa + polygonAreaHa(area) > contourHa) {

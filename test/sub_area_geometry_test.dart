@@ -75,7 +75,39 @@ void main() {
     });
 
     test('корректный участок', () {
-      expect(check(_square(10, 10, 30), others: [_square(50, 50, 30)]),
+      expect(check(_square(10, 10, 30), others: [_square(50, 50, 30)]), isNull);
+    });
+  });
+
+  group('без допусков, как на бэке', () {
+    test('участки, налезающие на 0,3 м, — пересечение', () {
+      expect(
+          validateSubArea(
+            area: _square(10, 10, 30),
+            contour: contour,
+            exclusiveOthers: [_square(39.7, 10, 30)],
+            otherAreasHa: 0,
+            contourHa: polygonAreaHa(contour),
+          ),
+          "Maydon boşqa maydon bilan kesişmoqda");
+    });
+
+    test('вершина в 3 см за контуром — выход', () {
+      final area = [_p(10, 10), _p(100.03, 10), _p(10, 40)];
+      expect(isInsideContour(area, contour), isFalse);
+    });
+
+    test('общая сторона по вершинам контура — не пересечение', () {
+      expect(
+          validateSubArea(
+            area: [_p(0, 0), _p(50, 0), _p(50, 100), _p(0, 100)],
+            contour: contour,
+            exclusiveOthers: [
+              [_p(50, 0), _p(100, 0), _p(100, 100), _p(50, 100)]
+            ],
+            otherAreasHa: 0,
+            contourHa: polygonAreaHa(contour),
+          ),
           isNull);
     });
   });
