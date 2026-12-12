@@ -38,6 +38,8 @@ import '../widget/edit_dialogs.dart';
 import '../widget/edit_fruit_area.dart';
 import '../widget/edit_fruit_button.dart';
 import '../../vm/edit_input_rules.dart';
+import '../../../detail_page/view/widgets/sub_area_draw_row.dart';
+import '../../../google_map/sub_area_request.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 
 class EditPage extends ConsumerStatefulWidget {
@@ -483,10 +485,12 @@ class _EditPageState extends ConsumerState<EditPage>
                     required: true,
                     suffixText: "ga",
                     errorText: edit.errorFor('not_usable_area'),
+                    readOnly: edit.hasSubArea(SubAreaKind.notUsable),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: _area,
                   ),
+                  SubAreaDrawRow(form: edit, kind: SubAreaKind.notUsable),
                   CustomTextFieldWithLabel(
                     key: _fieldKeys['empty_area'],
                     controller: edit.emptyArea,
@@ -496,10 +500,12 @@ class _EditPageState extends ConsumerState<EditPage>
                     required: true,
                     suffixText: "ga",
                     errorText: edit.errorFor('empty_area'),
+                    readOnly: edit.hasSubArea(SubAreaKind.empty),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: _area,
                   ),
+                  SubAreaDrawRow(form: edit, kind: SubAreaKind.empty),
                 ]),
                 EditDocumentsSection(
                   edit: edit,
