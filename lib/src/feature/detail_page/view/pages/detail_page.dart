@@ -35,6 +35,8 @@ import '../widgets/images_upload_widget.dart';
 import '../../../../core/utils/thousands_separator_input_formatter.dart';
 import '../../../../core/utils/validation_utils.dart';
 import '../../../home/view/pages/home_page.dart';
+import '../../../google_map/sub_area_request.dart';
+import '../widgets/sub_area_draw_row.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 
 final _decimal = decimalFormatter();
@@ -444,10 +446,12 @@ class DetailPageState extends ConsumerState<DetailPage>
                       required: true,
                       suffixText: "ga",
                       errorText: detailVm.errorFor('not_usable_area'),
+                      readOnly: detailVm.hasSubArea(SubAreaKind.notUsable),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [_decimal],
                     ),
+                    SubAreaDrawRow(form: detailVm, kind: SubAreaKind.notUsable),
                     CustomTextFieldWithLabel(
                       key: _k('empty_area'),
                       controller: detailVm.emptyArea,
@@ -457,10 +461,12 @@ class DetailPageState extends ConsumerState<DetailPage>
                       required: true,
                       suffixText: "ga",
                       errorText: detailVm.errorFor('empty_area'),
+                      readOnly: detailVm.hasSubArea(SubAreaKind.empty),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [_decimal],
                     ),
+                    SubAreaDrawRow(form: detailVm, kind: SubAreaKind.empty),
                   ]),
                   FormSection(
                       key: _k('deal'),

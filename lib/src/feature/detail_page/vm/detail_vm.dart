@@ -31,12 +31,14 @@ import '../../../core/utils/network_utils.dart';
 import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/utils.dart';
 import '../../../../design_system/components/banners.dart';
+import '../../google_map/sub_area_request.dart';
+import 'sub_area_form.dart';
 
 final detailVM = ChangeNotifierProvider.autoDispose<DetailVM>((ref) {
   return DetailVM();
 });
 
-class DetailVM extends ChangeNotifier {
+class DetailVM extends ChangeNotifier with SubAreaForm {
   bool postLoading = false;
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
@@ -129,9 +131,17 @@ class DetailVM extends ChangeNotifier {
     'resolution_file': 'resolution',
     'images': 'photos',
     'types': 'type_choice',
+    'empty_area_polygons': 'empty_area',
+    'not_usable_area_polygons': 'not_usable_area',
   };
-  static String? formFieldForApi(String? key) =>
-      key == null ? null : _apiToForm[key] ?? key;
+
+  /// Ключи участков приходят с индексом (`fruit_areas[1]`) — индекс
+  /// отбрасываем, подсвечивается поле вида участка.
+  static String? formFieldForApi(String? key) {
+    if (key == null) return null;
+    final base = key.replaceFirst(RegExp(r'\[\d+\].*$'), '');
+    return _apiToForm[base] ?? base;
+  }
 
   static final _percent = NumberFormat('0.0', 'uz');
 
@@ -449,7 +459,8 @@ class DetailVM extends ChangeNotifier {
         "resolution_date": resolutionDate?.toIso8601String(),
         "deal_file_path": dealFilePath,
         "resolution_file_path": resolutionFilePath,
-        "selected_details": selectedDetails.map(_fruitAreaToDraft).toList(),
+        "selected_details": selectedDetails.map(fruitAreaToDraft).toList(),
+        ...subAreaDraft(),
         "selected_subsidy": selectedSubsidy.map((e) => e.toJson()).toList(),
         "controllers": {
           "dealNumber": dealNumberController.text,
@@ -600,8 +611,9 @@ class DetailVM extends ChangeNotifier {
 
       selectedDetails = [
         for (final m in (data["selected_details"] as List<dynamic>? ?? []))
-          _fruitAreaFromDraft(Map<String, dynamic>.from(m as Map)),
+          fruitAreaFromDraft(Map<String, dynamic>.from(m as Map)),
       ];
+      restoreSubAreaDraft(data);
       selectedSubsidy = [
         for (final m in (data["selected_subsidy"] as List<dynamic>? ?? []))
           _subsidyFromDraft(Map<String, dynamic>.from(m as Map)),
@@ -672,14 +684,17 @@ class DetailVM extends ChangeNotifier {
     }
   }
 
-  static Map<String, dynamic> _fruitAreaToDraft(FruitArea f) => {
+  @visibleForTesting
+  static Map<String, dynamic> fruitAreaToDraft(FruitArea f) => {
         ...f.toJson(),
         'fruit_name': f.fruitName,
         'variety_name': f.varietyName,
         'rootstock_name': f.rootstockName,
+        'coordinates': f.coordinates?.map((c) => c.toJson()).toList(),
       };
 
-  static FruitArea _fruitAreaFromDraft(Map<String, dynamic> m) => FruitArea(
+  @visibleForTesting
+  static FruitArea fruitAreaFromDraft(Map<String, dynamic> m) => FruitArea(
         fruit: m['fruit'] as int?,
         variety: m['variety'] as int?,
         rootstock: m['rootstock'] as int?,
@@ -695,6 +710,7 @@ class DetailVM extends ChangeNotifier {
         iqtisodiysamarasiz: m['iqtisodiy_samarasiz'] as bool?,
         economicInefficientArea:
             (m['economic_inefficient_area'] as num?)?.toDouble(),
+        coordinates: SubAreaForm.coordinatesFromJson(m['coordinates']),
       );
 
   static Subsidy _subsidyFromDraft(Map<String, dynamic> m) => Subsidy(
@@ -704,6 +720,51 @@ class DetailVM extends ChangeNotifier {
         amount: (m['amount'] as num?)?.toDouble(),
         efficiency: m['efficiency'] as bool?,
       );
+
+  // ===== Участки (GA-32) =====
+
+  @override
+  List<Coordinate> get subAreaContour => coordinates;
+
+  @override
+  double? get subAreaContourHa => polygonArea;
+
+  @override
+  TextEditingController subAreaController(SubAreaKind kind) => switch (kind) {
+        SubAreaKind.fruit => cultivatedArea,
+        SubAreaKind.empty => emptyArea,
+        SubAreaKind.notUsable => notUsableArea,
+      };
+
+  @override
+  String subAreaField(SubAreaKind kind) => switch (kind) {
+        SubAreaKind.fruit => 'sheet_area',
+        SubAreaKind.empty => 'empty_area',
+        SubAreaKind.notUsable => 'not_usable_area',
+      };
+
+  @override
+  List<(double, List<Coordinate>?)> get subAreaZones => [
+        for (final d in selectedDetails)
+          (
+            d.iqtisodiysamarasiz == true
+                ? d.economicInefficientArea ?? 0
+                : d.area ?? 0,
+            d.coordinates,
+          ),
+      ];
+
+  @override
+  int? get subAreaEditingIndex => editingDetailIndex;
+
+  @override
+  String get subAreaZonesField => 'fruit';
+
+  @override
+  String subAreaFail(String field, String message) => _fail(field, message);
+
+  @override
+  void subAreaClearError(String field) => _clearFieldError(field);
 
   /// Пользователь сознательно ушёл с формы — черновик больше не нужен.
   Future<void> discardDraft() => _clearDraft();
@@ -865,6 +926,7 @@ class DetailVM extends ChangeNotifier {
         fenced: detail.fenced,
         iqtisodiysamarasiz: detail.iqtisodiysamarasiz,
         economicInefficientArea: detail.economicInefficientArea,
+        coordinates: detail.coordinates,
       );
     }).toList();
 
@@ -896,6 +958,8 @@ class DetailVM extends ChangeNotifier {
       trellises: mockTrellises,
       reservoirs: mockReservoir,
       fruitAreas: mockFruitArea,
+      emptyAreaPolygon: emptyAreaPolygon,
+      notUsableAreaPolygon: notUsableAreaPolygon,
       dealNumber: dealNumberController.text.trim(),
       dealDate:
           dealDate != null ? DateFormat('yyyy-MM-dd').format(dealDate!) : null,
@@ -1206,13 +1270,19 @@ class DetailVM extends ChangeNotifier {
           "Foydalanişga yaroqsiz maydonni kiriting (bölmasa 0)");
     } else if (notUsable < 0) {
       _fail('not_usable_area', "Maydon manfiy bölişi mumkin emas");
+    } else if (notUsable > 0 && notUsableAreaPolygon == null) {
+      _fail('not_usable_area', "Yaroqsiz maydonni xaritada çizing");
     }
     final empty = _num(emptyArea);
     if (empty == null) {
       _fail('empty_area', "Oçiq maydonni kiriting (bölmasa 0)");
     } else if (empty < 0) {
       _fail('empty_area', "Maydon manfiy bölişi mumkin emas");
+    } else if (empty > 0 && emptyAreaPolygon == null) {
+      _fail('empty_area', "Oçiq maydonni xaritada çizing");
     }
+    final subAreas = validateAllSubAreas();
+    if (subAreas != null) _fail(subAreas.$1, subAreas.$2);
 
     // Shartnoma/qaror: raqam, sana, fayl — uchtasi bir guruh. Birortasi
     // to'ldirilgan bo'lsa, qolgan ikkitasi ham majburiy.
@@ -1436,6 +1506,7 @@ class DetailVM extends ChangeNotifier {
                 0.0,
         fenced: ref.read(switchFenced),
         iqtisodiysamarasiz: false,
+        coordinates: sheetPolygon,
       );
       p.log('[detail] addSelectedDetail (iqtisodiy=false): ${fa.toJson()}');
       _putDetail(fa);
@@ -1468,7 +1539,11 @@ class DetailVM extends ChangeNotifier {
           "Ekilgan sana boğ barpo etilgan yildan (${garden.year}) oldin bölişi mumkin emas");
     }
     final area = _num(cultivatedArea);
-    if (area == null || area < 0.1) _fail('sheet_area', minArea);
+    if (area == null || area < 0.1) {
+      _fail('sheet_area', minArea);
+    } else if (sheetPolygon == null) {
+      _fail('sheet_area', "Ekilgan maydonni xaritada çizing");
+    }
     if (tonnaController.text.trim().isNotEmpty &&
         _num(tonnaController) == null) {
       _fail('sheet_tonna', "Son notöğri kiritilgan");
@@ -1553,6 +1628,7 @@ class DetailVM extends ChangeNotifier {
     final fa = selectedDetails[index];
     _resetFieldsInternal();
     editingDetailIndex = index;
+    resetSheetSubArea(fa.coordinates);
     final iqtisodiy = fa.iqtisodiysamarasiz == true;
     ref.read(switchIqtisodiy.notifier).state = iqtisodiy;
     ref.read(switchFenced.notifier).state = !iqtisodiy && fa.fenced == true;
@@ -1588,6 +1664,7 @@ class DetailVM extends ChangeNotifier {
 
   void _resetFieldsInternal() {
     editingDetailIndex = null;
+    resetSheetSubArea(null);
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;
@@ -2053,6 +2130,8 @@ class DetailVM extends ChangeNotifier {
   void resetForNewPlantation(WidgetRef ref) {
     notUsableArea.clear();
     emptyArea.clear();
+    emptyAreaPolygon = null;
+    notUsableAreaPolygon = null;
     dealNumberController.clear();
     resolutionNumberController.clear();
     dealFilePath = null;

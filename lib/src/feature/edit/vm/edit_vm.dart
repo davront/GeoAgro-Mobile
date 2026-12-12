@@ -7,6 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:agro_employee_public/src/data/model/plantation/edit_plantation.dart';
+import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart'
+    show Coordinate;
+import 'package:agro_employee_public/src/feature/detail_page/vm/sub_area_form.dart';
+import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
 import 'package:agro_employee_public/src/data/repository/app_repository_impl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -73,7 +77,7 @@ final _draftSwitches = <String, StateProvider<bool>>{
 bool _sameName(String? a, String? b) =>
     a != null && b != null && uzSearchKey(a) == uzSearchKey(b);
 
-class EditVM extends ChangeNotifier {
+class EditVM extends ChangeNotifier with SubAreaForm {
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
   String _norm(String v) => v.trim().replaceAll(',', '.');
@@ -246,6 +250,7 @@ class EditVM extends ChangeNotifier {
           for (final c in reservoirsQoplamaliVolumes) c.text
         ],
         "kontur_numbers": konturNumbers,
+        ...subAreaDraft(),
         "switches": {
           for (final e in _draftSwitches.entries) e.key: ref.read(e.value),
         },
@@ -436,6 +441,7 @@ class EditVM extends ChangeNotifier {
         resolutionDate =
             DateTime.tryParse(d["resolution_date"]?.toString() ?? '');
       }
+      if (!remote) restoreSubAreaDraft(d);
       final fruits = remote ? null : d["fruit_areas"];
       if (fruits is List) {
         selectedDetails = [
@@ -709,6 +715,24 @@ class EditVM extends ChangeNotifier {
       body["empty_area"] = parsedEmpty;
     }
 
+    // Полигоны открытой и непригодной земли (GA-32) — только при изменении:
+    // пропущенный ключ бэк не трогает, [] удаляет.
+    void polygonIfChanged(String key, List<Coordinate>? current,
+        List<List<Coordinate>> original) {
+      List<Map<String, dynamic>>? plain(List<Coordinate>? p) =>
+          p?.map((c) => c.toJson()).toList();
+      if (jsonEncode(plain(current)) ==
+          jsonEncode(plain(original.firstOrNull))) {
+        return;
+      }
+      body[key] = current == null ? [] : [plain(current)];
+    }
+
+    polygonIfChanged("empty_area_polygons", emptyAreaPolygon,
+        originalPlantationModel.emptyAreaPolygons);
+    polygonIfChanged("not_usable_area_polygons", notUsableAreaPolygon,
+        originalPlantationModel.notUsableAreaPolygons);
+
     // land_type
     if (_selectedYerTuriMap != null) {
       body["land_type"] = _selectedYerTuriMap;
@@ -873,6 +897,7 @@ class EditVM extends ChangeNotifier {
         // Prefill core fields (format 2.0 -> 2, keep decimals like 2.02)
         notUsableArea.text = _displayNumber(plantationModel.notUsableArea);
         emptyArea.text = _displayNumber(plantationModel.emptyArea);
+        _loadSubAreas();
         dealNumberController.text = plantationModel.dealNumber ?? '';
         resolutionNumberController.text =
             plantationModel.resolutionNumber ?? '';
@@ -1139,10 +1164,16 @@ class EditVM extends ChangeNotifier {
   }
 
   /// Ключ ошибки бэка → ключ поля формы (остальные совпадают).
-  static String? _formFieldKey(String? key) => switch (key) {
+  /// Ключи участков приходят с индексом (`fruit_areas[1]`) — индекс
+  /// отбрасываем, подсвечивается поле вида участка (GA-32).
+  @visibleForTesting
+  static String? formFieldKey(String? key) =>
+      switch (key?.replaceFirst(RegExp(r'\[\d+\].*$'), '')) {
         'types' => 'plantation_type',
         'trellises' => 'trellis',
-        _ => key,
+        'empty_area_polygons' => 'empty_area',
+        'not_usable_area_polygons' => 'not_usable_area',
+        final base => base,
       };
 
   (String, String)? _validateInvestments(WidgetRef ref) {
@@ -1217,6 +1248,8 @@ class EditVM extends ChangeNotifier {
     if (_num(emptyArea) == null) {
       return ('empty_area', AppStrings.errorEmptyAreaInvalid);
     }
+    final subAreasError = _validateSubAreas() ?? validateAllSubAreas();
+    if (subAreasError != null) return subAreasError;
     // 6) Shartnoma/qaror
     final dealResolutionError = _validateDealResolutionGroups();
     if (dealResolutionError != null) return dealResolutionError;
@@ -1562,7 +1595,7 @@ class EditVM extends ChangeNotifier {
           ? ApiErrorParser.fallbackMessage
           : message;
       erroredField =
-          _formFieldKey(ApiErrorParser.parseFieldName(response.data));
+          formFieldKey(ApiErrorParser.parseFieldName(response.data));
       // Без текста errorFor() вернёт null и поле не покраснеет.
       if (erroredField != null) _fieldErrorMessage = errorMessage;
       return false;
@@ -2120,6 +2153,89 @@ class EditVM extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ===== Участки (GA-32) =====
+
+  @override
+  List<Coordinate> get subAreaContour => plantationModel.coordinates ?? [];
+
+  @override
+  double? get subAreaContourHa => plantationModel.chegaraArea;
+
+  @override
+  TextEditingController subAreaController(SubAreaKind kind) => switch (kind) {
+        SubAreaKind.fruit => cultivatedArea,
+        SubAreaKind.empty => emptyArea,
+        SubAreaKind.notUsable => notUsableArea,
+      };
+
+  @override
+  String subAreaField(SubAreaKind kind) => switch (kind) {
+        SubAreaKind.fruit => 'sheet_area',
+        SubAreaKind.empty => 'empty_area',
+        SubAreaKind.notUsable => 'not_usable_area',
+      };
+
+  @override
+  List<(double, List<Coordinate>?)> get subAreaZones => [
+        for (final d in selectedDetails)
+          (
+            d.iqtisodiysamarasiz == true
+                ? d.economicInefficientArea ?? 0
+                : d.area ?? 0,
+            d.coordinates,
+          ),
+      ];
+
+  @override
+  int? get subAreaEditingIndex => editingDetailIndex;
+
+  @override
+  String get subAreaZonesField => 'fruit_areas';
+
+  @override
+  String subAreaFail(String field, String message) =>
+      _report((field, message)) ?? message;
+
+  @override
+  void subAreaClearError(String field) {
+    if (erroredField == field) _clearErroredField();
+  }
+
+  void _loadSubAreas() {
+    emptyAreaPolygon = plantationModel.emptyAreaPolygons.firstOrNull;
+    notUsableAreaPolygon = plantationModel.notUsableAreaPolygons.firstOrNull;
+  }
+
+  @visibleForTesting
+  void loadSubAreasForTest() => _loadSubAreas();
+
+  /// Зона из шторки обязана быть нарисована, если она новая или у неё
+  /// поменяли площадь; нетронутая старая зона остаётся числом.
+  bool fruitZoneNeedsPolygon(double area) {
+    if (sheetPolygon != null) return false;
+    final i = editingDetailIndex;
+    if (i == null || i >= selectedDetails.length) return true;
+    return _doubleChanged(area, selectedDetails[i].area);
+  }
+
+  /// Открытая и непригодная земля: изменённое число > 0 без рисунка.
+  (String, String)? _validateSubAreas() {
+    bool needs(double? value, double? original, List<Coordinate>? polygon) =>
+        (value ?? 0) > 0 && polygon == null && _doubleChanged(value, original);
+    if (needs(_num(notUsableArea), originalPlantationModel.notUsableArea,
+        notUsableAreaPolygon)) {
+      return ('not_usable_area', "Yaroqsiz maydonni xaritada çizing");
+    }
+    if (needs(
+        _num(emptyArea), originalPlantationModel.emptyArea, emptyAreaPolygon)) {
+      return ('empty_area', "Oçiq maydonni xaritada çizing");
+    }
+    return null;
+  }
+
+  @visibleForTesting
+  (String, String)? validateSubAreasForTest() => _validateSubAreas();
+
   /// Индекс фрукта, который сейчас правится в EditFruitBottomShit, или
   /// null, если форма открыта для добавления нового.
   int? editingDetailIndex;
@@ -2183,6 +2299,7 @@ class EditVM extends ChangeNotifier {
     final fa = selectedDetails[index];
     _resetFieldsInternal();
     editingDetailIndex = index;
+    resetSheetSubArea(fa.coordinates);
 
     await getFruit();
     selectedFruit = fruitList
@@ -2252,6 +2369,9 @@ class EditVM extends ChangeNotifier {
 
   /// Новый фрукт — в конец; правка — на то же место.
   void _putDetail(FruitArea fa) {
+    // Полигон зоны — то, что сейчас в шторке: prefill кладёт туда прежний,
+    // «Öçiriş» его снимает. Экономически неэффективную зону не рисуют.
+    fa.coordinates = fa.iqtisodiysamarasiz == true ? null : sheetPolygon;
     final i = editingDetailIndex;
     if (i != null && i < selectedDetails.length) {
       selectedDetails[i] = fa;
@@ -2338,6 +2458,7 @@ class EditVM extends ChangeNotifier {
   }
 
   void _resetFieldsInternal() {
+    resetSheetSubArea(null);
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;

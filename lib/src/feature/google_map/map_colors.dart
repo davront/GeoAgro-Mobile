@@ -16,6 +16,12 @@ class MapColors {
 
   /// Тёмный подслой под линией рисования — контраст на светлых участках.
   static const Color underlay = Color(0x99000000);
+
+  /// Участки внутри плантации (GA-32) и граница плантации при их рисовании.
+  static const Color subFruit = Color(0xFF30D158);
+  static const Color subEmpty = Color(0xFFFFD60A);
+  static const Color subNotUsable = Color(0xFFFF453A);
+  static const Color contour = Colors.white;
 }
 
 /// Точка цвета контура. Тёмная обводка держит 3:1 на светлом стекле,

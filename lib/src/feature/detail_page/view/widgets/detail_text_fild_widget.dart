@@ -26,6 +26,9 @@ class CustomTextFieldWithLabel extends StatelessWidget {
   /// «*» у подписи, TalkBack: «…, majburiy».
   final bool required;
 
+  /// Значение задано рисунком на карте (GA-32): правится только через него.
+  final bool readOnly;
+
   const CustomTextFieldWithLabel({
     super.key,
     this.label,
@@ -43,6 +46,7 @@ class CustomTextFieldWithLabel extends StatelessWidget {
     this.onEditingComplete,
     this.textCapitalization = TextCapitalization.none,
     this.required = false,
+    this.readOnly = false,
   });
 
   @override
@@ -68,6 +72,7 @@ class CustomTextFieldWithLabel extends StatelessWidget {
               ),
             TextField(
               controller: controller,
+              readOnly: readOnly,
               keyboardType: keyboardType,
               inputFormatters: inputFormatters,
               maxLength: maxLength,
