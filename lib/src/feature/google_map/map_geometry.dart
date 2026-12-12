@@ -120,10 +120,7 @@ double polygonAreaHa(List<LatLng> points) {
     area -= pts[j].longitude * pts[i].latitude;
   }
   final avgLat = pts.fold(0.0, (s, p) => s + p.latitude) / n;
-  final m2 = area.abs() /
-      2 *
-      111320.0 *
-      (111320.0 * cos(avgLat * pi / 180));
+  final m2 = area.abs() / 2 * 111320.0 * (111320.0 * cos(avgLat * pi / 180));
   return m2 / 10000;
 }
 

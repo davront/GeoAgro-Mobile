@@ -11,6 +11,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../map_colors.dart';
+import '../../map_geometry.dart';
+import '../../sub_area_request.dart';
 import '../../vm/create_map_page_vm.dart';
 import '../widgets/create_map_page_button_widgets.dart';
 import '../widgets/center_ruler_widget.dart';
@@ -32,8 +34,14 @@ final mapPageVM = ChangeNotifierProvider.autoDispose<CreateMapPageVm>((ref) {
 /// своей страницы и маршрута нет. Фермера выбирают после контура.
 class CreateMapPage extends ConsumerStatefulWidget {
   /// Выход из режима рисования обратно к просмотру карты.
-  final VoidCallback onClose;
-  const CreateMapPage({super.key, required this.onClose});
+  final VoidCallback? onClose;
+
+  /// Режим участка внутри плантации (GA-32), открыт маршрутом
+  /// `/subAreaDraw`; «Tayyor» возвращает точки через pop.
+  final SubAreaRequest? subArea;
+
+  const CreateMapPage({super.key, this.onClose, this.subArea})
+      : assert((onClose == null) != (subArea == null));
 
   @override
   ConsumerState<CreateMapPage> createState() => _CreateMapPageState();
@@ -51,8 +59,11 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final sub = widget.subArea;
+    // До onMapCreated: карта открывается сразу на плантации.
+    if (sub != null) ref.read(mapPageVM).configureSubArea(sub);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || sub != null) return;
       final vm = ref.read(mapPageVM);
       vm.getCurrentLocation();
     });
@@ -68,7 +79,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
   // Вернулись из настроек или системного диалога — пробуем GPS снова.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
+    if (state != AppLifecycleState.resumed || widget.subArea != null) return;
     final vm = ref.read(mapPageVM);
     // При denied recheck снова открыл бы системный диалог (он сам даёт
     // resumed) — запрос только по кнопке «Ruxsat berish».
@@ -172,6 +183,28 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
     }
   }
 
+  void _exit() {
+    final onClose = widget.onClose;
+    onClose != null ? onClose() : context.pop();
+  }
+
+  /// Участок: те же проверки, что делает бэк; точки — в форму.
+  void _onDone(CreateMapPageVm vm) {
+    final sub = widget.subArea!;
+    final error = validateSubArea(
+      area: vm.drawingPoints,
+      contour: sub.contour,
+      exclusiveOthers: sub.exclusiveOthers,
+      otherAreasHa: sub.otherAreasHa,
+      contourHa: sub.contourHa,
+    );
+    if (error != null) {
+      _showError(error);
+      return;
+    }
+    context.pop(List<LatLng>.of(vm.drawingPoints));
+  }
+
   /// Нарисованный контур при выходе пропадёт — спрашиваем.
   Future<void> _confirmLeave() async {
     final leave = await showDialog<bool>(
@@ -193,7 +226,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
         ],
       ),
     );
-    if (leave == true && mounted) widget.onClose();
+    if (leave == true && mounted) _exit();
   }
 
   @override
@@ -210,13 +243,13 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
         } else if (vm.drawingPoints.isNotEmpty) {
           _confirmLeave();
         } else {
-          widget.onClose();
+          _exit();
         }
       },
       child: Scaffold(
         backgroundColor: context.colors.background,
         appBar: CustomAppBarWidget(
-          title: AppStrings.nearbyNewArea,
+          title: widget.subArea?.title ?? AppStrings.nearbyNewArea,
           canPop: true,
           // maybePop — чтобы сработал PopScope с подтверждением.
           onBackPressed: () => Navigator.of(context).maybePop(),
@@ -224,9 +257,14 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton.icon(
-                onPressed: () => _onNext(vm),
-                icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                label: const Text("Keyingi"),
+                onPressed: () =>
+                    widget.subArea == null ? _onNext(vm) : _onDone(vm),
+                icon: Icon(
+                    widget.subArea == null
+                        ? Icons.arrow_forward_rounded
+                        : Icons.check_rounded,
+                    size: 20),
+                label: Text(widget.subArea == null ? "Keyingi" : "Tayyor"),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.md,
@@ -257,6 +295,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
           zoomControlsEnabled: false,
           polylines: vm.polylines,
           polygons: {
+            ...vm.subAreaContext,
             ...vm.regionBoundaries,
             if (vm.arePolygonsVisible) ...vm.nearbyPolygons,
             ...vm.polygons,
@@ -373,6 +412,8 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
 
   /// Нет GPS: причина и кнопка, которая её устраняет. null — всё в порядке.
   Widget? _locationCapsule(BuildContext context, CreateMapPageVm vm) {
+    // Участок: у плантации уже проверили в форме, GPS здесь не нужен.
+    if (widget.subArea != null) return null;
     final problem = vm.locationProblem;
     if (problem == null) {
       if (vm.currentLocation != null) return null;
@@ -432,6 +473,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
   }
 
   Widget _nearbyCapsule(BuildContext context, CreateMapPageVm vm) {
+    if (widget.subArea != null) return const SizedBox.shrink();
     if (vm.isLoadingNearby) {
       return _capsule(
         context,

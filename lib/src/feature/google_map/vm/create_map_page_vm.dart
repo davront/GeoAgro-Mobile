@@ -21,6 +21,7 @@ import '../../../core/services/district_boundary_service.dart';
 
 import '../map_colors.dart';
 import '../map_geometry.dart';
+import '../sub_area_request.dart';
 
 /// Почему нет GPS-фикса: служба выключена, нет разрешения или запрет навсегда.
 enum LocationProblem { serviceDisabled, denied, deniedForever }
@@ -230,8 +231,85 @@ class CreateMapPageVm extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Режим участка (GA-32): рисуют внутри контура плантации, без
+  /// соседей, GPS-проверок и выбора фермера. null — рисование контура.
+  SubAreaRequest? subArea;
+
+  /// Граница плантации и уже нарисованные участки — фон для режима участка.
+  final Set<Polygon> subAreaContext = {};
+
+  static Color subAreaColor(SubAreaKind kind) => switch (kind) {
+        SubAreaKind.fruit => MapColors.subFruit,
+        SubAreaKind.empty => MapColors.subEmpty,
+        SubAreaKind.notUsable => MapColors.subNotUsable,
+      };
+
+  void configureSubArea(SubAreaRequest request) {
+    subArea = request;
+    subAreaContext
+      ..clear()
+      ..add(Polygon(
+        polygonId: const PolygonId('sub_contour'),
+        points: request.contour,
+        strokeColor: MapColors.contour,
+        strokeWidth: 3,
+        fillColor: Colors.transparent,
+        zIndex: 0,
+      ));
+    for (var i = 0; i < request.others.length; i++) {
+      final (kind, points) = request.others[i];
+      final color = subAreaColor(kind);
+      subAreaContext.add(Polygon(
+        polygonId: PolygonId('sub_other_$i'),
+        points: points,
+        strokeColor: color,
+        strokeWidth: 2,
+        fillColor: color.withValues(alpha: 0.3),
+        zIndex: 1,
+      ));
+    }
+    drawingPoints = List<LatLng>.of(request.initial ?? const []);
+    segmentDistances = [
+      for (var i = 1; i < drawingPoints.length; i++)
+        calculateDistance(drawingPoints[i - 1], drawingPoints[i]),
+    ];
+  }
+
+  void _fitContour(List<LatLng> contour) {
+    if (contour.isEmpty) return;
+    var minLat = contour.first.latitude, maxLat = minLat;
+    var minLng = contour.first.longitude, maxLng = minLng;
+    for (final p in contour) {
+      minLat = min(minLat, p.latitude);
+      maxLat = max(maxLat, p.latitude);
+      minLng = min(minLng, p.longitude);
+      maxLng = max(maxLng, p.longitude);
+    }
+    // Ждём раскладку карты: newLatLngBounds до неё бросает исключение.
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (_isDisposed) return;
+      mapController
+          ?.animateCamera(CameraUpdate.newLatLngBounds(
+            LatLngBounds(
+              southwest: LatLng(minLat, minLng),
+              northeast: LatLng(maxLat, maxLng),
+            ),
+            60,
+          ))
+          .catchError((_) {});
+    });
+  }
+
   void onMapCreated(GoogleMapController controller) {
     mapController = controller;
+    final sub = subArea;
+    if (sub != null) {
+      // Карта открывается на плантации, а не на GPS.
+      _updateDrawingElements();
+      _fitContour(sub.contour);
+      _safeNotifyListeners();
+      return;
+    }
 
     // Очищаем список плантаций
     nearbyPolygons.clear();
@@ -277,7 +355,7 @@ class CreateMapPageVm extends ChangeNotifier {
 
   Future<void> loadNearbyPlantations() async {
     final controller = mapController;
-    if (controller == null || isLoadingNearby) return;
+    if (controller == null || isLoadingNearby || subArea != null) return;
     final LatLngBounds bounds;
     try {
       bounds = await controller.getVisibleRegion();
@@ -571,7 +649,10 @@ class CreateMapPageVm extends ChangeNotifier {
   /// Ставит точку под прицелом. false — точка не встала.
   Future<bool> addPointAtRulerPosition() async {
     // Без GPS-фикса контур всё равно не пройдёт проверку расстояния.
-    if (mapController == null || currentLocation == null) return false;
+    // Участок рисуют внутри подтверждённого контура — GPS не нужен.
+    if (mapController == null || (currentLocation == null && subArea == null)) {
+      return false;
+    }
 
     // Получаем центр карты
     final LatLngBounds center;
@@ -592,9 +673,15 @@ class CreateMapPageVm extends ChangeNotifier {
     // соседнего участка — прилипаем к ней, чтобы не оставлять узкую
     // полоску незанятой земли между двумя смежными плантациями из-за
     // ручной неточности постановки точки.
+    final sub = subArea;
+    if (sub != null) {
+      // Участок: только к вершине контура, без пересчёта координат — бэк
+      // не даёт допуска на выход за границу.
+      centerPosition = snapToContourVertex(centerPosition, sub.contour);
+    }
     var bestSnapDistance = double.infinity;
     (double, double)? bestSnapPoint;
-    for (final polygon in nearbyPolygons) {
+    for (final polygon in sub == null ? nearbyPolygons : const <Polygon>{}) {
       final polygonCoords =
           polygon.points.map((p) => (p.latitude, p.longitude)).toList();
       final (snapPoint, distance) = GeoUtils.nearestPointOnPolygonEdge(

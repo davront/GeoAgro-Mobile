@@ -31,6 +31,7 @@ final class AppRouteNames {
   static const String plantationView = "plantationView";
   static const String plantationMapView = "plantationMapView";
   static const String nearbyPlantations = "nearbyPlantations";
+  static const String subAreaDraw = "subAreaDraw";
   static const String farmersStatistics = "farmersStatistics";
   static const String devices = "devices";
   static const String uploadQueue = "uploadQueue";
