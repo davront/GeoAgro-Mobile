@@ -2254,6 +2254,8 @@ class EditVM extends ChangeNotifier {
   void _putDetail(FruitArea fa) {
     final i = editingDetailIndex;
     if (i != null && i < selectedDetails.length) {
+      // Шторка собирает зону заново — нарисованный полигон переносим.
+      fa.coordinates ??= selectedDetails[i].coordinates;
       selectedDetails[i] = fa;
     } else {
       selectedDetails.add(fa);

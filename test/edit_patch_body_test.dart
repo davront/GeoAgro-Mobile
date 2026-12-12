@@ -41,4 +41,39 @@ void main() {
     expect(body["subsidies"], isEmpty);
     expect(body["empty_area"], 0.0);
   });
+
+  testWidgets('GA-32: полигоны фруктовых зон не теряются при правке',
+      (tester) async {
+    late WidgetRef ref;
+    await tester.pumpWidget(ProviderScope(
+      child: Consumer(builder: (_, r, __) {
+        ref = r;
+        return const SizedBox();
+      }),
+    ));
+
+    const square = [
+      {"latitude": 41.0, "longitude": 69.0},
+      {"latitude": 41.0, "longitude": 69.001},
+      {"latitude": 41.001, "longitude": 69.001},
+    ];
+    final json = {
+      "id": 1,
+      "fruit_areas": [
+        {"fruit": 1, "variety": 3, "area": 1.5, "coordinates": square},
+        {"fruit": 2, "variety": 4, "area": 0.5},
+      ],
+    };
+    final model = EditPlantationModel.fromJson(json);
+    final vm = EditVM()
+      ..unumdorlikValue = 3
+      ..originalPlantationModel = model
+      ..plantationModel = EditPlantationModel.fromJson(json)
+      ..selectedDetails = [...model.fruitAreas!];
+    final body = vm.buildPatchBodyForTest(ref);
+    final fruits = body["fruit_areas"] as List;
+    expect(fruits[0]["coordinates"], square);
+    // Зона без полигона уходит без ключа — бэк оставляет её числом.
+    expect((fruits[1] as Map).containsKey("coordinates"), isFalse);
+  });
 }

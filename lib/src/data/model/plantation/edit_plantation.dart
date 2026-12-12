@@ -373,6 +373,10 @@ class FruitArea {
   bool? iqtisodiysamarasiz;
   double? economicInefficientArea;
 
+  /// Нарисованный полигон зоны (GA-32); null — площадь только числом.
+  /// Правка заменяет все зоны целиком: без него полигон на сервере пропадёт.
+  List<Coordinate>? coordinates;
+
   FruitArea({
     this.fruit,
     this.variety,
@@ -390,6 +394,7 @@ class FruitArea {
     this.kochatSoni,
     this.iqtisodiysamarasiz,
     this.economicInefficientArea,
+    this.coordinates,
   });
 
   FruitArea copyWith({
@@ -489,6 +494,7 @@ class FruitArea {
       kochatSoni: json["kochat_soni"],
       iqtisodiysamarasiz: json["iqtisodiy_samarasiz"],
       economicInefficientArea: json["economic_inefficient_area"]?.toDouble(),
+      coordinates: _coordinatesFrom(json["coordinates"]),
     );
   }
 
@@ -507,8 +513,18 @@ class FruitArea {
         "kochat_soni": kochatSoni,
         "iqtisodiy_samarasiz": iqtisodiysamarasiz,
         "economic_inefficient_area": economicInefficientArea ?? 0.0,
+        if (coordinates != null)
+          "coordinates": [for (final c in coordinates!) c.toJson()],
       };
 }
+
+/// Полигон участка из ответа бэка; null — полигона нет (старые записи).
+List<Coordinate>? _coordinatesFrom(dynamic raw) => raw is List
+    ? [
+        for (final c in raw.whereType<Map>())
+          Coordinate.fromJson(Map<String, dynamic>.from(c))
+      ]
+    : null;
 
 class Investment {
   int? id;
