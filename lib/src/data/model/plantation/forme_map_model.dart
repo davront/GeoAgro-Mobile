@@ -1,12 +1,5 @@
-import 'dart:convert';
 
-List<FormeMapPlantation> formeMapModelFromJson(String str) =>
-    List<FormeMapPlantation>.from(
-        json.decode(str).map((x) => FormeMapPlantation.fromJson(x)));
-
-String formeMapModelToJson(List<FormeMapPlantation> data) =>
-    json.encode(List<dynamic>.from(data.map((x) => x.toJson())));
-
+/// Сосед на карте рисования (из `nearby/map`, см. CreateMapPageVm).
 class FormeMapPlantation {
   final int id;
   final List<FormeMapCoordinate> coordinates;

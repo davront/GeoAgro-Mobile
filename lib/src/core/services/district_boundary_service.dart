@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter/material.dart';
 
+import '../../data/repository/app_repository_impl.dart';
+
 /// Сервис для загрузки и отображения границ района пользователя
 class DistrictBoundaryService {
-  static const String _regionsGeoJsonPath = 'assets/uzb-geojson/regions.geojson';
-  
+  static const String _regionsGeoJsonPath =
+      'assets/uzb-geojson/regions.geojson';
+
   /// Маппинг region_id -> название GeoJSON файла области
   static const Map<int, String> _regionToGeoJsonFile = {
     1: 'toshkent',
@@ -25,24 +28,54 @@ class DistrictBoundaryService {
     13: 'xorazm',
   };
 
+  /// Границы для карты текущего пользователя: district_id и region_id
+  /// берутся из профиля. Пусто — профиль не загрузился или района нет.
+  static Future<List<Polygon>> loadForCurrentUser() async {
+    try {
+      final userInfoData = await AppRepositoryImpl().getUserInfo();
+      if (userInfoData == null) {
+        debugPrint('❌ DistrictBoundaryService: getUserInfo returned null');
+        return [];
+      }
+      final userInfo = jsonDecode(userInfoData);
+      final districtId = userInfo['district_id'] as int?;
+      final regionId = userInfo['region_id'] as int?;
+      if (districtId == null || districtId <= 0) {
+        debugPrint(
+            '❌ DistrictBoundaryService: Invalid district_id: $districtId');
+        return [];
+      }
+      return await loadDistrictBoundaries(districtId, regionId: regionId);
+    } catch (e) {
+      debugPrint(
+          '❌ DistrictBoundaryService: Error loading user boundaries: $e');
+      return [];
+    }
+  }
+
   /// Загружает GeoJSON границы района по district_id из assets
   /// Использует region_id для определения области, затем загружает границы области
   /// Примечание: В assets есть только файлы областей, поэтому загружаются границы области
-  static Future<List<Polygon>> loadDistrictBoundaries(int districtId, {int? regionId}) async {
+  static Future<List<Polygon>> loadDistrictBoundaries(int districtId,
+      {int? regionId}) async {
     try {
-      debugPrint('📊 DistrictBoundaryService: Loading boundaries for district_id: $districtId, region_id: $regionId');
-      
+      debugPrint(
+          '📊 DistrictBoundaryService: Loading boundaries for district_id: $districtId, region_id: $regionId');
+
       // Используем region_id для загрузки границ области из assets
       // В assets есть только файлы областей, поэтому загружаем границы области
       if (regionId != null) {
-        debugPrint('📁 DistrictBoundaryService: Loading region boundaries from assets for region_id: $regionId');
+        debugPrint(
+            '📁 DistrictBoundaryService: Loading region boundaries from assets for region_id: $regionId');
         return await loadRegionBoundaries(regionId);
       }
 
-      debugPrint('❌ DistrictBoundaryService: Cannot load boundaries - no regionId provided');
+      debugPrint(
+          '❌ DistrictBoundaryService: Cannot load boundaries - no regionId provided');
       return [];
     } catch (e) {
-      debugPrint('❌ DistrictBoundaryService: Error loading district boundaries: $e');
+      debugPrint(
+          '❌ DistrictBoundaryService: Error loading district boundaries: $e');
       return [];
     }
   }
@@ -96,7 +129,8 @@ class DistrictBoundaryService {
         final coordinates = geometry['coordinates'] as dynamic;
 
         if (geometryType == 'Polygon' && coordinates != null) {
-          final polygon = _createPolygonFromCoordinates(coordinates, 'polygon_$i');
+          final polygon =
+              _createPolygonFromCoordinates(coordinates, 'polygon_$i');
           if (polygon != null) {
             polygons.add(polygon);
           }
@@ -104,7 +138,8 @@ class DistrictBoundaryService {
           // MultiPolygon содержит массив полигонов
           final multiPolygon = coordinates as List<dynamic>;
           for (int j = 0; j < multiPolygon.length; j++) {
-            final polygon = _createPolygonFromCoordinates(multiPolygon[j], 'multipolygon_${i}_$j');
+            final polygon = _createPolygonFromCoordinates(
+                multiPolygon[j], 'multipolygon_${i}_$j');
             if (polygon != null) {
               polygons.add(polygon);
             }
@@ -118,7 +153,8 @@ class DistrictBoundaryService {
   }
 
   /// Создает Polygon из координат GeoJSON
-  static Polygon? _createPolygonFromCoordinates(dynamic coordinates, String id) {
+  static Polygon? _createPolygonFromCoordinates(
+      dynamic coordinates, String id) {
     try {
       // coordinates для Polygon: [[[lng, lat], [lng, lat], ...]]
       // Первый элемент - внешнее кольцо
@@ -153,9 +189,11 @@ class DistrictBoundaryService {
 
   /// Загружает границы области из regions.geojson по region_id
   /// Использует regions.geojson для поиска конкретной области
-  static Future<List<Polygon>> loadRegionBoundariesFromRegionsFile(int regionId) async {
+  static Future<List<Polygon>> loadRegionBoundariesFromRegionsFile(
+      int regionId) async {
     try {
-      final String geoJsonString = await rootBundle.loadString(_regionsGeoJsonPath);
+      final String geoJsonString =
+          await rootBundle.loadString(_regionsGeoJsonPath);
       final Map<String, dynamic> geoJson = jsonDecode(geoJsonString);
 
       if (geoJson['type'] == 'FeatureCollection') {
@@ -174,13 +212,13 @@ class DistrictBoundaryService {
         for (int i = 0; i < features.length; i++) {
           final feature = features[i] as Map<String, dynamic>;
           final properties = feature['properties'] as Map<String, dynamic>?;
-          
+
           if (properties != null) {
             final name = properties['name']?.toString().toLowerCase() ?? '';
             final id = properties['id']?.toString().toLowerCase() ?? '';
-            
+
             // Проверяем совпадение по названию или id
-            if (name.contains(regionName.toLowerCase()) || 
+            if (name.contains(regionName.toLowerCase()) ||
                 id.contains(regionName.toLowerCase())) {
               final geometry = feature['geometry'] as Map<String, dynamic>?;
               if (geometry != null) {
@@ -191,16 +229,19 @@ class DistrictBoundaryService {
         }
       }
 
-      debugPrint('❌ DistrictBoundaryService: Region not found in regions.geojson');
+      debugPrint(
+          '❌ DistrictBoundaryService: Region not found in regions.geojson');
       return [];
     } catch (e) {
-      debugPrint('❌ DistrictBoundaryService: Error loading from regions.geojson: $e');
+      debugPrint(
+          '❌ DistrictBoundaryService: Error loading from regions.geojson: $e');
       return [];
     }
   }
 
   /// Парсит geometry объект в полигоны
-  static List<Polygon> _parseGeometryToPolygons(Map<String, dynamic> geometry, String baseId) {
+  static List<Polygon> _parseGeometryToPolygons(
+      Map<String, dynamic> geometry, String baseId) {
     final List<Polygon> polygons = [];
     final geometryType = geometry['type'] as String?;
     final coordinates = geometry['coordinates'] as dynamic;
@@ -213,7 +254,8 @@ class DistrictBoundaryService {
     } else if (geometryType == 'MultiPolygon' && coordinates != null) {
       final multiPolygon = coordinates as List<dynamic>;
       for (int j = 0; j < multiPolygon.length; j++) {
-        final polygon = _createPolygonFromCoordinates(multiPolygon[j], '${baseId}_$j');
+        final polygon =
+            _createPolygonFromCoordinates(multiPolygon[j], '${baseId}_$j');
         if (polygon != null) {
           polygons.add(polygon);
         }

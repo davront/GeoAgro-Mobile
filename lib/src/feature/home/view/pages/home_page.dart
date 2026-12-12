@@ -121,7 +121,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       return;
     }
     context.push(
-      "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}/${AppRouteNames.detailPage}",
+      "${AppRouteNames.home}${AppRouteNames.nearbyPlantations}/${AppRouteNames.detailPage}",
       extra: <String, dynamic>{
         "farmerId": farmerId,
         "coordinates": coords,

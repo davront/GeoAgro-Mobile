@@ -31,12 +31,12 @@ void main() {
     expect(await resolve(map, 5), map);
     expect(await resolve(map, (5, <String, dynamic>{})), map);
 
-    const create = '/farmers/googleMaps';
-    expect(await resolve(create, null), '/');
-    expect(await resolve(create, 7), create);
+    // Рисование — режим страницы «Yaqin plantatsiyalar», без extra.
+    const nearby = '/nearbyPlantations';
+    expect(await resolve(nearby, null), nearby);
 
-    // Redirect родителя googleMaps не должен отбивать Map-extra детали.
-    const detail = '/farmers/googleMaps/detailPage';
+    // Форма после контура и выбора фермера.
+    const detail = '/nearbyPlantations/detailPage';
     expect(await resolve(detail, null), '/');
     expect(await resolve(detail, 7), '/');
     expect(await resolve(detail, <String, dynamic>{}), '/');

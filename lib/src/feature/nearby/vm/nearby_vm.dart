@@ -7,6 +7,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../localization/app_strings.dart';
 import '../../../core/server/api/api_constants.dart';
+import '../../../core/services/district_boundary_service.dart';
 import '../../../core/setting/setup.dart' show districtId, fruitList;
 import '../../../core/utils/dio_error_utils.dart';
 import '../../../data/model/fruits/fruit_model.dart';
@@ -36,6 +37,13 @@ class NearbyVm extends ChangeNotifier {
 
   // ===== Карта =====
   GoogleMapController? mapController;
+
+  /// Границы области/районов пользователя — как на экране рисования.
+  final Set<Polygon> regionBoundaries = {};
+
+  /// Где была камера: карта пересоздаётся после режима рисования и
+  /// должна открыться там же, а не снова на GPS.
+  CameraPosition? lastCamera;
   double _zoom = fallbackZoom;
   List<NearbyPlantation> mapPlantations = [];
   bool mapTooMany = false;
@@ -78,7 +86,19 @@ class NearbyVm extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> init() => _locate(moveCamera: true);
+  Future<void> init() async {
+    unawaited(_loadBoundaries());
+    await _locate(moveCamera: true);
+  }
+
+  Future<void> _loadBoundaries() async {
+    final boundaries = await DistrictBoundaryService.loadForCurrentUser();
+    if (boundaries.isEmpty) return;
+    regionBoundaries
+      ..clear()
+      ..addAll(boundaries);
+    _notify();
+  }
 
   /// Сначала последняя известная точка — камера встаёт сразу; свежая
   /// точка в помещении может не прийти и за 10 с. Камеру двигаем только
@@ -141,10 +161,11 @@ class NearbyVm extends ChangeNotifier {
 
   void onMapCreated(GoogleMapController controller) {
     mapController = controller;
-    _moveToMyLocation();
+    if (lastCamera == null) _moveToMyLocation();
   }
 
   void onCameraMove(CameraPosition position) {
+    lastCamera = position;
     final wasPolygons = showPolygons;
     _zoom = position.zoom;
     if (wasPolygons != showPolygons) _notify();
