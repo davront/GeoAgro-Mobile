@@ -32,6 +32,22 @@ class PlantationLocationGuard {
     }
   }
 
+  /// Участок плантации (GA-32) рисуют только находясь у неё: тот же
+  /// `limit_km` от контура, что у «joyida». null — можно рисовать.
+  /// [userLoc] null и [locate] — точка берётся из GPS.
+  static Future<String?> checkCanDrawSubArea(
+    List<(double, double)> contour, {
+    Map<String, double>? userLoc,
+    bool locate = true,
+  }) async {
+    if (contour.length < 3) {
+      return "Plantatsiya çegarasi yöq — avval çegarani çizing";
+    }
+    final loc = userLoc ?? (locate ? await currentUserLocation() : null);
+    return checkNearPolygon(loc, contour,
+        tooFarMessage: "Plantatsiya yonida çiziş mumkin");
+  }
+
   /// null — можно продолжать; иначе текст ошибки для пользователя.
   ///
   /// [polygon] — список (lat, lng). Меньше 3 точек → нет координат.
