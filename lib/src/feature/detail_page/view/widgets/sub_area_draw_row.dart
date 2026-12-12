@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
@@ -14,23 +13,34 @@ import '../../../google_map/sub_area_request.dart';
 import '../../vm/sub_area_form.dart';
 
 /// Число → рисунок (GA-32): проверка суммы и «рядом с плантацией», экран
-/// рисования участка, полигон в форму.
+/// рисования участка, полигон в форму. Ошибки — у поля: тост из шторки
+/// мевы не виден под ней. [gate] — подмена проверки GPS в тестах.
 Future<void> drawSubArea(
-    BuildContext context, SubAreaForm form, SubAreaKind kind) async {
+  BuildContext context,
+  SubAreaForm form,
+  SubAreaKind kind, {
+  Future<String?> Function(List<(double, double)> contour)? gate,
+}) async {
+  if (form.subAreaBusy) return;
   final request = form.subAreaRequest(kind);
   if (request == null) return;
-  final near = await PlantationLocationGuard.checkCanDrawSubArea(
-      form.subAreaContourPairs);
-  if (!context.mounted) return;
-  if (near != null) {
-    AppSnackBar.error(context, message: near);
-    return;
+  form.setSubAreaBusy(true);
+  try {
+    final near = await (gate ??
+        PlantationLocationGuard.checkCanDrawSubArea)(form.subAreaContourPairs);
+    if (!context.mounted) return;
+    if (near != null) {
+      form.subAreaFail(form.subAreaField(kind), near);
+      return;
+    }
+    final points = await context.push<List<LatLng>>(
+      "${AppRouteNames.home}${AppRouteNames.subAreaDraw}",
+      extra: request,
+    );
+    if (points != null) form.applySubArea(kind, points);
+  } finally {
+    form.setSubAreaBusy(false);
   }
-  final points = await context.push<List<LatLng>>(
-    "${AppRouteNames.home}${AppRouteNames.subAreaDraw}",
-    extra: request,
-  );
-  if (points != null) form.applySubArea(kind, points);
 }
 
 /// Под полем площади: «Xaritada çiziş» или итог рисунка с «Qayta çiziş»
@@ -49,8 +59,15 @@ class SubAreaDrawRow extends StatelessWidget {
       return Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
-          onPressed: () => drawSubArea(context, form, kind),
-          icon: const Icon(Icons.draw_rounded, size: 20),
+          onPressed:
+              form.subAreaBusy ? null : () => drawSubArea(context, form, kind),
+          icon: form.subAreaBusy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.draw_rounded, size: 20),
           label: const Text("Xaritada çiziş"),
         ),
       );
@@ -73,7 +90,9 @@ class SubAreaDrawRow extends StatelessWidget {
             spacing: AppSpacing.sm,
             children: [
               TextButton.icon(
-                onPressed: () => drawSubArea(context, form, kind),
+                onPressed: form.subAreaBusy
+                    ? null
+                    : () => drawSubArea(context, form, kind),
                 icon: const Icon(Icons.edit_location_alt_rounded, size: 20),
                 label: const Text("Qayta çiziş"),
               ),

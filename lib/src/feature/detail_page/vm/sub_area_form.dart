@@ -39,6 +39,15 @@ mixin SubAreaForm on ChangeNotifier {
 
   final Map<SubAreaKind, double> _entered = {};
 
+  /// Идёт проверка GPS или открыт экран рисования: второе нажатие не
+  /// открывает второй экран.
+  bool subAreaBusy = false;
+
+  void setSubAreaBusy(bool value) {
+    subAreaBusy = value;
+    notifyListeners();
+  }
+
   static String subAreaTitle(SubAreaKind kind) => switch (kind) {
         SubAreaKind.fruit => "Ekilgan yer maydoni",
         SubAreaKind.empty => "Oçiq maydon",
@@ -135,9 +144,16 @@ mixin SubAreaForm on ChangeNotifier {
         "not_usable_area_polygon": _toJson(notUsableAreaPolygon),
       };
 
+  /// Черновик старой версии без этих ключей полигоны не трогает: иначе
+  /// правка отправила бы [] и удалила полигон на сервере.
   void restoreSubAreaDraft(Map<String, dynamic> data) {
-    emptyAreaPolygon = coordinatesFromJson(data["empty_area_polygon"]);
-    notUsableAreaPolygon = coordinatesFromJson(data["not_usable_area_polygon"]);
+    if (data.containsKey("empty_area_polygon")) {
+      emptyAreaPolygon = coordinatesFromJson(data["empty_area_polygon"]);
+    }
+    if (data.containsKey("not_usable_area_polygon")) {
+      notUsableAreaPolygon =
+          coordinatesFromJson(data["not_usable_area_polygon"]);
+    }
   }
 
   static List<Map<String, dynamic>>? _toJson(List<Coordinate>? p) =>

@@ -193,6 +193,12 @@ void main() {
       expect(restored.emptyAreaPolygon!.length, 4);
       expect(restored.notUsableAreaPolygon, isNull);
 
+      // Черновик старой версии без ключей полигонов не стирает загруженные.
+      final loaded = DetailVM()..emptyAreaPolygon = _coords(_sq(10, 10, 30));
+      addTearDown(loaded.dispose);
+      loaded.restoreSubAreaDraft({"v": 1});
+      expect(loaded.emptyAreaPolygon, isNotNull);
+
       final zone = FruitArea(
           fruit: 1, area: 0.1, coordinates: _coords(_sq(10, 10, 30)));
       final back = DetailVM.fruitAreaFromDraft(DetailVM.fruitAreaToDraft(zone));
