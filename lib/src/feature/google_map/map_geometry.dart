@@ -130,7 +130,7 @@ double polygonAreaHa(List<LatLng> points) {
 
 /// Бэк не даёт допуска на выход за контур: «на границе» — только то, что
 /// лежит на ней с погрешностью float (вершины, прилипшие к контуру).
-const double _onBoundaryMeters = 0.001;
+const double subAreaToleranceMeters = 0.001;
 
 /// Участок целиком внутри контура; касаться границы можно.
 bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
@@ -142,7 +142,7 @@ bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
     }
     final (_, toEdge) =
         GeoUtils.nearestPointOnPolygonEdge(p.latitude, p.longitude, coords);
-    return toEdge <= _onBoundaryMeters;
+    return toEdge <= subAreaToleranceMeters;
   }
 
   // Вершины и середины сторон: у вогнутого контура сторона между двумя
@@ -160,7 +160,7 @@ bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
   for (var i = 0; i < s.length; i++) {
     for (var j = 0; j < c.length; j++) {
       if (_segmentsCross(s[i], s[(i + 1) % s.length], c[j],
-          c[(j + 1) % c.length], _onBoundaryMeters)) {
+          c[(j + 1) % c.length], subAreaToleranceMeters)) {
         return false;
       }
     }
@@ -251,8 +251,8 @@ String? validateSubArea({
   if (!isInsideContour(area, contour)) {
     return "Maydon plantatsiya çegarasidan çiqib ketgan";
   }
-  if (exclusiveOthers.any(
-      (o) => polygonsOverlap(area, o, toleranceMeters: _onBoundaryMeters))) {
+  if (exclusiveOthers.any((o) =>
+      polygonsOverlap(area, o, toleranceMeters: subAreaToleranceMeters))) {
     return "Maydon boşqa maydon bilan kesişmoqda";
   }
   if (otherAreasHa + polygonAreaHa(area) > contourHa) {

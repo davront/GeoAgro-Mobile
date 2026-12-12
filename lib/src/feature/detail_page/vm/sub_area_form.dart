@@ -22,9 +22,23 @@ mixin SubAreaForm on ChangeNotifier {
   /// Ключ поля формы для ошибки (`sheet_area`, `empty_area`, …).
   String subAreaField(SubAreaKind kind);
 
-  /// Фруктовые зоны формы, кроме правимой сейчас в шторке:
-  /// (площадь, полигон).
-  Iterable<(double, List<Coordinate>?)> get subAreaFruitZones;
+  /// Все фруктовые зоны формы: (площадь, полигон).
+  List<(double, List<Coordinate>?)> get subAreaZones;
+
+  /// Зона, которая сейчас в шторке; null — шторка не открыта.
+  int? get subAreaEditingIndex;
+
+  /// Ключ поля списка зон для ошибки (`fruit` в создании,
+  /// `fruit_areas` в правке).
+  String get subAreaZonesField;
+
+  /// Зоны, кроме правимой в шторке.
+  Iterable<(double, List<Coordinate>?)> get subAreaFruitZones sync* {
+    final zones = subAreaZones;
+    for (var i = 0; i < zones.length; i++) {
+      if (i != subAreaEditingIndex) yield zones[i];
+    }
+  }
 
   String subAreaFail(String field, String message);
   void subAreaClearError(String field);
@@ -78,8 +92,18 @@ mixin SubAreaForm on ChangeNotifier {
   }
 
   /// Контур парами (lat, lng) — для проверки «рядом с плантацией».
-  List<(double, double)> get subAreaContourPairs =>
-      [for (final c in subAreaContour) (c.latitude ?? 0, c.longitude ?? 0)];
+  List<(double, double)> get subAreaContourPairs => [
+        for (final c in subAreaContour)
+          if (c.latitude != null && c.longitude != null)
+            (c.latitude!, c.longitude!),
+      ];
+
+  /// Шторка мевы открыта для зоны с [polygon] (или для новой — null):
+  /// «Kiritilgan» прежней зоны не переносится.
+  void resetSheetSubArea(List<Coordinate>? polygon) {
+    sheetPolygon = polygon;
+    _entered.remove(SubAreaKind.fruit);
+  }
 
   // ===== Действия =====
 
@@ -103,7 +127,8 @@ mixin SubAreaForm on ChangeNotifier {
       subAreaFail(field, "Maydonlar yiğindisi plantatsiya maydonidan katta");
       return null;
     }
-    _entered[kind] = value;
+    // «Qayta çiziş»: в поле уже площадь рисунка — «Kiritilgan» не трогаем.
+    if (!hasSubArea(kind)) _entered[kind] = value;
     final current = subAreaPolygon(kind);
     return SubAreaRequest(
       kind: kind,
@@ -172,13 +197,61 @@ mixin SubAreaForm on ChangeNotifier {
   /// открытая и непригодная земля. Числа из полей — рисунок их обновляет.
   double _otherAreasHa(SubAreaKind kind) {
     var sum = 0.0;
-    for (final (area, _) in subAreaFruitZones) {
-      sum += area;
+    for (final (area, polygon) in subAreaFruitZones) {
+      sum += _areaHa(area, polygon);
     }
     for (final k in [SubAreaKind.empty, SubAreaKind.notUsable]) {
-      if (k != kind) sum += _num(subAreaController(k)) ?? 0;
+      if (k != kind) sum += _fieldHa(k);
     }
     return sum;
+  }
+
+  /// Нарисованный участок — точная площадь полигона (поле округлено до
+  /// сотых), иначе введённое число.
+  static double _areaHa(double area, List<Coordinate>? polygon) =>
+      polygon == null ? area : polygonAreaHa(_latLng(polygon));
+
+  double _fieldHa(SubAreaKind kind) =>
+      _areaHa(_num(subAreaController(kind)) ?? 0, subAreaPolygon(kind));
+
+  /// Перед отправкой формы: все нарисованные участки вместе — внутри
+  /// контура, друг на друга не налезают, сумма не больше контура.
+  /// Ловит и то, что ускользнуло при рисовании (смахнутая шторка и т. п.).
+  (String, String)? validateAllSubAreas() {
+    final drawn = <(String, List<LatLng>)>[
+      for (final (_, p) in subAreaZones)
+        if (p != null) (subAreaZonesField, _latLng(p)),
+      if (emptyAreaPolygon != null) ('empty_area', _latLng(emptyAreaPolygon!)),
+      if (notUsableAreaPolygon != null)
+        ('not_usable_area', _latLng(notUsableAreaPolygon!)),
+    ];
+    if (drawn.isEmpty) return null;
+    final contour = _latLng(subAreaContour);
+    for (final (field, p) in drawn) {
+      if (!isInsideContour(p, contour)) {
+        return (field, "Maydon plantatsiya çegarasidan çiqib ketgan");
+      }
+    }
+    for (var i = 0; i < drawn.length; i++) {
+      for (var j = i + 1; j < drawn.length; j++) {
+        if (polygonsOverlap(drawn[i].$2, drawn[j].$2,
+            toleranceMeters: subAreaToleranceMeters)) {
+          return (drawn[i].$1, "Maydon boşqa maydon bilan kesişmoqda");
+        }
+      }
+    }
+    var sum = _fieldHa(SubAreaKind.empty) + _fieldHa(SubAreaKind.notUsable);
+    for (final (area, p) in subAreaZones) {
+      sum += _areaHa(area, p);
+    }
+    final contourHa = subAreaContourHa ?? polygonAreaHa(contour);
+    if (sum > contourHa) {
+      return (
+        subAreaZonesField,
+        "Maydonlar yiğindisi plantatsiya maydonidan katta bölişi mumkin emas"
+      );
+    }
+    return null;
   }
 
   List<(SubAreaKind, List<LatLng>)> _others(SubAreaKind kind) => [

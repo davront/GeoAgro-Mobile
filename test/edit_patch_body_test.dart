@@ -171,8 +171,8 @@ void main() {
   test('GA-32 правка: ключи ошибок участков с индексом → поля', () {
     expect(EditVM.formFieldKey('fruit_areas[1]'), 'fruit_areas');
     expect(EditVM.formFieldKey('empty_area_polygons[0]'), 'empty_area');
-    expect(EditVM.formFieldKey('not_usable_area_polygons[0]'),
-        'not_usable_area');
+    expect(
+        EditVM.formFieldKey('not_usable_area_polygons[0]'), 'not_usable_area');
     expect(EditVM.formFieldKey('trellises'), 'trellis');
     expect(EditVM.formFieldKey(null), isNull);
   });
@@ -224,5 +224,12 @@ void main() {
     econ.economicInefficientAreaController.text = '0,5';
     econ.addSelectedDetail(ref);
     expect(econ.selectedDetails.single.coordinates, isNull);
+  });
+
+  test('GA-32 правка: вложенные ключи и copyWith с полигоном', () {
+    expect(EditVM.formFieldKey('fruit_areas[1][coordinates]'), 'fruit_areas');
+    final zone = FruitArea(
+        fruit: 1, coordinates: [Coordinate(latitude: 41, longitude: 69)]);
+    expect(zone.copyWith(area: 2).coordinates, zone.coordinates);
   });
 }

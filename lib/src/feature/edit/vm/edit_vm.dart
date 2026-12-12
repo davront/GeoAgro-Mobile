@@ -1168,7 +1168,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   /// отбрасываем, подсвечивается поле вида участка (GA-32).
   @visibleForTesting
   static String? formFieldKey(String? key) =>
-      switch (key?.replaceFirst(RegExp(r'\[\d+\]$'), '')) {
+      switch (key?.replaceFirst(RegExp(r'\[\d+\].*$'), '')) {
         'types' => 'plantation_type',
         'trellises' => 'trellis',
         'empty_area_polygons' => 'empty_area',
@@ -1248,7 +1248,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (_num(emptyArea) == null) {
       return ('empty_area', AppStrings.errorEmptyAreaInvalid);
     }
-    final subAreasError = _validateSubAreas();
+    final subAreasError = _validateSubAreas() ?? validateAllSubAreas();
     if (subAreasError != null) return subAreasError;
     // 6) Shartnoma/qaror
     final dealResolutionError = _validateDealResolutionGroups();
@@ -2176,18 +2176,21 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       };
 
   @override
-  Iterable<(double, List<Coordinate>?)> get subAreaFruitZones sync* {
-    for (var i = 0; i < selectedDetails.length; i++) {
-      if (i == editingDetailIndex) continue;
-      final d = selectedDetails[i];
-      yield (
-        d.iqtisodiysamarasiz == true
-            ? d.economicInefficientArea ?? 0
-            : d.area ?? 0,
-        d.coordinates,
-      );
-    }
-  }
+  List<(double, List<Coordinate>?)> get subAreaZones => [
+        for (final d in selectedDetails)
+          (
+            d.iqtisodiysamarasiz == true
+                ? d.economicInefficientArea ?? 0
+                : d.area ?? 0,
+            d.coordinates,
+          ),
+      ];
+
+  @override
+  int? get subAreaEditingIndex => editingDetailIndex;
+
+  @override
+  String get subAreaZonesField => 'fruit_areas';
 
   @override
   String subAreaFail(String field, String message) =>
@@ -2296,7 +2299,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     final fa = selectedDetails[index];
     _resetFieldsInternal();
     editingDetailIndex = index;
-    sheetPolygon = fa.coordinates;
+    resetSheetSubArea(fa.coordinates);
 
     await getFruit();
     selectedFruit = fruitList
@@ -2455,7 +2458,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   }
 
   void _resetFieldsInternal() {
-    sheetPolygon = null;
+    resetSheetSubArea(null);
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;

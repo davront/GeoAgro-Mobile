@@ -139,7 +139,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   /// отбрасываем, подсвечивается поле вида участка.
   static String? formFieldForApi(String? key) {
     if (key == null) return null;
-    final base = key.replaceFirst(RegExp(r'\[\d+\]$'), '');
+    final base = key.replaceFirst(RegExp(r'\[\d+\].*$'), '');
     return _apiToForm[base] ?? base;
   }
 
@@ -744,18 +744,21 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
       };
 
   @override
-  Iterable<(double, List<Coordinate>?)> get subAreaFruitZones sync* {
-    for (var i = 0; i < selectedDetails.length; i++) {
-      if (i == editingDetailIndex) continue;
-      final d = selectedDetails[i];
-      yield (
-        d.iqtisodiysamarasiz == true
-            ? d.economicInefficientArea ?? 0
-            : d.area ?? 0,
-        d.coordinates,
-      );
-    }
-  }
+  List<(double, List<Coordinate>?)> get subAreaZones => [
+        for (final d in selectedDetails)
+          (
+            d.iqtisodiysamarasiz == true
+                ? d.economicInefficientArea ?? 0
+                : d.area ?? 0,
+            d.coordinates,
+          ),
+      ];
+
+  @override
+  int? get subAreaEditingIndex => editingDetailIndex;
+
+  @override
+  String get subAreaZonesField => 'fruit';
 
   @override
   String subAreaFail(String field, String message) => _fail(field, message);
@@ -1278,6 +1281,8 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     } else if (empty > 0 && emptyAreaPolygon == null) {
       _fail('empty_area', "Oçiq maydonni xaritada çizing");
     }
+    final subAreas = validateAllSubAreas();
+    if (subAreas != null) _fail(subAreas.$1, subAreas.$2);
 
     // Shartnoma/qaror: raqam, sana, fayl — uchtasi bir guruh. Birortasi
     // to'ldirilgan bo'lsa, qolgan ikkitasi ham majburiy.
@@ -1623,7 +1628,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     final fa = selectedDetails[index];
     _resetFieldsInternal();
     editingDetailIndex = index;
-    sheetPolygon = fa.coordinates;
+    resetSheetSubArea(fa.coordinates);
     final iqtisodiy = fa.iqtisodiysamarasiz == true;
     ref.read(switchIqtisodiy.notifier).state = iqtisodiy;
     ref.read(switchFenced.notifier).state = !iqtisodiy && fa.fenced == true;
@@ -1659,7 +1664,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
 
   void _resetFieldsInternal() {
     editingDetailIndex = null;
-    sheetPolygon = null;
+    resetSheetSubArea(null);
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;

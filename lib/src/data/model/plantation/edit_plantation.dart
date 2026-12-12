@@ -433,6 +433,7 @@ class FruitArea {
     dynamic kochatSoni,
     bool? iqtisodiysamarasiz,
     double? economicInefficientArea,
+    List<Coordinate>? coordinates,
   }) =>
       FruitArea(
         fruit: fruit ?? this.fruit,
@@ -452,6 +453,7 @@ class FruitArea {
         iqtisodiysamarasiz: iqtisodiysamarasiz ?? this.iqtisodiysamarasiz,
         economicInefficientArea:
             economicInefficientArea ?? this.economicInefficientArea,
+        coordinates: coordinates ?? this.coordinates,
       );
 
   factory FruitArea.fromJson(Map<String, dynamic> json) {

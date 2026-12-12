@@ -15,8 +15,10 @@ const _mLng = 1 / 84000.0;
 LatLng _p(double x, double y) => LatLng(41 + y * _mLat, 69 + x * _mLng);
 List<LatLng> _sq(double x0, double y0, double s) =>
     [_p(x0, y0), _p(x0 + s, y0), _p(x0 + s, y0 + s), _p(x0, y0 + s)];
-List<Coordinate> _coords(List<LatLng> p) =>
-    [for (final q in p) Coordinate(latitude: q.latitude, longitude: q.longitude)];
+List<Coordinate> _coords(List<LatLng> p) => [
+      for (final q in p)
+        Coordinate(latitude: q.latitude, longitude: q.longitude)
+    ];
 
 void main() {
   test('процент расхождения — с запятой', () {
@@ -124,6 +126,11 @@ void main() {
         'not_usable_area');
   });
 
+  test('вложенные ключи участков тоже → поле', () {
+    expect(DetailVM.formFieldForApi('fruit_areas[1][coordinates]'), 'fruit');
+    expect(DetailVM.formFieldForApi('empty_area_polygons[0][2]'), 'empty_area');
+  });
+
   group('GA-32 участки в форме создания', () {
     late DetailVM vm;
     setUp(() {
@@ -185,6 +192,59 @@ void main() {
       expect(vm.hasSubArea(SubAreaKind.empty), isFalse);
     });
 
+    test('«Kiritilgan» — число до первого рисунка, не прежний рисунок', () {
+      vm.emptyArea.text = '0,2';
+      vm.subAreaRequest(SubAreaKind.empty);
+      vm.applySubArea(SubAreaKind.empty, _sq(10, 10, 30));
+      // «Qayta çiziş»: в поле уже площадь рисунка.
+      vm.subAreaRequest(SubAreaKind.empty);
+      vm.applySubArea(SubAreaKind.empty, _sq(10, 10, 20));
+      expect(vm.enteredHa(SubAreaKind.empty), 0.2);
+    });
+
+    test('шторка другой зоны — «Kiritilgan» прежней не тянется', () {
+      vm.cultivatedArea.text = '0,2';
+      vm.applySubArea(SubAreaKind.fruit, _sq(10, 10, 30));
+      vm.resetSheetSubArea(null);
+      expect(vm.enteredHa(SubAreaKind.fruit), isNull);
+      expect(vm.sheetPolygon, isNull);
+    });
+
+    test('точка контура без координат не превращается в (0,0)', () {
+      vm.coordinates = [
+        ...vm.coordinates,
+        Coordinate(latitude: null, longitude: null),
+      ];
+      expect(vm.subAreaContourPairs.length, 4);
+      expect(vm.subAreaContourPairs.any((p) => p.$1 == 0), isFalse);
+    });
+
+    test('сумма — по точной площади рисунков, не по округлённым числам', () {
+      final contourHa = polygonAreaHa(_sq(0, 0, 100));
+      vm.selectedDetails.add(FruitArea(
+          area: 0.9,
+          iqtisodiysamarasiz: false,
+          coordinates: _coords(_sq(0, 0, 95))));
+      vm.emptyArea.text =
+          (contourHa - 0.901).toStringAsFixed(4).replaceAll('.', ',');
+      expect(vm.subAreaRequest(SubAreaKind.empty), isNull);
+      expect(vm.errorFor('empty_area'),
+          "Maydonlar yiğindisi plantatsiya maydonidan katta");
+    });
+
+    test('перед отправкой: нарисованные участки пересекаются — ошибка', () {
+      vm.selectedDetails.add(FruitArea(
+          area: 0.09,
+          iqtisodiysamarasiz: false,
+          coordinates: _coords(_sq(10, 10, 30))));
+      vm.emptyAreaPolygon = _coords(_sq(30, 30, 30));
+      vm.emptyArea.text = '0,09';
+      expect(vm.validateAllSubAreas(),
+          ('fruit', "Maydon boşqa maydon bilan kesişmoqda"));
+      vm.emptyAreaPolygon = _coords(_sq(50, 50, 30));
+      expect(vm.validateAllSubAreas(), isNull);
+    });
+
     test('черновик: полигоны участков и зоны сохраняются', () {
       vm.emptyAreaPolygon = _coords(_sq(10, 10, 30));
       final draft = vm.subAreaDraft();
@@ -199,8 +259,8 @@ void main() {
       loaded.restoreSubAreaDraft({"v": 1});
       expect(loaded.emptyAreaPolygon, isNotNull);
 
-      final zone = FruitArea(
-          fruit: 1, area: 0.1, coordinates: _coords(_sq(10, 10, 30)));
+      final zone =
+          FruitArea(fruit: 1, area: 0.1, coordinates: _coords(_sq(10, 10, 30)));
       final back = DetailVM.fruitAreaFromDraft(DetailVM.fruitAreaToDraft(zone));
       expect(back.coordinates!.length, 4);
     });
