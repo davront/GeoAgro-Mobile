@@ -2366,14 +2366,11 @@ class EditVM extends ChangeNotifier with SubAreaForm {
 
   /// Новый фрукт — в конец; правка — на то же место.
   void _putDetail(FruitArea fa) {
-    // Рисунок из шторки (новый или перерисованный) важнее прежнего.
-    if (fa.iqtisodiysamarasiz != true && sheetPolygon != null) {
-      fa.coordinates = sheetPolygon;
-    }
+    // Полигон зоны — то, что сейчас в шторке: prefill кладёт туда прежний,
+    // «Öçiriş» его снимает. Экономически неэффективную зону не рисуют.
+    fa.coordinates = fa.iqtisodiysamarasiz == true ? null : sheetPolygon;
     final i = editingDetailIndex;
     if (i != null && i < selectedDetails.length) {
-      // Шторка собирает зону заново — нарисованный полигон переносим.
-      fa.coordinates ??= selectedDetails[i].coordinates;
       selectedDetails[i] = fa;
     } else {
       selectedDetails.add(fa);

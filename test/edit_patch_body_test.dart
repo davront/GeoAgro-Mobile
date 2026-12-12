@@ -2,6 +2,8 @@ import 'package:agro_employee_public/src/data/model/plantation/edit_plantation.d
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart'
     show Coordinate;
 import 'package:agro_employee_public/src/feature/edit/vm/edit_vm.dart';
+import 'package:agro_employee_public/src/data/model/fruits/fruit_model.dart';
+import 'package:agro_employee_public/src/data/model/fruits/fruit_verity_modell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -173,5 +175,54 @@ void main() {
         'not_usable_area');
     expect(EditVM.formFieldKey('trellises'), 'trellis');
     expect(EditVM.formFieldKey(null), isNull);
+  });
+
+  testWidgets('GA-32 правка: «Öçiriş» и iqtisodiy снимают полигон зоны',
+      (tester) async {
+    late WidgetRef ref;
+    await tester.pumpWidget(ProviderScope(
+      child: Consumer(builder: (_, r, __) {
+        ref = r;
+        return const SizedBox();
+      }),
+    ));
+    final poly = [
+      Coordinate(latitude: 41, longitude: 69),
+      Coordinate(latitude: 41, longitude: 69.001),
+      Coordinate(latitude: 41.001, longitude: 69.001),
+    ];
+    EditVM zoneInSheet() {
+      final vm = EditVM()
+        ..selectedDetails = [
+          FruitArea(
+              fruit: 1,
+              variety: 3,
+              area: 1.5,
+              iqtisodiysamarasiz: false,
+              coordinates: poly),
+        ]
+        ..editingDetailIndex = 0
+        ..selectedFruit = FruitModel(id: 1, name: 'Olma')
+        ..selectedFruitVariety =
+            FruitVarietyModel(id: 3, name: 'Golden', fruit: 1);
+      vm.setSelectedDate2(DateTime(2020, 3));
+      vm.cultivatedArea.text = '1,5';
+      vm.sxema1.text = '4';
+      vm.sxema2.text = '2';
+      return vm;
+    }
+
+    // «Öçiriş» в шторке и сохранение с той же площадью.
+    ref.read(switchIqtisodiy.notifier).state = false;
+    final cleared = zoneInSheet()..sheetPolygon = null;
+    cleared.addSelectedDetail(ref);
+    expect(cleared.selectedDetails.single.coordinates, isNull);
+
+    // Нарисованную зону переключили в «iqtisodiy samarasiz».
+    ref.read(switchIqtisodiy.notifier).state = true;
+    final econ = zoneInSheet()..sheetPolygon = poly;
+    econ.economicInefficientAreaController.text = '0,5';
+    econ.addSelectedDetail(ref);
+    expect(econ.selectedDetails.single.coordinates, isNull);
   });
 }
