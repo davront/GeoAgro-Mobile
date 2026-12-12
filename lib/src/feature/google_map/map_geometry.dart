@@ -168,22 +168,73 @@ bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
   return true;
 }
 
-/// Точка у контура встаёт ровно в его вершину — координаты не
-/// пересчитываются, и бэк не отклонит её из-за округления.
-LatLng snapToContourVertex(LatLng p, List<LatLng> contour,
-    {double radiusMeters = 3}) {
-  LatLng? best;
-  var bestDist = radiusMeters;
-  for (final v in contour) {
+/// Прилипание точки участка (GA-32), радиус [radiusMeters]:
+/// 1. к углу контура или соседнего участка — ровно в него: общий угол бэк
+///    считает касанием;
+/// 2. к линии контура или соседа — на неё со сдвигом [offsetMeters] внутрь
+///    контура и наружу от соседа: вычисленная точка из-за округления может
+///    оказаться на миллиметр за линией, а бэк допусков не даёт.
+LatLng snapSubAreaPoint(
+  LatLng p, {
+  required List<LatLng> contour,
+  required List<List<LatLng>> others,
+  double radiusMeters = 3,
+  double offsetMeters = 0.01,
+}) {
+  LatLng? corner;
+  var cornerDist = radiusMeters;
+  for (final v in [...contour, for (final o in others) ...o]) {
     final d = GeoUtils.haversineMeters(
         p.latitude, p.longitude, v.latitude, v.longitude);
-    if (d <= bestDist) {
-      best = v;
+    if (d <= cornerDist) {
+      corner = v;
+      cornerDist = d;
+    }
+  }
+  if (corner != null) return corner;
+
+  final origin = p;
+  final pm = _toMeters(p, origin);
+  Offset? best;
+  var bestDist = radiusMeters;
+  for (final (poly, inward) in [
+    (contour, true),
+    for (final o in others) (o, false),
+  ]) {
+    if (poly.length < 2) continue;
+    final m = [for (final q in poly) _toMeters(q, origin)];
+    for (var i = 0; i < m.length; i++) {
+      final a = m[i], b = m[(i + 1) % m.length];
+      final ab = b - a;
+      final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+      if (len2 == 0) continue;
+      final t =
+          (((pm - a).dx * ab.dx + (pm - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
+      final proj = a + ab * t;
+      final d = (pm - proj).distance;
+      if (d > bestDist) continue;
+      // Сдвиг по нормали в сторону, где точка внутри контура / вне соседа.
+      final n = Offset(-ab.dy, ab.dx) / ab.distance;
+      final coords = [for (final q in poly) (q.latitude, q.longitude)];
+      bool inPoly(Offset o) {
+        final ll = _fromMeters(o, origin);
+        return GeoUtils.isPointInPolygon(ll.latitude, ll.longitude, coords);
+      }
+
+      final plus = proj + n * offsetMeters;
+      final wanted = inPoly(plus) == inward;
+      best = wanted ? plus : proj - n * offsetMeters;
       bestDist = d;
     }
   }
-  return best ?? p;
+  return best == null ? p : _fromMeters(best, origin);
 }
+
+/// Обратное к [_toMeters].
+LatLng _fromMeters(Offset o, LatLng origin) => LatLng(
+      origin.latitude + o.dy / 111320.0,
+      origin.longitude + o.dx / (111320.0 * cos(origin.latitude * pi / 180)),
+    );
 
 /// Проверки участка до отправки — те же, что делает бэк. null — всё верно.
 /// [exclusiveOthers] — участки, с которыми нельзя пересекаться (фрукты,

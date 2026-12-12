@@ -675,9 +675,10 @@ class CreateMapPageVm extends ChangeNotifier {
     // ручной неточности постановки точки.
     final sub = subArea;
     if (sub != null) {
-      // Участок: только к вершине контура, без пересчёта координат — бэк
-      // не даёт допуска на выход за границу.
-      centerPosition = snapToContourVertex(centerPosition, sub.contour);
+      // Участок: к углам и линиям контура и соседних участков — смежные
+      // зоны встают вплотную, без наложения и щелей (map_geometry).
+      centerPosition = snapSubAreaPoint(centerPosition,
+          contour: sub.contour, others: sub.exclusiveOthers);
     }
     var bestSnapDistance = double.infinity;
     (double, double)? bestSnapPoint;

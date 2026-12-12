@@ -1,4 +1,5 @@
 import 'package:agro_employee_public/src/feature/google_map/map_geometry.dart';
+import 'package:agro_employee_public/src/core/utils/geo_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -30,12 +31,63 @@ void main() {
     expect(isInsideContour(_square(80, 10, 22), contour), isFalse);
   });
 
-  test('snapToContourVertex: в 2 м — ровно вершина, в 10 м — без изменений',
-      () {
-    final near = _p(101.5, 101.5);
-    expect(snapToContourVertex(near, contour), contour[2]);
-    final far = _p(90, 90);
-    expect(snapToContourVertex(far, contour), far);
+  group('snapSubAreaPoint: углы и линии контура и соседей', () {
+    final neighbour = _square(50, 10, 30); // участок 30×30 м внутри контура
+    LatLng snap(LatLng p) =>
+        snapSubAreaPoint(p, contour: contour, others: [neighbour]);
+    double toEdge(LatLng p, List<LatLng> poly) =>
+        GeoUtils.nearestPointOnPolygonEdge(p.latitude, p.longitude,
+            [for (final q in poly) (q.latitude, q.longitude)]).$2;
+    bool inside(LatLng p, List<LatLng> poly) => GeoUtils.isPointInPolygon(
+        p.latitude,
+        p.longitude,
+        [for (final q in poly) (q.latitude, q.longitude)]);
+
+    test('у угла контура — ровно угол', () {
+      expect(snap(_p(101.5, 101.5)), contour[2]);
+    });
+
+    test('у угла соседа — ровно его угол', () {
+      expect(snap(_p(49, 9)), neighbour[0]);
+    });
+
+    test('у линии контура изнутри и снаружи — 1 см внутри', () {
+      for (final p in [_p(30, 98.5), _p(30, 101.5)]) {
+        final s = snap(p);
+        expect(inside(s, contour), isTrue);
+        expect(toEdge(s, contour), closeTo(0.01, 0.005));
+      }
+    });
+
+    test('у линии соседа — 1 см снаружи соседа', () {
+      final s = snap(_p(48.5, 25));
+      expect(inside(s, neighbour), isFalse);
+      expect(toEdge(s, neighbour), closeTo(0.01, 0.005));
+    });
+
+    test('далеко от линий и углов — без изменений', () {
+      final far = _p(20, 60);
+      expect(snap(far), far);
+    });
+
+    test('участок вплотную к соседу по прилипшим точкам — проверку проходит',
+        () {
+      final area = [
+        snap(_p(20, 10.5)),
+        snap(_p(48.6, 10.5)),
+        snap(_p(48.6, 39.5)),
+        snap(_p(20, 39.5)),
+      ];
+      expect(
+          validateSubArea(
+            area: area,
+            contour: contour,
+            exclusiveOthers: [neighbour],
+            otherAreasHa: polygonAreaHa(neighbour),
+            contourHa: polygonAreaHa(contour),
+          ),
+          isNull);
+    });
   });
 
   group('validateSubArea', () {
