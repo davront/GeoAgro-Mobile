@@ -107,39 +107,9 @@ class CreateMapPageVm extends ChangeNotifier {
       );
 
   // Функция для расчёта площади полигона в квадратных метрах
-  double calculatePolygonArea(List<LatLng> points) {
-    if (points.length < 3) return 0.0;
-
-    // Используем формулу площади Гаусса для сферических координат
-    double area = 0.0;
-    int n = points.length;
-
-    // Если полигон замкнут (последняя точка = первой), убираем дублирующую точку
-    List<LatLng> cleanPoints = List<LatLng>.from(points);
-    if (cleanPoints.length > 3 &&
-        cleanPoints.first.latitude == cleanPoints.last.latitude &&
-        cleanPoints.first.longitude == cleanPoints.last.longitude) {
-      cleanPoints.removeLast();
-      n = cleanPoints.length;
-    }
-
-    for (int i = 0; i < n; i++) {
-      int j = (i + 1) % n;
-      area += cleanPoints[i].longitude * cleanPoints[j].latitude;
-      area -= cleanPoints[j].longitude * cleanPoints[i].latitude;
-    }
-    area = area.abs() / 2.0;
-
-    // Переводим квадратные градусы в квадратные метры
-    double avgLat =
-        cleanPoints.map((p) => p.latitude).reduce((a, b) => a + b) / n;
-    double meterPerDegreeLat = 111320.0; // метры на градус широты
-    double meterPerDegreeLng =
-        111320.0 * cos(avgLat * pi / 180); // метры на градус долготы
-
-    area = area * meterPerDegreeLat * meterPerDegreeLng;
-    return area;
-  }
+  /// Площадь в м² — та же формула, что у участков (map_geometry).
+  double calculatePolygonArea(List<LatLng> points) =>
+      polygonAreaHa(points) * 10000;
 
   void _setLoading(bool value) {
     isLoading = value;
