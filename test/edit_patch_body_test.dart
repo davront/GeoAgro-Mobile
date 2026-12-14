@@ -2,6 +2,7 @@ import 'package:agro_employee_public/src/data/model/plantation/edit_plantation.d
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart'
     show Coordinate;
 import 'package:agro_employee_public/src/feature/edit/vm/edit_vm.dart';
+import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
 import 'package:agro_employee_public/src/data/model/fruits/fruit_model.dart';
 import 'package:agro_employee_public/src/data/model/fruits/fruit_verity_modell.dart';
 import 'package:flutter/material.dart';
@@ -133,6 +134,58 @@ void main() {
       vm.notUsableAreaPolygon = null;
       final body = vm.buildPatchBodyForTest(ref);
       expect(body["not_usable_area_polygons"], isEmpty);
+    });
+
+    testWidgets('на сервере два полигона — второй не теряется, правка закрыта',
+        (tester) async {
+      const tri2 = [
+        {"latitude": 41.002, "longitude": 69.0},
+        {"latitude": 41.002, "longitude": 69.001},
+        {"latitude": 41.003, "longitude": 69.001},
+      ];
+      final vm = await load(tester, {
+        "id": 1,
+        "empty_area": 0.2,
+        "empty_area_polygons": [tri, tri2],
+        "coordinates": [
+          {"latitude": 40.999, "longitude": 68.999},
+          {"latitude": 40.999, "longitude": 69.002},
+          {"latitude": 41.004, "longitude": 69.002},
+          {"latitude": 41.004, "longitude": 68.999},
+        ],
+      });
+      expect(vm.subAreaLocked(SubAreaKind.empty), isTrue);
+      expect(vm.subAreaLocked(SubAreaKind.notUsable), isFalse);
+      vm.emptyArea.text = '0,2';
+      expect(vm.buildPatchBodyForTest(ref).containsKey("empty_area_polygons"),
+          isFalse);
+
+      // Зона мевы на втором полигоне — пересечение видно до отправки.
+      vm.selectedDetails.add(FruitArea(
+        area: 0.01,
+        iqtisodiysamarasiz: false,
+        coordinates: [
+          Coordinate(latitude: 41.0021, longitude: 69.0005),
+          Coordinate(latitude: 41.0021, longitude: 69.0009),
+          Coordinate(latitude: 41.0024, longitude: 69.0009),
+        ],
+      ));
+      expect(vm.validateAllSubAreas(),
+          ('fruit_areas', "Maydon boşqa maydon bilan kesişmoqda"));
+
+      vm.emptyAreaPolygon = null;
+      expect(vm.buildPatchBodyForTest(ref)["empty_area_polygons"], [tri2]);
+    });
+
+    testWidgets('закрыли шторку — её ошибка не висит, ошибка формы остаётся',
+        (tester) async {
+      final vm = await load(tester, {"id": 1});
+      vm.subAreaFail('sheet_area', "Plantatsiya yonida çiziş mumkin");
+      vm.resetFields(ref);
+      expect(vm.errorFor('sheet_area'), isNull);
+      vm.subAreaFail('empty_area', "Oçiq maydonni xaritada çizing");
+      vm.resetFields(ref);
+      expect(vm.errorFor('empty_area'), "Oçiq maydonni xaritada çizing");
     });
 
     testWidgets('число изменили без рисунка — ошибка; старое — нет',

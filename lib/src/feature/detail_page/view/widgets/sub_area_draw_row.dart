@@ -54,6 +54,16 @@ class SubAreaDrawRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    if (form.subAreaLocked(kind)) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Text(
+          "Bir neçta maydon çizilgan — özgartiriş faqat veb-saytda",
+          style:
+              AppTypography.caption(context).copyWith(color: c.textSecondary),
+        ),
+      );
+    }
     final drawn = form.drawnHa(kind);
     if (drawn == null) {
       return Align(

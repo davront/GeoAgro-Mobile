@@ -1665,6 +1665,8 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   void _resetFieldsInternal() {
     editingDetailIndex = null;
     resetSheetSubArea(null);
+    // Ошибки шторки не переезжают в шторку другой зоны.
+    _fieldErrors.removeWhere((k, _) => k.startsWith('sheet_'));
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;

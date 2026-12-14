@@ -716,16 +716,18 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     }
 
     // Полигоны открытой и непригодной земли (GA-32) — только при изменении:
-    // пропущенный ключ бэк не трогает, [] удаляет.
+    // пропущенный ключ бэк не трогает, [] удаляет. Бэк заменяет список
+    // целиком — полигоны сверх первого (из веба) уходят как были.
     void polygonIfChanged(String key, List<Coordinate>? current,
         List<List<Coordinate>> original) {
-      List<Map<String, dynamic>>? plain(List<Coordinate>? p) =>
-          p?.map((c) => c.toJson()).toList();
-      if (jsonEncode(plain(current)) ==
-          jsonEncode(plain(original.firstOrNull))) {
-        return;
-      }
-      body[key] = current == null ? [] : [plain(current)];
+      List<Map<String, dynamic>> plain(List<Coordinate> p) =>
+          p.map((c) => c.toJson()).toList();
+      final next = [
+        if (current != null) plain(current),
+        ...original.skip(1).map(plain),
+      ];
+      if (jsonEncode(next) == jsonEncode(original.map(plain).toList())) return;
+      body[key] = next;
     }
 
     polygonIfChanged("empty_area_polygons", emptyAreaPolygon,
@@ -1594,8 +1596,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       errorMessage = message.trimLeft().startsWith('<')
           ? ApiErrorParser.fallbackMessage
           : message;
-      erroredField =
-          formFieldKey(ApiErrorParser.parseFieldName(response.data));
+      erroredField = formFieldKey(ApiErrorParser.parseFieldName(response.data));
       // Без текста errorFor() вернёт null и поле не покраснеет.
       if (erroredField != null) _fieldErrorMessage = errorMessage;
       return false;
@@ -2193,6 +2194,15 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   String get subAreaZonesField => 'fruit_areas';
 
   @override
+  List<List<Coordinate>> subAreaExtra(SubAreaKind kind) => switch (kind) {
+        SubAreaKind.fruit => const [],
+        SubAreaKind.empty =>
+          originalPlantationModel.emptyAreaPolygons.skip(1).toList(),
+        SubAreaKind.notUsable =>
+          originalPlantationModel.notUsableAreaPolygons.skip(1).toList(),
+      };
+
+  @override
   String subAreaFail(String field, String message) =>
       _report((field, message)) ?? message;
 
@@ -2459,6 +2469,8 @@ class EditVM extends ChangeNotifier with SubAreaForm {
 
   void _resetFieldsInternal() {
     resetSheetSubArea(null);
+    // Ошибка рисования из шторки не переезжает в шторку другой зоны.
+    if (erroredField == 'sheet_area') _clearErroredField();
     selectedFruit = null;
     selectedFruitVariety = null;
     selectedFruitRoot = null;

@@ -45,6 +45,14 @@ mixin SubAreaForm on ChangeNotifier {
   String subAreaFail(String field, String message);
   void subAreaClearError(String field);
 
+  /// Полигоны вида сверх первого (на сервере их может быть несколько —
+  /// из веба). Мобилка их не правит, но учитывает в проверках.
+  List<List<Coordinate>> subAreaExtra(SubAreaKind kind) => const [];
+
+  /// Несколько полигонов одного вида: рисунок и «Öçiriş» закрыты, иначе
+  /// правка отправила бы один полигон вместо всех.
+  bool subAreaLocked(SubAreaKind kind) => subAreaExtra(kind).isNotEmpty;
+
   // ===== Состояние =====
 
   List<Coordinate>? emptyAreaPolygon;
@@ -219,8 +227,15 @@ mixin SubAreaForm on ChangeNotifier {
   static double _areaHa(double area, List<Coordinate>? polygon) =>
       polygon == null ? area : polygonAreaHa(_latLng(polygon));
 
-  double _fieldHa(SubAreaKind kind) =>
-      _areaHa(_num(subAreaController(kind)) ?? 0, subAreaPolygon(kind));
+  double _fieldHa(SubAreaKind kind) {
+    final p = subAreaPolygon(kind);
+    if (p == null) return _num(subAreaController(kind)) ?? 0;
+    var sum = 0.0;
+    for (final q in [p, ...subAreaExtra(kind)]) {
+      sum += polygonAreaHa(_latLng(q));
+    }
+    return sum;
+  }
 
   /// Перед отправкой формы: все нарисованные участки вместе — внутри
   /// контура, друг на друга не налезают, сумма не больше контура.
@@ -232,6 +247,10 @@ mixin SubAreaForm on ChangeNotifier {
       if (emptyAreaPolygon != null) ('empty_area', _latLng(emptyAreaPolygon!)),
       if (notUsableAreaPolygon != null)
         ('not_usable_area', _latLng(notUsableAreaPolygon!)),
+      for (final p in subAreaExtra(SubAreaKind.empty))
+        ('empty_area', _latLng(p)),
+      for (final p in subAreaExtra(SubAreaKind.notUsable))
+        ('not_usable_area', _latLng(p)),
     ];
     if (drawn.isEmpty) return null;
     final contour = _latLng(subAreaContour);
@@ -264,9 +283,11 @@ mixin SubAreaForm on ChangeNotifier {
   List<(SubAreaKind, List<LatLng>)> _others(SubAreaKind kind) => [
         for (final (_, p) in subAreaFruitZones)
           if (p != null) (SubAreaKind.fruit, _latLng(p)),
-        for (final k in [SubAreaKind.empty, SubAreaKind.notUsable])
+        for (final k in [SubAreaKind.empty, SubAreaKind.notUsable]) ...[
           if (k != kind && subAreaPolygon(k) != null)
             (k, _latLng(subAreaPolygon(k)!)),
+          for (final p in subAreaExtra(k)) (k, _latLng(p)),
+        ],
       ];
 
   static List<LatLng> _latLng(List<Coordinate> p) => [
