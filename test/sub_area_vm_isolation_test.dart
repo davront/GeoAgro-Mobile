@@ -1,3 +1,4 @@
+import 'package:agro_employee_public/src/data/model/plantation/nearby_plantation_model.dart';
 import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
 import 'package:agro_employee_public/src/feature/google_map/view/pages/create_map_page.dart';
 import 'package:agro_employee_public/src/feature/google_map/vm/create_map_page_vm.dart';
@@ -92,5 +93,43 @@ void main() {
     vm.segmentDistances = [];
     vm.moveDrawingPoint(0, const LatLng(41.00001, 69.00001)); // ~1,3 м от угла
     expect(vm.drawingPoints.single, const LatLng(41, 69));
+  });
+
+  test('участок: карта сразу открывается на контуре', () {
+    final vm = CreateMapPageVm();
+    addTearDown(vm.dispose);
+    expect(vm.initialCamera.target, vm.uzbLatLng);
+    vm.configureSubArea(square);
+    expect(vm.initialCamera.target.latitude, closeTo(41.00045, 1e-9));
+    expect(vm.initialCamera.target.longitude, closeTo(69.0006, 1e-9));
+    expect(vm.initialCamera.zoom, greaterThanOrEqualTo(16));
+  });
+
+  test(
+      'соседи: грубая геометрия не затирает точную, прилипание — только к точной',
+      () {
+    final vm = CreateMapPageVm();
+    addTearDown(vm.dispose);
+    NearbyPlantation np(int id, double lat) => NearbyPlantation(
+          id: id,
+          status: 'approved',
+          coordinates: [(lat, 69.0), (lat, 69.001), (lat + 0.001, 69.001)],
+        );
+    vm.mergeNearby([np(7, 41.0)], 300);
+    vm.mergeNearby([np(7, 41.1), np(8, 42.0)], 2000);
+    expect(vm.userPlantations.length, 2);
+    expect(
+        vm.userPlantations
+            .firstWhere((p) => p.id == 7)
+            .coordinates
+            .first
+            .latitude,
+        41.0);
+    // 8 загружен только грубо — к нему не прилипаем.
+    expect(vm.snapNeighbours.length, 1);
+    expect(vm.snapNeighbours.single.first.latitude, 41.0);
+
+    vm.mergeNearby([np(7, 41.2)], 200);
+    expect(vm.snapNeighbours.single.first.latitude, 41.2);
   });
 }

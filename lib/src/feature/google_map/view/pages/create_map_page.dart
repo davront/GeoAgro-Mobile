@@ -157,6 +157,9 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
       "latitude": currentLocation.latitude,
       "longitude": currentLocation.longitude,
     };
+    // Момент GPS-проверки (antifraud), до выбора фермера: тот может занять
+    // минуты, а сабмит формы — случиться ещё позже, офлайн.
+    final collectedAt = DateTime.now().toIso8601String();
 
     // Фермер — после контура: рисуют на месте, документы потом.
     _navigating = true;
@@ -179,10 +182,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
       "polygonArea": vm.getPolygonArea(),
       // Передаем текущее местоположение пользователя для user_location
       "userLocation": userLocationMap,
-      // Момент реальной GPS-фиксации/antifraud-проверки —
-      // не момент финального сабмита формы (тот может
-      // случиться намного позже, особенно офлайн).
-      "collectedAt": DateTime.now().toIso8601String(),
+      "collectedAt": collectedAt,
     };
     _navigating = true;
     try {
@@ -298,10 +298,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
     return Stack(
       children: [
         GoogleMap(
-          initialCameraPosition: CameraPosition(
-            target: vm.currentLocation ?? vm.uzbLatLng,
-            zoom: 10,
-          ),
+          initialCameraPosition: vm.initialCamera,
           onMapCreated: vm.onMapCreated,
           mapType: MapType.satellite,
           zoomControlsEnabled: false,

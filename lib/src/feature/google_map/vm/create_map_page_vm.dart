@@ -236,6 +236,27 @@ class CreateMapPageVm extends ChangeNotifier {
   /// соседей, GPS-проверок и выбора фермера. null — рисование контура.
   SubAreaRequest? subArea;
 
+  /// Где открывается карта: участок — центр контура (без GPS), контур —
+  /// пользователь или вся страна.
+  CameraPosition get initialCamera {
+    final contour = subArea?.contour ?? const <LatLng>[];
+    if (contour.isEmpty) {
+      return CameraPosition(target: currentLocation ?? uzbLatLng, zoom: 10);
+    }
+    var minLat = contour.first.latitude, maxLat = minLat;
+    var minLng = contour.first.longitude, maxLng = minLng;
+    for (final p in contour) {
+      minLat = min(minLat, p.latitude);
+      maxLat = max(maxLat, p.latitude);
+      minLng = min(minLng, p.longitude);
+      maxLng = max(maxLng, p.longitude);
+    }
+    return CameraPosition(
+      target: LatLng((minLat + maxLat) / 2, (minLng + maxLng) / 2),
+      zoom: 17,
+    );
+  }
+
   /// Точку можно ставить: контуру нужен GPS-фикс (иначе не пройдёт
   /// проверку расстояния), участок рисуют внутри подтверждённого контура.
   bool get canAddPoint => currentLocation != null || subArea != null;
@@ -299,17 +320,18 @@ class CreateMapPageVm extends ChangeNotifier {
       maxLng = max(maxLng, p.longitude);
     }
     // Ждём раскладку карты: newLatLngBounds до неё бросает исключение.
-    Future.delayed(const Duration(milliseconds: 300), () {
+    // Не вышло — карта и так открыта на контуре ([initialCamera]).
+    Future.delayed(const Duration(milliseconds: 300), () async {
       if (_isDisposed) return;
-      mapController
-          ?.animateCamera(CameraUpdate.newLatLngBounds(
-            LatLngBounds(
-              southwest: LatLng(minLat, minLng),
-              northeast: LatLng(maxLat, maxLng),
-            ),
-            60,
-          ))
-          .catchError((_) {});
+      try {
+        await mapController?.animateCamera(CameraUpdate.newLatLngBounds(
+          LatLngBounds(
+            southwest: LatLng(minLat, minLng),
+            northeast: LatLng(maxLat, maxLng),
+          ),
+          60,
+        ));
+      } catch (_) {}
     });
   }
 
@@ -366,9 +388,24 @@ class CreateMapPageVm extends ChangeNotifier {
   /// копится — проверка видит всё, что уже показывалось.
   final Map<int, FormeMapPlantation> _knownPlantations = {};
 
+  /// Сторона области (м), с которой пришёл контур соседа: бэк упрощает
+  /// его на ≈1/1000 стороны. Грубый контур точный не затирает.
+  final Map<int, double> _knownSide = {};
+
+  /// Прилипаем только к контурам из области ≤400 м: упрощение ≤0,4 м —
+  /// в пределах допуска наложения (0,5 м) финальной проверки.
+  static const double _snapMaxSideMeters = 400;
+
+  /// Сдвинули карту, пока грузились соседи, — догрузить после.
+  bool _reloadNearby = false;
+
   Future<void> loadNearbyPlantations() async {
     final controller = mapController;
-    if (controller == null || isLoadingNearby || subArea != null) return;
+    if (controller == null || subArea != null) return;
+    if (isLoadingNearby) {
+      _reloadNearby = true;
+      return;
+    }
     final LatLngBounds bounds;
     try {
       bounds = await controller.getVisibleRegion();
@@ -389,6 +426,10 @@ class CreateMapPageVm extends ChangeNotifier {
     nearbyLoadFailed = !ok;
     isLoadingNearby = false;
     _safeNotifyListeners();
+    if (_reloadNearby && !_isDisposed) {
+      _reloadNearby = false;
+      await loadNearbyPlantations();
+    }
   }
 
   /// Перед «Keyingi»: свежие соседи вокруг нарисованного контура с запасом
@@ -422,17 +463,43 @@ class CreateMapPageVm extends ChangeNotifier {
       final response = NearbyMapResponse.fromJson(jsonDecode(data));
       // Больше 500 в области — контуров нет, наложение не проверить.
       if (response.tooMany) return false;
-      for (final p in response.results) {
-        if (p.coordinates.length >= 3) _knownPlantations[p.id] = _fromNearby(p);
-      }
-      userPlantations = _knownPlantations.values.toList();
-      _updateUserPlantationsPolygons();
+      final midLat = (minLat + maxLat) / 2;
+      mergeNearby(
+        response.results,
+        max(GeoUtils.haversineMeters(midLat, minLng, midLat, maxLng),
+            GeoUtils.haversineMeters(minLat, minLng, maxLat, minLng)),
+      );
       return true;
     } catch (e) {
       debugPrint('Error loading nearby plantations: $e');
       return false;
     }
   }
+
+  /// Соседи из области со стороной [sideMeters]: контур заменяется, только
+  /// если новый не грубее известного.
+  @visibleForTesting
+  void mergeNearby(Iterable<NearbyPlantation> results, double sideMeters) {
+    for (final p in results) {
+      if (p.coordinates.length < 3) continue;
+      final known = _knownSide[p.id];
+      if (known != null && known < sideMeters) continue;
+      _knownPlantations[p.id] = _fromNearby(p);
+      _knownSide[p.id] = sideMeters;
+    }
+    userPlantations = _knownPlantations.values.toList();
+    _updateUserPlantationsPolygons();
+  }
+
+  /// Контуры соседей, к которым можно прилипать (см. [_snapMaxSideMeters]).
+  List<List<LatLng>> get snapNeighbours => [
+        for (final e in _knownPlantations.entries)
+          if ((_knownSide[e.key] ?? double.infinity) <= _snapMaxSideMeters)
+            [
+              for (final c in e.value.coordinates)
+                LatLng(c.latitude, c.longitude)
+            ],
+      ];
 
   /// Карточка соседа и проверка наложения работают с FormeMapPlantation.
   static FormeMapPlantation _fromNearby(NearbyPlantation p) =>
@@ -691,9 +758,10 @@ class CreateMapPageVm extends ChangeNotifier {
     }
     var bestSnapDistance = double.infinity;
     (double, double)? bestSnapPoint;
-    for (final polygon in sub == null ? nearbyPolygons : const <Polygon>{}) {
+    for (final polygon
+        in sub == null ? snapNeighbours : const <List<LatLng>>[]) {
       final polygonCoords =
-          polygon.points.map((p) => (p.latitude, p.longitude)).toList();
+          polygon.map((p) => (p.latitude, p.longitude)).toList();
       final (snapPoint, distance) = GeoUtils.nearestPointOnPolygonEdge(
         centerPosition.latitude,
         centerPosition.longitude,
