@@ -245,6 +245,16 @@ void main() {
       expect(vm.validateAllSubAreas(), isNull);
     });
 
+    test(
+        'площадь контура с сервера чуть меньше расчётной — участок во весь контур проходит',
+        () {
+      // Правка: chegaraArea считает бэк, полигоны — клиент (≈0,1% разницы).
+      vm.polygonArea = polygonAreaHa(_sq(0, 0, 100)) * 0.999;
+      vm.emptyAreaPolygon = _coords(_sq(0, 0, 100));
+      vm.emptyArea.text = '1';
+      expect(vm.validateAllSubAreas(), isNull);
+    });
+
     test('черновик: полигоны участков и зоны сохраняются', () {
       vm.emptyAreaPolygon = _coords(_sq(10, 10, 30));
       final draft = vm.subAreaDraft();

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -14,7 +16,7 @@ mixin SubAreaForm on ChangeNotifier {
 
   List<Coordinate> get subAreaContour;
 
-  /// Площадь контура с бэка/рисования; null — посчитать по точкам.
+  /// Площадь контура с бэка/рисования; null — только по точкам.
   double? get subAreaContourHa;
 
   TextEditingController subAreaController(SubAreaKind kind);
@@ -121,7 +123,7 @@ mixin SubAreaForm on ChangeNotifier {
       subAreaFail(field, "Avval maydonni kiriting");
       return null;
     }
-    final contourHa = subAreaContourHa ?? polygonAreaHa(contour);
+    final contourHa = _contourHa(contour);
     final others = _otherAreasHa(kind);
     if (others + value > contourHa) {
       subAreaFail(field, "Maydonlar yiğindisi plantatsiya maydonidan katta");
@@ -206,6 +208,12 @@ mixin SubAreaForm on ChangeNotifier {
     return sum;
   }
 
+  /// Площадь контура для суммы: участки считаются [polygonAreaHa], а
+  /// площадь с бэка (правка) — геодезически, на ~0,1% меньше. Берём
+  /// большую: участок во весь контур не должен «не помещаться».
+  double _contourHa(List<LatLng> contour) =>
+      max(subAreaContourHa ?? 0, polygonAreaHa(contour));
+
   /// Нарисованный участок — точная площадь полигона (поле округлено до
   /// сотых), иначе введённое число.
   static double _areaHa(double area, List<Coordinate>? polygon) =>
@@ -244,8 +252,7 @@ mixin SubAreaForm on ChangeNotifier {
     for (final (area, p) in subAreaZones) {
       sum += _areaHa(area, p);
     }
-    final contourHa = subAreaContourHa ?? polygonAreaHa(contour);
-    if (sum > contourHa) {
+    if (sum > _contourHa(contour)) {
       return (
         subAreaZonesField,
         "Maydonlar yiğindisi plantatsiya maydonidan katta bölişi mumkin emas"
