@@ -236,6 +236,10 @@ class CreateMapPageVm extends ChangeNotifier {
   /// соседей, GPS-проверок и выбора фермера. null — рисование контура.
   SubAreaRequest? subArea;
 
+  /// Точку можно ставить: контуру нужен GPS-фикс (иначе не пройдёт
+  /// проверку расстояния), участок рисуют внутри подтверждённого контура.
+  bool get canAddPoint => currentLocation != null || subArea != null;
+
   /// Есть что терять при выходе: точки, а в режиме участка — только если
   /// они отличаются от прежнего рисунка («Qayta çiziş» без правок).
   bool get hasUnsavedPoints {
@@ -657,11 +661,7 @@ class CreateMapPageVm extends ChangeNotifier {
 
   /// Ставит точку под прицелом. false — точка не встала.
   Future<bool> addPointAtRulerPosition() async {
-    // Без GPS-фикса контур всё равно не пройдёт проверку расстояния.
-    // Участок рисуют внутри подтверждённого контура — GPS не нужен.
-    if (mapController == null || (currentLocation == null && subArea == null)) {
-      return false;
-    }
+    if (mapController == null || !canAddPoint) return false;
 
     // Получаем центр карты
     final LatLngBounds center;
@@ -846,7 +846,7 @@ class CreateMapPageVm extends ChangeNotifier {
               BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
           anchor: const Offset(0.5, 0.5),
           draggable: true,
-          onDragEnd: (newPosition) => _onDrawingPointDragged(i, newPosition),
+          onDragEnd: (newPosition) => moveDrawingPoint(i, newPosition),
           infoWindow: InfoWindow(
             title: 'Nuqta $number',
             snippet: i > 0 ? formatMeters(segmentDistances[i - 1]) : null,
@@ -882,10 +882,14 @@ class CreateMapPageVm extends ChangeNotifier {
     }
   }
 
-  // Обработчик перемещения точки рисования
-  void _onDrawingPointDragged(int index, LatLng newPosition) {
+  /// Перетащили вершину. Участок прилипает так же, как точка с «+».
+  void moveDrawingPoint(int index, LatLng newPosition) {
     if (index < 0 || index >= drawingPoints.length) return;
-    drawingPoints[index] = newPosition;
+    final sub = subArea;
+    drawingPoints[index] = sub == null
+        ? newPosition
+        : snapSubAreaPoint(newPosition,
+            contour: sub.contour, others: sub.exclusiveOthers);
 
     // Пересчитываем расстояния
     if (index > 0) {

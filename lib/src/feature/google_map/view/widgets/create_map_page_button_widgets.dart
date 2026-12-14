@@ -64,10 +64,8 @@ class CreateMapPageButtonWidgets extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 16),
-            // Без GPS-фикса точки ставить бессмысленно — проверка не пройдёт.
             _AddPointButton(
-              onPressed:
-                  vm.currentLocation == null ? null : () => _addPoint(context),
+              onPressed: vm.canAddPoint ? () => _addPoint(context) : null,
             ),
             const SizedBox(width: 16),
             Expanded(

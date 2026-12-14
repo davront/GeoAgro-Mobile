@@ -56,4 +56,41 @@ void main() {
     contour.drawingPoints.add(const LatLng(41, 69));
     expect(contour.hasUnsavedPoints, isTrue);
   });
+
+  const square = SubAreaRequest(
+    kind: SubAreaKind.empty,
+    title: 'Oçiq maydon',
+    contour: [
+      LatLng(41, 69),
+      LatLng(41, 69.0012),
+      LatLng(41.0009, 69.0012),
+      LatLng(41.0009, 69),
+    ],
+    others: [],
+    otherAreasHa: 0,
+    contourHa: 1,
+  );
+
+  test('участок: «+» доступна без GPS, контур — только с GPS', () {
+    final contour = CreateMapPageVm();
+    addTearDown(contour.dispose);
+    expect(contour.canAddPoint, isFalse);
+    contour.currentLocation = const LatLng(41, 69);
+    expect(contour.canAddPoint, isTrue);
+
+    final sub = CreateMapPageVm();
+    addTearDown(sub.dispose);
+    sub.configureSubArea(square);
+    expect(sub.canAddPoint, isTrue);
+  });
+
+  test('участок: перетащенная к углу контура вершина встаёт ровно в угол', () {
+    final vm = CreateMapPageVm();
+    addTearDown(vm.dispose);
+    vm.configureSubArea(square);
+    vm.drawingPoints = [const LatLng(41.0004, 69.0004)];
+    vm.segmentDistances = [];
+    vm.moveDrawingPoint(0, const LatLng(41.00001, 69.00001)); // ~1,3 м от угла
+    expect(vm.drawingPoints.single, const LatLng(41, 69));
+  });
 }
