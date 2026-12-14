@@ -103,6 +103,7 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
               tooltip: AppStrings.buttonAdd,
               onPressed: () => setState(() {
                 vm.clearSelection();
+                vm.detachMap();
                 _drawing = true;
               }),
               child: const Icon(Icons.add_rounded, size: 28),
