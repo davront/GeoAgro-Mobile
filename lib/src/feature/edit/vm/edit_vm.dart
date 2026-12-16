@@ -1390,13 +1390,33 @@ class EditVM extends ChangeNotifier {
   /// открыть настройки приложения.
   bool locationDeniedForever = false;
 
+  /// GPS выключен в системе — экран предлагает включить.
+  bool locationServiceOff = false;
+
+  /// Joyida-правка открывается только у плантации: та же проверка, что при
+  /// сохранении. Пока не пройдена, форма закрыта; null — можно править.
+  String? onSiteError;
+  bool onSiteChecked = false;
+  bool get onSiteReady => onSiteChecked && onSiteError == null;
+
+  Future<void> checkOnSite() async {
+    onSiteChecked = false;
+    onSiteError = null;
+    notifyListeners();
+    onSiteError = await _checkLocationLimit(await _currentUserLocation());
+    onSiteChecked = true;
+    notifyListeners();
+  }
+
   /// Текущая GPS-точка для user_location. null — нет разрешения или не
   /// удалось получить за отведённое время (причина — в [_locationProblem]).
   Future<Map<String, double>?> _currentUserLocation() async {
     _locationProblem = null;
     locationDeniedForever = false;
+    locationServiceOff = false;
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
+        locationServiceOff = true;
         _locationProblem =
             "GPS öçirilgan. Joylaşuvni yoqing va qayta urinib köring";
         return null;
@@ -1413,8 +1433,7 @@ class EditVM extends ChangeNotifier {
       }
       if (permission != LocationPermission.always &&
           permission != LocationPermission.whileInUse) {
-        _locationProblem =
-            "Saqlaş uçun joylaşuvga ruxsat bering va qayta urinib köring";
+        _locationProblem = "Joylaşuvga ruxsat bering va qayta urinib köring";
         return null;
       }
       final pos = await Geolocator.getCurrentPosition(
