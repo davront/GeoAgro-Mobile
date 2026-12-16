@@ -895,7 +895,7 @@ class EditVM extends ChangeNotifier {
         await _resolveUnresolvedFruitAreas();
         _imagesToDelete.clear();
         // Фото и их id — из того же ответа, без второго GET.
-        _applyImages(plantationModel, jsonData);
+        applyImages(plantationModel, jsonData);
         // Prefill year
         if (plantationModel.gardenEstablishedYear != null) {
           _selectedDate = DateTime(plantationModel.gardenEstablishedYear!);
@@ -2527,7 +2527,7 @@ class EditVM extends ChangeNotifier {
         return;
       }
       final decoded = jsonDecode(data);
-      _applyImages(EditPlantationModel.fromJson(decoded), decoded);
+      applyImages(EditPlantationModel.fromJson(decoded), decoded);
       notifyListeners();
     } catch (e) {
       // Не ошибка формы: остаётся прежний список фото.
@@ -2535,7 +2535,8 @@ class EditVM extends ChangeNotifier {
     }
   }
 
-  void _applyImages(EditPlantationModel model, Object? decoded) {
+  @visibleForTesting
+  void applyImages(EditPlantationModel model, Object? decoded) {
     images = model.images ?? images;
     final imgs = decoded is Map<String, dynamic> ? decoded['images'] : null;
     if (imgs is List) {
