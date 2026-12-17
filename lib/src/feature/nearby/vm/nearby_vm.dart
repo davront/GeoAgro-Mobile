@@ -154,9 +154,16 @@ class NearbyVm extends ChangeNotifier {
   void _moveToMyLocation() {
     final target = myLocation;
     if (target == null) return;
-    mapController?.animateCamera(
-      CameraUpdate.newLatLngZoom(target, myLocationZoom),
-    );
+    _animate(CameraUpdate.newLatLngZoom(target, myLocationZoom));
+  }
+
+  /// Карту могли убрать (рисование, список), пока шёл GPS или запрос.
+  Future<void> _animate(CameraUpdate update) async {
+    try {
+      await mapController?.animateCamera(update);
+    } catch (e) {
+      debugPrint('NearbyVm: camera move skipped: $e');
+    }
   }
 
   void onMapCreated(GoogleMapController controller) {
@@ -312,7 +319,7 @@ class NearbyVm extends ChangeNotifier {
     showMap = true;
     select(plantation);
     if (plantation.hasCenter) {
-      mapController?.animateCamera(CameraUpdate.newLatLngZoom(
+      _animate(CameraUpdate.newLatLngZoom(
         LatLng(plantation.centerLat!, plantation.centerLng!),
         16,
       ));

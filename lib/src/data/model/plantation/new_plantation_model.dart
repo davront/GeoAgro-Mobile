@@ -107,6 +107,9 @@ class FruitArea {
   final bool? iqtisodiysamarasiz;
   final double? economicInefficientArea;
 
+  /// Нарисованная зона (GA-32), только для обычной посадки.
+  final List<Coordinate>? coordinates;
+
   FruitArea({
     this.fruit,
     this.variety,
@@ -122,6 +125,7 @@ class FruitArea {
     this.fenced,
     this.iqtisodiysamarasiz,
     this.economicInefficientArea,
+    this.coordinates,
   });
 
   Map<String, dynamic> toJson() => {
@@ -213,6 +217,10 @@ class Garden {
   final String? resolutionNumber;
   final String? resolutionDate;
 
+  /// Нарисованные открытая и непригодная земля (GA-32); бэку — список из одного.
+  final List<Coordinate>? emptyAreaPolygon;
+  final List<Coordinate>? notUsableAreaPolygon;
+
   Garden({
     this.gardenEstablishedYear,
     this.district,
@@ -235,6 +243,8 @@ class Garden {
     this.dealDate,
     this.resolutionNumber,
     this.resolutionDate,
+    this.emptyAreaPolygon,
+    this.notUsableAreaPolygon,
   });
 
   Map<String, dynamic> toJson() {
@@ -344,9 +354,29 @@ class Garden {
             json['fruit_areas[$i][weight]'] = fa.weight.toString();
           }
           if (fa.fenced != null) json['fruit_areas[$i][fenced]'] = fa.fenced;
+          final zone = fa.coordinates;
+          if (zone != null) {
+            for (var j = 0; j < zone.length; j++) {
+              json['fruit_areas[$i][coordinates][$j][latitude]'] =
+                  zone[j].latitude.toString();
+              json['fruit_areas[$i][coordinates][$j][longitude]'] =
+                  zone[j].longitude.toString();
+            }
+          }
         }
       }
     }
+
+    void polygon(String key, List<Coordinate>? points) {
+      if (points == null) return;
+      for (var j = 0; j < points.length; j++) {
+        json['$key[0][$j][latitude]'] = points[j].latitude.toString();
+        json['$key[0][$j][longitude]'] = points[j].longitude.toString();
+      }
+    }
+
+    polygon('empty_area_polygons', emptyAreaPolygon);
+    polygon('not_usable_area_polygons', notUsableAreaPolygon);
 
     return json;
   }

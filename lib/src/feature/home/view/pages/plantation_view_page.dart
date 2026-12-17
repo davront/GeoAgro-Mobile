@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../../google_map/sub_area_polygons.dart';
 import 'package:agro_employee_public/design_system/tokens/colors.dart'
     as design_colors;
 import 'package:agro_employee_public/design_system/components/banners.dart';
@@ -1209,6 +1210,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   /// жесты отдаёт скроллу страницы, тап открывает полноэкранную карту.
   Widget _buildMiniMap(BuildContext context, PlantationMapViewVm mapVm) {
     final c = context.colors;
+    final detail = ref.watch(plantationViewVM(widget.id)).plantation;
     final topInset = MediaQuery.of(context).padding.top;
     final height = 300.0 + topInset;
 
@@ -1284,7 +1286,11 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
                   // Контент карты не прячется под статус-бар и стеклянную кнопку.
                   padding: EdgeInsets.only(top: topInset),
                   mapType: MapType.satellite,
-                  polygons: mapVm.polygons,
+                  polygons: {
+                    ...mapVm.polygons,
+                    // Нарисованные участки внутри контура (GA-32).
+                    if (detail != null) ...subAreaPolygons(detail),
+                  },
                   polylines: mapVm.polylines,
                   circles: mapVm.circles,
                   liteModeEnabled: true,

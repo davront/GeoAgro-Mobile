@@ -45,6 +45,10 @@ class EditPlantationModel {
   List<Subsidy>? subsidies;
   double? notUsableArea;
   double? emptyArea;
+
+  /// Нарисованные открытая и непригодная земля (GA-32); пусто — только число.
+  List<List<Coordinate>> emptyAreaPolygons;
+  List<List<Coordinate>> notUsableAreaPolygons;
   List<String>? konturNumber;
   List<Coordinate>? coordinates;
   List<Comment>? comments;
@@ -86,6 +90,8 @@ class EditPlantationModel {
     this.subsidies,
     this.notUsableArea,
     this.emptyArea,
+    this.emptyAreaPolygons = const [],
+    this.notUsableAreaPolygons = const [],
     this.konturNumber,
     this.coordinates,
     this.comments,
@@ -128,6 +134,8 @@ class EditPlantationModel {
     List<Subsidy>? subsidies,
     double? notUsableArea,
     double? emptyArea,
+    List<List<Coordinate>>? emptyAreaPolygons,
+    List<List<Coordinate>>? notUsableAreaPolygons,
     List<String>? konturNumber,
     List<Comment>? comments,
     List<ModerationComment>? moderationComments,
@@ -170,6 +178,9 @@ class EditPlantationModel {
         subsidies: subsidies ?? this.subsidies,
         notUsableArea: notUsableArea ?? this.notUsableArea,
         emptyArea: emptyArea ?? this.emptyArea,
+        emptyAreaPolygons: emptyAreaPolygons ?? this.emptyAreaPolygons,
+        notUsableAreaPolygons:
+            notUsableAreaPolygons ?? this.notUsableAreaPolygons,
         konturNumber: konturNumber ?? this.konturNumber,
         comments: comments ?? this.comments,
         moderationComments: moderationComments ?? this.moderationComments,
@@ -250,6 +261,8 @@ class EditPlantationModel {
                 json["subsidies"]!.map((x) => Subsidy.fromJson(x))),
         notUsableArea: json["not_usable_area"]?.toDouble(),
         emptyArea: json["empty_area"]?.toDouble(),
+        emptyAreaPolygons: _polygonsFrom(json["empty_area_polygons"]),
+        notUsableAreaPolygons: _polygonsFrom(json["not_usable_area_polygons"]),
         konturNumber: json["kontur_number"] == null
             ? null
             : List<String>.from(json["kontur_number"].map((x) => x.toString())),
@@ -334,6 +347,12 @@ class EditPlantationModel {
             : List<dynamic>.from(subsidies!.map((x) => x.toJson())),
         "not_usable_area": notUsableArea,
         "empty_area": emptyArea,
+        "empty_area_polygons": [
+          for (final p in emptyAreaPolygons) [for (final c in p) c.toJson()]
+        ],
+        "not_usable_area_polygons": [
+          for (final p in notUsableAreaPolygons) [for (final c in p) c.toJson()]
+        ],
         "kontur_number": konturNumber == null
             ? []
             : List<dynamic>.from(konturNumber!.map((x) => x)),
@@ -373,6 +392,10 @@ class FruitArea {
   bool? iqtisodiysamarasiz;
   double? economicInefficientArea;
 
+  /// Нарисованный полигон зоны (GA-32); null — площадь только числом.
+  /// Правка заменяет все зоны целиком: без него полигон на сервере пропадёт.
+  List<Coordinate>? coordinates;
+
   FruitArea({
     this.fruit,
     this.variety,
@@ -390,6 +413,7 @@ class FruitArea {
     this.kochatSoni,
     this.iqtisodiysamarasiz,
     this.economicInefficientArea,
+    this.coordinates,
   });
 
   FruitArea copyWith({
@@ -409,6 +433,7 @@ class FruitArea {
     dynamic kochatSoni,
     bool? iqtisodiysamarasiz,
     double? economicInefficientArea,
+    List<Coordinate>? coordinates,
   }) =>
       FruitArea(
         fruit: fruit ?? this.fruit,
@@ -428,6 +453,7 @@ class FruitArea {
         iqtisodiysamarasiz: iqtisodiysamarasiz ?? this.iqtisodiysamarasiz,
         economicInefficientArea:
             economicInefficientArea ?? this.economicInefficientArea,
+        coordinates: coordinates ?? this.coordinates,
       );
 
   factory FruitArea.fromJson(Map<String, dynamic> json) {
@@ -489,6 +515,7 @@ class FruitArea {
       kochatSoni: json["kochat_soni"],
       iqtisodiysamarasiz: json["iqtisodiy_samarasiz"],
       economicInefficientArea: json["economic_inefficient_area"]?.toDouble(),
+      coordinates: _coordinatesFrom(json["coordinates"]),
     );
   }
 
@@ -507,8 +534,25 @@ class FruitArea {
         "kochat_soni": kochatSoni,
         "iqtisodiy_samarasiz": iqtisodiysamarasiz,
         "economic_inefficient_area": economicInefficientArea ?? 0.0,
+        if (coordinates != null)
+          "coordinates": [for (final c in coordinates!) c.toJson()],
       };
 }
+
+/// Список полигонов `*_polygons`; нет ключа — пусто.
+List<List<Coordinate>> _polygonsFrom(dynamic raw) => raw is List
+    ? [for (final p in raw) _coordinatesFrom(p)]
+        .whereType<List<Coordinate>>()
+        .toList()
+    : const [];
+
+/// Полигон участка из ответа бэка; null — полигона нет (старые записи).
+List<Coordinate>? _coordinatesFrom(dynamic raw) => raw is List
+    ? [
+        for (final c in raw.whereType<Map>())
+          Coordinate.fromJson(Map<String, dynamic>.from(c))
+      ]
+    : null;
 
 class Investment {
   int? id;

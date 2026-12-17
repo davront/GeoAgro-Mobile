@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:agro_employee_public/src/core/routes/router_config.dart';
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart';
 import 'package:agro_employee_public/src/core/setting/setup.dart' as setup;
+import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
 
 /// Маршруты, которые строят экран из extra, без него уводят на главную
 /// (диплинк, восстановление стека), а с правильным extra — пропускают.
@@ -34,6 +35,23 @@ void main() {
     // Рисование — режим страницы «Yaqin plantatsiyalar», без extra.
     const nearby = '/nearbyPlantations';
     expect(await resolve(nearby, null), nearby);
+
+    // Рисование участка (GA-32) — только с запросом участка.
+    const subArea = '/subAreaDraw';
+    expect(await resolve(subArea, null), '/');
+    expect(await resolve(subArea, 7), '/');
+    expect(
+        await resolve(
+            subArea,
+            const SubAreaRequest(
+              kind: SubAreaKind.empty,
+              title: 'Oçiq maydon',
+              contour: [],
+              others: [],
+              otherAreasHa: 0,
+              contourHa: 0,
+            )),
+        subArea);
 
     // Форма после контура и выбора фермера.
     const detail = '/nearbyPlantations/detailPage';

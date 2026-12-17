@@ -17,6 +17,8 @@ import '../../../detail_page/view/widgets/detail_text_fild_widget.dart';
 import '../../../detail_page/view/widgets/generic_drop_widget.dart';
 import '../../../detail_page/view/widgets/switch_card_widget.dart';
 import '../../vm/edit_input_rules.dart';
+import '../../../detail_page/view/widgets/sub_area_draw_row.dart';
+import '../../../google_map/sub_area_request.dart';
 
 const _area = <TextInputFormatter>[EditDecimalFormatter()];
 // Тонны — 2 знака после запятой, как в create.
@@ -227,11 +229,15 @@ class _EditFruitBottomShitState extends ConsumerState<EditFruitBottomShit> {
                       label: "Ekilgan yer maydoni",
                       required: true,
                       suffixText: "ga",
-                      errorText: _errorFor('area'),
+                      // Ошибки рисования (сумма, контур) — из VM.
+                      errorText:
+                          _errorFor('area') ?? editVM.errorFor('sheet_area'),
+                      readOnly: editVM.hasSubArea(SubAreaKind.fruit),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: _area,
                     ),
+                    SubAreaDrawRow(form: editVM, kind: SubAreaKind.fruit),
                     CustomTextFieldWithLabel(
                       key: _key('tonna'),
                       label: "Kutilayotgan hosil miqdori",
