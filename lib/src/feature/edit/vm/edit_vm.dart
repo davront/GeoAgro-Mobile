@@ -29,8 +29,8 @@ import '../../../core/utils/geo_utils.dart';
 import '../../../core/utils/thousands_separator_input_formatter.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../core/storage/draft_store.dart';
-import '../../../core/storage/upload_queue_store.dart';
 import '../../../core/queue/upload_queue_provider.dart';
+import '../../../core/queue/upload_queue_service.dart';
 import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/network_error_utils.dart';
 import '../../../core/utils/network_utils.dart';
@@ -76,6 +76,9 @@ final _draftSwitches = <String, StateProvider<bool>>{
 // Имя из справочника и из плантации/черновика могут быть в разных алфавитах.
 bool _sameName(String? a, String? b) =>
     a != null && b != null && uzSearchKey(a) == uzSearchKey(b);
+
+/// Итог отправки фото по «Saqlaş» ([EditVM.syncPhotos]).
+typedef PhotoSyncResult = ({int failedUploads, int lost, int failedDeletes});
 
 class EditVM extends ChangeNotifier with SubAreaForm {
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
@@ -289,7 +292,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     final loaded = _loadedState;
     if (loaded == null) return false;
     return jsonEncode(_formState(ref)) != loaded ||
-        _imagesToDelete.isNotEmpty ||
+        hasUnsavedPhotos ||
         dealFilePath != null ||
         resolutionFilePath != null;
   }
@@ -466,7 +469,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
 
   List<String> konturNumbers = [];
   List<Subsidy> selectedEditSubsidy = [];
-  final Map<int, File?> _imageFiles = {};
   final ImagePicker _picker = ImagePicker();
   // image_picker кидает PlatformException("already_active") при повторном
   // вызове pickImage() пока первый ещё не завершился — случается при
@@ -476,18 +478,27 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   bool _isSpecialUser = false; // Флаг специального пользователя
   bool get isSpecialUser =>
       _isSpecialUser; // Геттер для проверки специального пользователя
-  File? getImageFile(int cardId) => _imageFiles[cardId];
-  int? _uploadingIndex;
-  bool _isUploadingImage = false;
-  bool isUploadingAt(int index) =>
-      _isUploadingImage && _uploadingIndex == index;
+  /// Новые фото: до «Saqlaş» только на телефоне, в слотах после серверных.
+  /// ponytail: временные файлы image_picker, черновик их не хранит —
+  /// убитое приложение фото теряет; копировать в UploadQueueStore, если
+  /// это станет проблемой.
+  /// [replaces] — id серверного фото, которое это заменяет: оно скрыто в
+  /// форме и удаляется только после загрузки замены (см. [syncPhotos]).
+  final List<({File file, int? replaces})> _newPhotos = [];
+  int get newPhotoCount => _newPhotos.length;
 
-  /// cardId фото, снятых офлайн и стоящих в очереди на отправку (см.
-  /// pickImage offline-branch) — UI показывает по ним "ожидает отправки"
-  /// вместо обычного превью.
-  final Set<int> _pendingOfflineImageCardIds = {};
-  bool isPendingOffline(int cardId) =>
-      _pendingOfflineImageCardIds.contains(cardId);
+  /// Фото добавлены или помечены на удаление, но не сохранены.
+  bool get hasUnsavedPhotos =>
+      _newPhotos.isNotEmpty || _imagesToDelete.isNotEmpty;
+
+  File? getImageFile(int index) {
+    final k = index - images.length;
+    return k >= 0 && k < _newPhotos.length ? _newPhotos[k].file : null;
+  }
+
+  /// Слот, фото которого сейчас отправляется (во время «Saqlaş»).
+  int? _uploadingIndex;
+  bool isUploadingAt(int index) => _uploadingIndex == index;
   List<FruitArea> selectedDetails = [];
   TextEditingController tonnaController = TextEditingController();
   TextEditingController economicInefficientAreaController =
@@ -921,6 +932,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         // раньше, чем id доподставится, и получить тот же баг заново.
         await _resolveUnresolvedFruitAreas();
         _imagesToDelete.clear();
+        _newPhotos.clear();
         // Фото и их id — из того же ответа, без второго GET.
         applyImages(plantationModel, jsonData);
         // Prefill year
@@ -1675,7 +1687,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       if (!await _patchPlantation(ref, id, checkLocation: checkLocation)) {
         return false;
       }
-      await _finishSave(id);
+      await _finishSave(ref, id);
       // Пока экран закрывается, сворачивание не должно вернуть черновик.
       _loadedState = null;
       await DraftStore.instance.clearEditDraft(id);
@@ -1688,7 +1700,8 @@ class EditVM extends ChangeNotifier with SubAreaForm {
 
   /// Шаги после PATCH. Ни один не отменяет уже сохранённую правку: что не
   /// ушло — перечисляем в [saveWarning].
-  Future<void> _finishSave(int id) async {
+  Future<void> _finishSave(WidgetRef ref, int id) async {
+    final queue = ref.read(uploadQueueServiceProvider);
     final rawComment = commentsController.text.trim();
     // Санитизация комментария для защиты от XSS
     final comment =
@@ -1696,8 +1709,14 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     final warnings = <String>[if (saveWarning != null) saveWarning!];
 
     if (_lastSaveQueued) {
-      // Офлайн-очередь везёт только JSON-правку.
+      // Офлайн-очередь везёт JSON-правку и новые фото, остальное — нет.
+      final replaced = _newPhotos.any((p) => p.replaces != null);
+      final notQueued = await _enqueueNewPhotos(queue, id);
+      if (notQueued > 0) {
+        warnings.add("$notQueued ta rasm navbatga qöyilmadi.");
+      }
       if (_imagesToDelete.isNotEmpty ||
+          replaced ||
           dealFilePath != null ||
           resolutionFilePath != null ||
           comment.isNotEmpty) {
@@ -1705,17 +1724,39 @@ class EditVM extends ChangeNotifier with SubAreaForm {
             "tiklangaç qayta kiriting.");
       }
     } else {
-      var failedDeletes = 0;
-      for (final imageId in _imagesToDelete) {
-        final result = await _appRepositoryImpl.deletePlantationImage(
-            plantationId: id, imageId: imageId);
-        // 404 «Изображение не найдено»: фото к этому моменту уже удалено на
-        // бэке (видно в логах сервера) — не пугаем «rasm öçirilmadi».
-        if (result != "success" && result != "not_found") failedDeletes++;
-      }
+      final photos = await syncPhotos(
+        deletes: List.of(_imagesToDelete),
+        uploads: [for (final p in _newPhotos) (p.file.path, p.replaces)],
+        upload: (path) async {
+          final resp = await _appRepositoryImpl.postPlantationImage(
+              id: id, filePath: path);
+          final ok = resp.statusCode == 200 || resp.statusCode == 201;
+          if (!ok) debugPrint('[edit] photo upload failed: ${resp.data}');
+          return ok;
+        },
+        delete: (imageId) async {
+          final result = await _appRepositoryImpl.deletePlantationImage(
+              plantationId: id, imageId: imageId);
+          // 404 «Изображение не найдено»: фото к этому моменту уже удалено
+          // на бэке — не пугаем «rasm öçirilmadi».
+          return result == "success" || result == "not_found";
+        },
+        onUploading: (k) {
+          _uploadingIndex = images.length + k;
+          notifyListeners();
+        },
+      );
+      _uploadingIndex = null;
       _imagesToDelete.clear();
-      if (failedDeletes > 0) {
-        warnings.add("$failedDeletes ta rasm öçirilmadi.");
+      _newPhotos.clear();
+      if (photos.failedUploads > 0) {
+        warnings.add("${photos.failedUploads} ta rasm yuklanmadi.");
+      }
+      if (photos.lost > 0) {
+        warnings.add("${photos.lost} ta rasm yuklanmadi, eskisi öçirildi.");
+      }
+      if (photos.failedDeletes > 0) {
+        warnings.add("${photos.failedDeletes} ta rasm öçirilmadi.");
       }
       if (!await _uploadDocFile(id, isDeal: true)) {
         warnings.add("Şartnoma fayli yuklanmadi.");
@@ -1770,22 +1811,12 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         await AppStorage.$readBool(key: StorageKey.isSpecialUser) ?? false;
   }
 
-  /// Выбор фото для слота [cardId]. [replaceIndex] — «O'zgartirish» у уже
-  /// загруженного фото: новое грузится сразу, старое помечается на удаление
-  /// и удаляется при сохранении (после GPS-проверки).
+  /// Выбор фото для слота. [replaceIndex] — «Boşqa rasmga almaştiriş»:
+  /// прежнее фото помечается на удаление. До «Saqlaş» фото только на
+  /// телефоне: выход без сохранения ничего на сервере не меняет.
   Future<void> showImagePicker(BuildContext context, int cardId,
       {int? replaceIndex}) async {
     await loadUserInfo();
-    if (!context.mounted) return;
-
-    // Офлайн-очередь умеет только добавлять снимки, поэтому замена — онлайн.
-    if (replaceIndex != null && !await NetworkUtils.hasInternetConnection()) {
-      if (context.mounted) {
-        AppSnackBar.warning(context,
-            message: "Rasmni almaştiriş uçun internet kerak");
-      }
-      return;
-    }
     if (!context.mounted) return;
 
     // Галерея — только для специальных пользователей; остальным сразу камера.
@@ -1816,34 +1847,38 @@ class EditVM extends ChangeNotifier with SubAreaForm {
           );
     if (source == null || !context.mounted) return;
 
-    final oldImageId = replaceIndex != null && replaceIndex < imageIds.length
-        ? imageIds[replaceIndex]
-        : null;
-    final result =
-        await pickImage(cardId: cardId, source: source, context: context);
-    if (result == null) return;
-    var (message, type) = result;
-    if (type == AppBannerType.success && oldImageId != null) {
-      _markImageForDeletion(oldImageId);
-      message = "Rasm almaştirildi. Eskisi saqlaşda öçiriladi";
-    }
-    if (context.mounted) {
-      AppSnackBar.show(context, message: message, type: type);
+    final result = await _pickPhoto(source, replaceIndex);
+    if (result != null && context.mounted) {
+      AppSnackBar.show(context, message: result.$1, type: result.$2);
     }
   }
 
-  /// Основной метод для загрузки изображения (используется после выбора source).
-  /// Возвращает текст и тип тоста; null — пользователь ничего не выбрал.
-  Future<(String, AppBannerType)?> pickImage({
-    required int cardId,
-    required ImageSource source,
-    BuildContext? context,
-  }) async {
+  /// Текст и тип тоста; null — пользователь ничего не выбрал.
+  Future<(String, AppBannerType)?> _pickPhoto(
+      ImageSource source, int? replaceIndex) async {
     if (_isPickerActive) return null;
     _isPickerActive = true;
     try {
-      return await _pickImageImpl(
-          cardId: cardId, source: source, context: context);
+      final XFile? picked = await _picker.pickImage(
+        source: source,
+        imageQuality: 70,
+        maxWidth: 1920,
+        maxHeight: 1920,
+      );
+      if (picked == null) return null;
+      if (!Utils.isValidImageFormat(picked.path)) {
+        return (
+          "Faqat JPEG yoki JPG formatidagi rasmlar qabul qilinadi",
+          AppBannerType.error
+        );
+      }
+      addLocalPhoto(File(picked.path), replaceIndex: replaceIndex);
+      return (
+        replaceIndex == null
+            ? "Rasm saqlaş tugmasi bosilganda yuboriladi"
+            : "Rasm almaştirildi. Saqlaş tugmasi bosilganda yuboriladi",
+        AppBannerType.success
+      );
     } catch (e) {
       debugPrint('[edit] pickImage failed: $e');
       return ("Rasmni olib bölmadi", AppBannerType.error);
@@ -1852,86 +1887,88 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     }
   }
 
-  Future<(String, AppBannerType)?> _pickImageImpl({
-    required int cardId,
-    required ImageSource source,
-    BuildContext? context,
-  }) async {
-    // Контейнер берём до await: к концу съёмки контекст может уйти.
-    final container = context != null && context.mounted
-        ? ProviderScope.containerOf(context, listen: false)
-        : null;
-    final XFile? pickedFile = await _picker.pickImage(
-      source: source,
-      imageQuality: 70,
-      maxWidth: 1920,
-      maxHeight: 1920,
-    );
-    if (pickedFile == null) return null;
-
-    // Валидация формата изображения
-    if (!Utils.isValidImageFormat(pickedFile.path)) {
-      return (
-        "Faqat JPEG yoki JPG formatidagi rasmlar qabul qilinadi",
-        AppBannerType.error
-      );
-    }
-    final int plantationId = plantationModel.id!;
-
-    // Нет сети — копируем в стабильную директорию и кладём отдельной лёгкой
-    // записью в офлайн-очередь; в форме фото видно с пометкой «navbatda».
-    final isOnline = await NetworkUtils.hasInternetConnection();
-    if (!isOnline) {
-      if (container == null) {
-        return ("Rasmni saqlab bölmadi", AppBannerType.error);
+  /// Новое фото в слот после серверных; [replaceIndex] — какое заменяет.
+  /// Заменяемое серверное фото скрывается, но удалится только после
+  /// загрузки замены.
+  @visibleForTesting
+  void addLocalPhoto(File file, {int? replaceIndex}) {
+    int? replaces;
+    if (replaceIndex != null && replaceIndex < images.length) {
+      if (replaceIndex < imageIds.length) {
+        replaces = imageIds.removeAt(replaceIndex);
+        images.removeAt(replaceIndex);
       }
+    } else if (replaceIndex != null) {
+      final k = replaceIndex - images.length;
+      // Замена замены — наследует, какое серверное фото заменяет.
+      if (k < _newPhotos.length) replaces = _newPhotos.removeAt(k).replaces;
+    }
+    _newPhotos.add((file: file, replaces: replaces));
+    notifyListeners();
+  }
+
+  /// Порядок отправки фото по «Saqlaş». Бэк не делает это одной операцией
+  /// и проверяет лимит фото на загрузке (docs/backend-requests/
+  /// 2026-12-17-atomic-mobile-update.md), поэтому: простые удаления — первыми,
+  /// освобождают места; замена удаляет старое только после загрузки нового;
+  /// не загрузилось — удаляем старое (вдруг лимит) и пробуем ещё раз.
+  /// ponytail: уйдёт, когда бэк примет фото в mobile-update одной транзакцией.
+  @visibleForTesting
+  static Future<PhotoSyncResult> syncPhotos({
+    required List<int> deletes,
+    required List<(String, int?)> uploads,
+    required Future<bool> Function(String path) upload,
+    required Future<bool> Function(int imageId) delete,
+    void Function(int index)? onUploading,
+  }) async {
+    var failedUploads = 0, lost = 0, failedDeletes = 0;
+    for (final imageId in deletes) {
+      if (!await delete(imageId)) failedDeletes++;
+    }
+    for (var k = 0; k < uploads.length; k++) {
+      final (path, replaces) = uploads[k];
+      onUploading?.call(k);
+      if (await upload(path)) {
+        if (replaces != null && !await delete(replaces)) failedDeletes++;
+        continue;
+      }
+      if (replaces == null) {
+        failedUploads++;
+        continue;
+      }
+      // Старое не удалилось — оно остаётся, новое не загружено.
+      if (!await delete(replaces)) {
+        failedUploads++;
+        continue;
+      }
+      if (!await upload(path)) lost++;
+    }
+    return (
+      failedUploads: failedUploads,
+      lost: lost,
+      failedDeletes: failedDeletes,
+    );
+  }
+
+  /// Сохранение ушло в офлайн-очередь — новые фото туда же, своими
+  /// записями. Возвращает число неудач.
+  Future<int> _enqueueNewPhotos(UploadQueueService queue, int id) async {
+    var failed = 0;
+    for (final photo in _newPhotos) {
       try {
-        final destPath = await UploadQueueStore.instance
-            .copyToStableDir(pickedFile.path, prefix: 'edit_${cardId}_');
-        await container.read(uploadQueueServiceProvider).enqueuePhotoOnly(
-              plantationId: plantationId,
-              farmerId: 0,
-              displayLabel: AppStrings.plantationTitle(plantationId),
-              imagePath: destPath,
-              cardId: cardId,
-            );
-        _imageFiles[cardId] = File(destPath);
-        _pendingOfflineImageCardIds.add(cardId);
-        notifyListeners();
-        return (
-          "Tarmoq yöq — rasm navbatga qöyildi, ulaniş tiklanganda yuboriladi",
-          AppBannerType.warning
+        await queue.enqueuePhotoOnly(
+          plantationId: id,
+          farmerId: 0,
+          displayLabel: AppStrings.plantationTitle(id),
+          imagePath: photo.file.path,
         );
       } catch (e) {
         debugPrint('[edit] offline photo enqueue failed: $e');
-        return ("Rasmni saqlab bölmadi", AppBannerType.error);
+        failed++;
       }
     }
-
-    // Set loader state for this slot
-    _uploadingIndex = cardId;
-    _isUploadingImage = true;
-    // Put temporary preview
-    _imageFiles[cardId] = File(pickedFile.path);
-    notifyListeners();
-
-    try {
-      final resp = await _appRepositoryImpl.postPlantationImage(
-          id: plantationId, filePath: pickedFile.path);
-      if (resp.statusCode == 200 || resp.statusCode == 201) {
-        // Refresh images and ids
-        await refreshDetailImages();
-        return ("Rasm yuklandi", AppBannerType.success);
-      }
-      debugPrint('[edit] photo upload failed: ${resp.data}');
-      return ("Rasm yuklanmadi. Qayta urinib köring", AppBannerType.error);
-    } finally {
-      // Clear temp and loader
-      _imageFiles.remove(cardId);
-      _uploadingIndex = null;
-      _isUploadingImage = false;
-      notifyListeners();
-    }
+    _newPhotos.clear();
+    return failed;
   }
 
   // ===== deal_file / resolution_file (PDF) =====
@@ -2641,25 +2678,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   // ======== Image helpers used by UI ========
   List<String> get existingImages => images;
 
-  /// Обновляет фото после загрузки нового снимка.
-  Future<void> refreshDetailImages() async {
-    try {
-      final id = plantationModel.id;
-      if (id == null) return;
-      final data = await _appRepositoryImpl.getPlantationDetail(id: id);
-      if (data == null) {
-        debugPrint('❌ EditVM.refreshDetailImages: detail returned null');
-        return;
-      }
-      final decoded = jsonDecode(data);
-      applyImages(EditPlantationModel.fromJson(decoded), decoded);
-      notifyListeners();
-    } catch (e) {
-      // Не ошибка формы: остаётся прежний список фото.
-      debugPrint('❌ EditVM.refreshDetailImages: $e');
-    }
-  }
-
   @visibleForTesting
   void applyImages(EditPlantationModel model, Object? decoded) {
     images = model.images ?? images;
@@ -2670,20 +2688,22 @@ class EditVM extends ChangeNotifier with SubAreaForm {
           if (e is Map<String, dynamic> && e['id'] is int) e['id'] as int
       ];
     }
-    // Помеченные на удаление ещё лежат на сервере — не показываем их.
-    if (_imagesToDelete.isNotEmpty && imageIds.length == images.length) {
-      for (var i = imageIds.length - 1; i >= 0; i--) {
-        if (_imagesToDelete.contains(imageIds[i])) {
-          imageIds.removeAt(i);
-          images.removeAt(i);
-        }
-      }
-    }
   }
 
   /// Помечает фото на удаление; на сервере оно удалится при сохранении.
   /// false — id фото неизвестен, удалить нельзя.
   bool removeExistingImage(int index) {
+    // Ещё не отправленное фото — просто убираем с телефона.
+    if (index >= images.length) {
+      final k = index - images.length;
+      if (k >= _newPhotos.length) return false;
+      // Убрали замену — заменяемое серверное фото пользователь уже не хотел.
+      if (_newPhotos.removeAt(k).replaces case final replaced?) {
+        _imagesToDelete.add(replaced);
+      }
+      notifyListeners();
+      return true;
+    }
     if (index >= imageIds.length) return false;
     _markImageForDeletion(imageIds[index]);
     return true;

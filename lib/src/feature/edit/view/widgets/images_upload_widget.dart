@@ -20,7 +20,6 @@ class EditImageUploadListWidget extends StatelessWidget {
   /// Помечает фото на удаление; false — удалить нельзя.
   final bool Function(int)? removeExistingImage;
   final bool Function(int)? isUploadingAt;
-  final bool Function(int)? isPendingOffline;
   final int itemCount; // Количество полей для отображения
 
   const EditImageUploadListWidget({
@@ -30,11 +29,12 @@ class EditImageUploadListWidget extends StatelessWidget {
     this.existingImages,
     this.removeExistingImage,
     this.isUploadingAt,
-    this.isPendingOffline,
     this.itemCount = 4, // По умолчанию 4 поля
   });
 
-  Future<void> _onExistingTap(BuildContext context, int index) async {
+  /// [local] — фото ещё не отправлено: удаляется сразу, без вопроса.
+  Future<void> _onExistingTap(BuildContext context, int index,
+      {bool local = false}) async {
     final action = await showModalBottomSheet<String>(
       showDragHandle: true,
       context: context,
@@ -64,6 +64,10 @@ class EditImageUploadListWidget extends StatelessWidget {
     if (action == 'edit') {
       await showImagePicker(context, index, replaceIndex: index);
     } else if (action == 'delete') {
+      if (local) {
+        removeExistingImage!(index);
+        return;
+      }
       final ok = await confirmEditAction(
         context,
         title: "Rasmni öçirasizmi?",
@@ -96,23 +100,24 @@ class EditImageUploadListWidget extends StatelessWidget {
               (existingImages != null && existingImages!.length > index)
                   ? existingImages![index]
                   : null;
-          final pending = isPendingOffline?.call(index) == true;
+          final uploading = isUploadingAt?.call(index) == true;
 
-          // Загружается, только что загружено или ждёт в очереди — действия
-          // нет: не кнопка, без ripple (TalkBack не обещает нажатие).
-          final VoidCallback? onTap = uploadedImage != null
+          // Отправляется — действия нет: не кнопка, без ripple (TalkBack не
+          // обещает нажатие).
+          final VoidCallback? onTap = uploading
               ? null
-              : networkImage != null
+              : uploadedImage != null || networkImage != null
                   ? (removeExistingImage == null
                       ? null
-                      : () => _onExistingTap(context, index))
+                      : () => _onExistingTap(context, index,
+                          local: uploadedImage != null))
                   : () => showImagePicker(context, index);
 
           return Padding(
             padding: const EdgeInsets.only(right: AppSpacing.md),
             child: Semantics(
               label: uploadedImage != null || networkImage != null
-                  ? "Rasm ${index + 1}${pending ? ', navbatda' : ''}"
+                  ? "Rasm ${index + 1}${uploadedImage != null ? ', saqlanmagan' : ''}"
                   : "Rasm ${index + 1}, böş",
               child: _SlotTap(
                 onTap: onTap,
@@ -189,18 +194,18 @@ class EditImageUploadListWidget extends StatelessWidget {
                             ],
                           ),
                         ),
-                      // Снято офлайн, ждёт отправки из очереди.
-                      if (pending)
+                      // Ещё не на сервере: уйдёт по «Saqlaş».
+                      if (uploadedImage != null && !uploading)
                         Positioned(
                           left: AppSpacing.sm,
                           bottom: AppSpacing.sm,
                           child: AppStatusChip(
-                            label: "Navbatda",
+                            label: "Saqlanmagan",
                             status: AppStatus.pending,
                           ),
                         ),
                       // Loader overlay
-                      if (isUploadingAt?.call(index) == true)
+                      if (uploading)
                         Positioned.fill(
                           child: Container(
                             decoration: BoxDecoration(
