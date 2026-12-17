@@ -22,9 +22,11 @@ import '../../../../core/widgets/search_bar_widget.dart';
 import '../../../../data/model/plantation/nearby_plantation_model.dart';
 import '../../../../data/repository/app_repository_impl.dart';
 import '../../../google_map/view/pages/create_map_page.dart';
+import '../../../google_map/vm/create_map_page_vm.dart';
 import '../../../home/view/widgets/home_ui.dart';
 import '../../../tasks/view/widgets/section_ui.dart';
 import '../../vm/nearby_vm.dart';
+import '../widgets/contour_drawing_layer.dart';
 import '../widgets/nearby_filter_sheet.dart';
 import '../widgets/nearby_plantation_card.dart';
 
@@ -40,8 +42,23 @@ class NearbyPage extends ConsumerStatefulWidget {
 }
 
 class _NearbyPageState extends ConsumerState<NearbyPage> {
-  /// «+» — рисование новой плантации на этой же странице, без перехода.
+  /// «+» — рисование новой плантации на этой же карте, без перехода.
   bool _drawing = false;
+  final _drawKey = GlobalKey<ContourDrawingLayerState>();
+
+  void _startDrawing(NearbyVm vm) {
+    if (vm.mapController == null) return;
+    setState(() {
+      vm.clearSelection();
+      _drawing = true;
+    });
+  }
+
+  void _stopDrawing() {
+    setState(() => _drawing = false);
+    // Пока рисовали, соседи «рядом» не грузились — догружаем, где стоим.
+    ref.read(nearbyVM).onCameraIdle();
+  }
 
   @override
   void initState() {
@@ -67,66 +84,104 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
   @override
   Widget build(BuildContext context) {
     final vm = ref.watch(nearbyVM);
+    // Рисование — на этой же карте: меняются шапка и слои, карта остаётся.
+    final drawVm = _drawing ? ref.watch(mapPageVM) : null;
     final c = context.colors;
 
-    // Режим рисования — прежний экран «Xarita» целиком: свои шапка,
-    // проверки GPS и наложения, «Keyingi» → фермер → форма.
-    if (_drawing) {
-      return CreateMapPage(onClose: () => setState(() => _drawing = false));
-    }
-
-    return Scaffold(
-      backgroundColor: c.background,
-      appBar: CustomAppBarWidget(
-        title: AppStrings.nearbyTitle,
-        canPop: true,
-        actions: [
-          IconButton(
-            tooltip: AppStrings.nearbyFilters,
-            color: c.accent,
-            onPressed: () => _openFilters(vm),
-            icon: Badge(
-              isLabelVisible: vm.filter.hasFilters,
-              smallSize: 8,
-              backgroundColor: c.accent,
-              child: const Icon(Icons.tune_rounded),
+    return PopScope(
+      canPop: !_drawing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _drawKey.currentState?.back();
+      },
+      child: Scaffold(
+        backgroundColor: c.background,
+        appBar: _drawing
+            ? CustomAppBarWidget(
+                title: AppStrings.nearbyNewArea,
+                canPop: true,
+                // maybePop — чтобы сработал PopScope с подтверждением.
+                onBackPressed: () => Navigator.of(context).maybePop(),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: FilledButton.icon(
+                      onPressed: () => _drawKey.currentState?.next(),
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                      label: const Text("Keyingi"),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : CustomAppBarWidget(
+                title: AppStrings.nearbyTitle,
+                canPop: true,
+                actions: [
+                  IconButton(
+                    tooltip: AppStrings.nearbyFilters,
+                    color: c.accent,
+                    onPressed: () => _openFilters(vm),
+                    icon: Badge(
+                      isLabelVisible: vm.filter.hasFilters,
+                      smallSize: 8,
+                      backgroundColor: c.accent,
+                      child: const Icon(Icons.tune_rounded),
+                    ),
+                  ),
+                ],
+              ),
+        // «+» — рисование на карте, поэтому только в режиме карты (в списке
+        // он закрывал «Xaritada»). Прячется под карточкой выбранной плантации.
+        floatingActionButton: _drawing || !vm.showMap || vm.selected != null
+            ? null
+            : FloatingActionButton(
+                heroTag: 'nearbyFab',
+                tooltip: AppStrings.buttonAdd,
+                onPressed: () => _startDrawing(vm),
+                child: const Icon(Icons.add_rounded, size: 28),
+              ),
+        body: Column(
+          children: [
+            // Скрыты, но на месте: иначе карта ниже пересоздалась бы.
+            Visibility(
+              visible: !_drawing,
+              maintainState: true,
+              child: SearchBarWidget(
+                placeholder: AppStrings.nearbySearchHint,
+                onSearchChanged: vm.setSearch,
+              ),
             ),
-          ),
-        ],
-      ),
-      // «+» — рисование на карте, поэтому только в режиме карты (в списке
-      // он закрывал «Xaritada»). Прячется под карточкой выбранной плантации.
-      floatingActionButton: !vm.showMap || vm.selected != null
-          ? null
-          : FloatingActionButton(
-              heroTag: 'nearbyFab',
-              tooltip: AppStrings.buttonAdd,
-              onPressed: () => setState(() {
-                vm.clearSelection();
-                vm.detachMap();
-                _drawing = true;
-              }),
-              child: const Icon(Icons.add_rounded, size: 28),
+            Visibility(visible: !_drawing, child: _TopBar(vm: vm)),
+            Expanded(
+              // IndexedStack держит карту живой: при возврате со списка
+              // камера и загруженные контуры остаются на месте.
+              child: IndexedStack(
+                index: _drawing || vm.showMap ? 0 : 1,
+                children: [
+                  _MapView(
+                    vm: vm,
+                    drawVm: drawVm,
+                    drawing: drawVm == null
+                        ? null
+                        : ContourDrawingLayer(
+                            key: _drawKey,
+                            controller: vm.mapController!,
+                            camera: vm.lastCamera,
+                            neighbours: vm.mapPlantations,
+                            onClose: _stopDrawing,
+                          ),
+                  ),
+                  _ListView(vm: vm),
+                ],
+              ),
             ),
-      body: Column(
-        children: [
-          SearchBarWidget(
-            placeholder: AppStrings.nearbySearchHint,
-            onSearchChanged: vm.setSearch,
-          ),
-          _TopBar(vm: vm),
-          Expanded(
-            // IndexedStack держит карту живой: при возврате со списка
-            // камера и загруженные контуры остаются на месте.
-            child: IndexedStack(
-              index: vm.showMap ? 0 : 1,
-              children: [
-                _MapView(vm: vm),
-                _ListView(vm: vm),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -232,7 +287,12 @@ class _TopBar extends StatelessWidget {
 class _MapView extends StatelessWidget {
   final NearbyVm vm;
 
-  const _MapView({required this.vm});
+  /// Рисование контура: его слои вместо плантаций «рядом», [drawing] —
+  /// прицел и кнопки поверх той же карты.
+  final CreateMapPageVm? drawVm;
+  final Widget? drawing;
+
+  const _MapView({required this.vm, this.drawVm, this.drawing});
 
   static const _clusterId = ClusterManagerId('nearby_cluster');
 
@@ -269,11 +329,19 @@ class _MapView extends StatelessWidget {
 
     final banner = _bannerText(vm);
     final selected = vm.selected;
+    final draw = drawVm;
+    final nearbyCluster = ClusterManager(
+      clusterManagerId: _clusterId,
+      onClusterTap: (cluster) => vm.mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(cluster.position, NearbyVm.polygonZoom),
+      ),
+    );
 
     return Stack(
       children: [
         GoogleMap(
-          // После рисования карта пересоздаётся — открываем там же.
+          // Карта одна на страницу (и для рисования); lastCamera — на случай
+          // пересоздания страницы.
           initialCameraPosition: vm.lastCamera ??
               const CameraPosition(
                 target: NearbyVm.fallbackCenter,
@@ -282,28 +350,33 @@ class _MapView extends StatelessWidget {
           // Как на остальных картах приложения: участки видны на снимке.
           mapType: MapType.satellite,
           onMapCreated: vm.onMapCreated,
-          onCameraMove: vm.onCameraMove,
-          onCameraIdle: vm.onCameraIdle,
-          onTap: (_) => vm.clearSelection(),
+          onCameraMove: (position) {
+            vm.onCameraMove(position);
+            draw?.onClusterCameraMove(position);
+          },
+          // Пока рисуют, грузятся соседи для проверки, а не плантации «рядом».
+          onCameraIdle: draw?.onCameraIdle ?? vm.onCameraIdle,
+          onTap: draw?.onTap ?? (_) => vm.clearSelection(),
           // Слой включаем после выдачи разрешения: плагин не перечитывает
-          // разрешение, пока флаг не изменится.
-          myLocationEnabled: vm.myLocation != null,
-          myLocationButtonEnabled: true,
+          // разрешение, пока флаг не изменится. При рисовании — своя стрелка.
+          myLocationEnabled: draw == null && vm.myLocation != null,
+          myLocationButtonEnabled: draw == null,
           zoomControlsEnabled: false,
           mapToolbarEnabled: false,
-          polygons: {...vm.regionBoundaries, ...polygons},
-          markers: markers,
-          clusterManagers: {
-            ClusterManager(
-              clusterManagerId: _clusterId,
-              onClusterTap: (cluster) => vm.mapController?.animateCamera(
-                CameraUpdate.newLatLngZoom(
-                    cluster.position, NearbyVm.polygonZoom),
-              ),
-            ),
-          },
+          polylines: draw?.polylines ?? const {},
+          polygons: draw == null
+              ? {...vm.regionBoundaries, ...polygons}
+              : {
+                  ...vm.regionBoundaries,
+                  if (draw.arePolygonsVisible) ...draw.nearbyPolygons,
+                  ...draw.polygons,
+                },
+          markers: draw?.markers ?? markers,
+          // Маркеры соседей при рисовании ссылаются на менеджер VM рисования.
+          clusterManagers: {nearbyCluster, ...?draw?.clusterManagers},
         ),
-        if (vm.isMapLoading)
+        if (drawing != null) drawing!,
+        if (draw == null && vm.isMapLoading)
           Positioned(
             top: 0,
             left: 0,
@@ -314,53 +387,54 @@ class _MapView extends StatelessWidget {
               backgroundColor: Colors.transparent,
             ),
           ),
-        if (banner != null)
+        if (draw == null && banner != null)
           Positioned(
             top: AppSpacing.ms,
             left: AppSpacing.screenPadding,
             right: 64, // не перекрывать нативную кнопку «моё местоположение»
             child: _MapBanner(text: banner),
           ),
-        Positioned(
-          left: AppSpacing.screenPadding,
-          right: AppSpacing.screenPadding,
-          bottom: AppSpacing.ms,
-          child: SafeArea(
-            top: false,
-            child: AnimatedSwitcher(
-              duration: AppMotion.of(context, AppMotion.normal),
-              child: selected == null
-                  ? const SizedBox.shrink()
-                  : Material(
-                      key: ValueKey(selected.id),
-                      color: c.surfaceVariant,
-                      elevation: 4,
-                      clipBehavior: Clip.antiAlias,
-                      borderRadius: BorderRadius.circular(AppRadii.card),
-                      child: NearbyPlantationCard(
-                        plantation: selected,
-                        actions: [
-                          if (vm.canOpenSelected)
-                            TextButton(
-                              onPressed: () => context.push(
-                                "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                                extra: selected.id,
+        if (draw == null)
+          Positioned(
+            left: AppSpacing.screenPadding,
+            right: AppSpacing.screenPadding,
+            bottom: AppSpacing.ms,
+            child: SafeArea(
+              top: false,
+              child: AnimatedSwitcher(
+                duration: AppMotion.of(context, AppMotion.normal),
+                child: selected == null
+                    ? const SizedBox.shrink()
+                    : Material(
+                        key: ValueKey(selected.id),
+                        color: c.surfaceVariant,
+                        elevation: 4,
+                        clipBehavior: Clip.antiAlias,
+                        borderRadius: BorderRadius.circular(AppRadii.card),
+                        child: NearbyPlantationCard(
+                          plantation: selected,
+                          actions: [
+                            if (vm.canOpenSelected)
+                              TextButton(
+                                onPressed: () => context.push(
+                                  "${AppRouteNames.home}${AppRouteNames.plantationView}",
+                                  extra: selected.id,
+                                ),
+                                child: const Text(AppStrings.nearbyDetails),
                               ),
-                              child: const Text(AppStrings.nearbyDetails),
+                            IconButton(
+                              tooltip: MaterialLocalizations.of(context)
+                                  .closeButtonTooltip,
+                              onPressed: vm.clearSelection,
+                              icon: Icon(Icons.close_rounded,
+                                  color: c.textSecondary),
                             ),
-                          IconButton(
-                            tooltip: MaterialLocalizations.of(context)
-                                .closeButtonTooltip,
-                            onPressed: vm.clearSelection,
-                            icon: Icon(Icons.close_rounded,
-                                color: c.textSecondary),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

@@ -18,14 +18,12 @@ void main() {
       initial: [LatLng(41.0002, 69.0002)],
     );
     // Контур и участок берут модель каждый из своего провайдера.
-    expect(CreateMapPage.vmProvider(null), same(mapPageVM));
-    expect(CreateMapPage.vmProvider(request), isNot(same(mapPageVM)));
+    expect(subAreaMapVM, isNot(same(mapPageVM)));
 
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final contourSub = container.listen(mapPageVM, (_, __) {});
-    final subSub =
-        container.listen(CreateMapPage.vmProvider(request), (_, __) {});
+    final subSub = container.listen(subAreaMapVM, (_, __) {});
     final contourVm = contourSub.read();
     contourVm.drawingPoints = [const LatLng(41.1, 69.1)];
 
@@ -131,5 +129,25 @@ void main() {
 
     vm.mergeNearby([np(7, 41.2)], 200);
     expect(vm.snapNeighbours.single.first.latitude, 41.2);
+  });
+
+  test('соседи с карты «рядом»: видны сразу, но точный запрос их заменяет', () {
+    final vm = CreateMapPageVm();
+    addTearDown(vm.dispose);
+    NearbyPlantation np(double lat) => NearbyPlantation(
+          id: 5,
+          status: 'approved',
+          coordinates: [(lat, 69.0), (lat, 69.001), (lat + 0.001, 69.001)],
+        );
+    // Как в attachMap: точность неизвестна.
+    vm.mergeNearby([np(41.0)], double.infinity);
+    expect(vm.userPlantations.single.id, 5);
+    expect(vm.snapNeighbours, isEmpty);
+
+    vm.mergeNearby([np(41.5)], 300);
+    expect(vm.snapNeighbours.single.first.latitude, 41.5);
+    // Повторный «засев» точный контур не затирает.
+    vm.mergeNearby([np(41.0)], double.infinity);
+    expect(vm.snapNeighbours.single.first.latitude, 41.5);
   });
 }

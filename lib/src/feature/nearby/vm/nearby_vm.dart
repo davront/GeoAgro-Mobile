@@ -171,9 +171,6 @@ class NearbyVm extends ChangeNotifier {
     if (lastCamera == null) _moveToMyLocation();
   }
 
-  /// Карта уходит с экрана (рисование) — старый контроллер мёртв.
-  void detachMap() => mapController = null;
-
   void onCameraMove(CameraPosition position) {
     lastCamera = position;
     final wasPolygons = showPolygons;

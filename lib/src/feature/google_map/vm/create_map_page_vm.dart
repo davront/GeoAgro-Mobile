@@ -372,6 +372,22 @@ class CreateMapPageVm extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
+  /// Контур рисуют на уже открытой карте «рядом»: своей карты нет. Камера —
+  /// где её оставили; соседи, уже показанные там, видны сразу (точность
+  /// неизвестна — для прилипания и проверки их перезагрузит [onMapCreated]).
+  void attachMap(
+    GoogleMapController controller, {
+    CameraPosition? camera,
+    Iterable<NearbyPlantation> neighbours = const [],
+  }) {
+    if (camera != null) {
+      _cameraTarget = camera.target;
+      _currentZoom = camera.zoom;
+    }
+    onMapCreated(controller);
+    mergeNearby(neighbours, double.infinity);
+  }
+
   /// Загружает границы района пользователя на основе его district_id
   Future<void> loadRegionBoundaries() async {
     final boundaries = await DistrictBoundaryService.loadForCurrentUser();
