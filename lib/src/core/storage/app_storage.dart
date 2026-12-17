@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:developer' as developer;
 
+import '../services/home_widget_service.dart';
 import 'draft_store.dart';
 
 enum StorageKey {
@@ -265,6 +266,9 @@ class AppStorage {
 
       // Черновики create/edit хранят комментарии и правки прошлого пользователя.
       await DraftStore.instance.clearAll();
+
+      // Виджет хранит данные отдельно (HomeWidgetPreferences).
+      await HomeWidgetService.clear();
     } catch (e) {
       developer.log('Error clearing all data: $e');
     }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Виджет на домашнем экране: те же токены, что в приложении
+     (design_system/tokens/colors.dart). Тёмная тема — values-night. -->
+<resources>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_ink">#1C1C1E</color>
+    <color name="widget_ink2">#3C3C43</color>
+    <color name="widget_ink3">#6E6E73</color>
+    <color name="widget_line">#E5E5EA</color>
+    <color name="widget_ok">#34C759</color>
+    <color name="widget_wait">#FF9500</color>
+    <color name="widget_bad">#FF3B30</color>
+    <color name="widget_bad_text">#C81E1E</color>
+    <color name="widget_btn">#0F7A36</color>
+    <color name="widget_btn_ink">#FFFFFF</color>
+</resources>

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../../localization/app_strings.dart';
@@ -31,6 +34,7 @@ import 'package:agro_employee_public/design_system/components/glass.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import '../../../../core/services/fcm_service.dart';
+import '../../../../core/services/home_widget_service.dart';
 import '../../../../core/setting/setup.dart' as app_setup;
 import '../../../../core/storage/draft_store.dart';
 import '../../../../data/model/plantation/new_plantation_model.dart';
@@ -59,6 +63,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   // Меню вкладки «Uy» живёт во внутреннем Scaffold, а таб-бар — во внешнем
   // и рисуется поверх него: пока меню открыто, таб-бар уводим вниз.
   bool _drawerOpen = false;
+  StreamSubscription<(String, Object?)>? _widgetLaunches;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
@@ -75,8 +81,19 @@ class _HomePageState extends ConsumerState<HomePage> {
       // Счётчик/список уведомлений обновляются при открытии главной и
       // страницы уведомлений (loadUnreadCount), без polling.
       _offerCreateDraft();
+      _refreshHomeWidget();
+      // Тап по виджету: и запуск приложения, и клики, пока оно открыто.
+      _widgetLaunches = HomeWidget.launches(HomeWidgetService.routeFor)
+          .listen((r) {
+        if (mounted) context.push(r.$1, extra: r.$2);
+      }, onError: (_) {});
     });
+    // Ушли из приложения — на домашнем экране свежие числа.
+    _lifecycle = AppLifecycleListener(onPause: _refreshHomeWidget);
   }
+
+  void _refreshHomeWidget() => HomeWidgetService.refresh(
+      queued: ref.read(uploadQueueServiceProvider).pendingCount);
 
   /// Пока открыта камера, Android может выгрузить приложение — после
   /// перезапуска юзер попадает сюда, а не в форму. Черновик формы
@@ -195,6 +212,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _widgetLaunches?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 
