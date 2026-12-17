@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Размер выбирает GeoAgroWidget по ширине/высоте ячейки: 2×2, 4×2, 4×4. -->
+<!-- Размер выбирает GeoAgroWidget по ширине/высоте ячейки: 2×2, 4×2, 4×4.
+     updatePeriodMillis — только перерисовка из сохранённых данных (подпись
+     «keça»), в сеть виджет не ходит. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="110dp"
     android:minHeight="110dp"
@@ -11,4 +13,4 @@
     android:widgetCategory="home_screen"
     android:initialLayout="@layout/widget_small"
     android:previewLayout="@layout/widget_wide"
-    android:updatePeriodMillis="0" />
+    android:updatePeriodMillis="1800000" />

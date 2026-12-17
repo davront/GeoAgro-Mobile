@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:developer';
 
 import 'package:home_widget/home_widget.dart';
-import 'package:intl/intl.dart';
 
 import '../../../localization/app_strings.dart';
 import '../../data/model/plantation/plantations_list_model.dart';
@@ -19,13 +18,20 @@ import '../setting/setup.dart';
 abstract final class HomeWidgetService {
   static const _provider = 'uz.geoagro.mobile.GeoAgroWidget';
 
+  /// Растёт при каждом clear(): ответ refresh, начатого до выхода, отбрасывается.
+  static int _session = 0;
+
   /// Сеть недоступна — старые числа остаются, обновляется только очередь.
   static Future<void> refresh({required int queued}) async {
     try {
       if (accessToken == null) return await clear();
+      final session = _session;
       await HomeWidget.saveWidgetData('queued', queued);
       final pages = await Future.wait(
           ['rejected', 'pending', 'approved'].map(_firstPage));
+      // Пока шли запросы, вышли из аккаунта (clear() сменил сессию): не
+      // возвращаем в виджет плантации прошлого пользователя.
+      if (session != _session) return;
       if (pages.every((p) => p != null)) {
         final [rejected!, pending!, approved!] = pages;
         await HomeWidget.saveWidgetData('signed_in', true);
@@ -34,8 +40,10 @@ abstract final class HomeWidgetService {
         await HomeWidget.saveWidgetData('approved', approved.count ?? 0);
         await HomeWidget.saveWidgetData(
             'rows', jsonEncode(rejectedRows(rejected.results ?? [])));
+        // Время, а не готовая строка: виджет сам пишет «keça»/дату,
+        // когда данные устарели (GeoAgroWidget.updatedLabel).
         await HomeWidget.saveWidgetData(
-            'updated', DateFormat('HH:mm').format(DateTime.now()));
+            'updated_at', DateTime.now().millisecondsSinceEpoch);
       }
       await HomeWidget.updateWidget(qualifiedAndroidName: _provider);
     } catch (e) {
@@ -45,8 +53,9 @@ abstract final class HomeWidgetService {
 
   /// После выхода на домашнем экране не остаётся чужих плантаций.
   static Future<void> clear() async {
+    _session++;
     try {
-      for (final key in ['rejected', 'pending', 'approved', 'rows', 'updated']) {
+      for (final key in ['rejected', 'pending', 'approved', 'rows', 'updated_at']) {
         await HomeWidget.saveWidgetData(key, null);
       }
       await HomeWidget.saveWidgetData('queued', 0);

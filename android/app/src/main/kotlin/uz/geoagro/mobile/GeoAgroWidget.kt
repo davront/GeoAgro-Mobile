@@ -11,6 +11,9 @@ import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
 import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 /**
  * Виджет «мои плантации» на домашнем экране. Данные кладёт приложение
@@ -71,7 +74,7 @@ class GeoAgroWidget : HomeWidgetProvider() {
         val pending = data.getInt("pending", 0)
         val approved = data.getInt("approved", 0)
         val queued = data.getInt("queued", 0)
-        v.setTextViewText(R.id.updated, data.getString("updated", ""))
+        v.setTextViewText(R.id.updated, updatedLabel(data.getLong("updated_at", 0)))
         v.setTextViewText(R.id.rejected_count, "$rejected")
         v.setOnClickPendingIntent(R.id.rejected, open(context, "rejected"))
 
@@ -127,6 +130,32 @@ class GeoAgroWidget : HomeWidgetProvider() {
         }
         v.setViewVisibility(R.id.rows_empty, if (rows.length() == 0) View.VISIBLE else View.GONE)
     }
+
+    /**
+     * Когда загружены числа: «14:05» сегодня, «keça 14:05» вчера, «15.12»
+     * раньше — чтобы вчерашние данные не выглядели сегодняшними.
+     * Перерисовка раз в 30 мин (updatePeriodMillis) меняет подпись сама.
+     */
+    private fun updatedLabel(at: Long): String {
+        if (at <= 0) return ""
+        val then = Calendar.getInstance().apply { timeInMillis = at }
+        val days = startOfDay(Calendar.getInstance()).daysTo(startOfDay(then.clone() as Calendar))
+        val time = SimpleDateFormat("HH:mm", Locale.ROOT).format(then.time)
+        return when (days) {
+            0 -> time
+            1 -> "keça $time"
+            else -> SimpleDateFormat("dd.MM", Locale.ROOT).format(then.time)
+        }
+    }
+
+    private fun startOfDay(c: Calendar) = c.apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+
+    // Округление гасит час перевода часов.
+    private fun Calendar.daysTo(earlier: Calendar) =
+        Math.round((timeInMillis - earlier.timeInMillis) / 86_400_000.0).toInt()
 
     private fun open(context: Context, path: String) =
         HomeWidgetLaunchIntent.getActivity(
