@@ -65,6 +65,58 @@ void main() {
       expect(toEdge(s, neighbour), closeTo(0.01, 0.005));
     });
 
+    test('за контуром далеко от линии — на линию, 1 см внутри', () {
+      final s = snap(_p(30, 125));
+      expect(inside(s, contour), isTrue);
+      expect(toEdge(s, contour), closeTo(0.01, 0.005));
+      expect(
+          GeoUtils.haversineMeters(s.latitude, s.longitude,
+              _p(30, 100).latitude, _p(30, 100).longitude),
+          lessThan(0.05));
+    });
+
+    test('за углом контура далеко — ровно угол', () {
+      expect(snap(_p(130, 130)), contour[2]);
+    });
+
+    test('точка внутри соседа — на его границу, 1 см снаружи', () {
+      final s = snap(_p(62, 25));
+      expect(inside(s, neighbour), isFalse);
+      expect(inside(s, contour), isTrue);
+      expect(toEdge(s, neighbour), closeTo(0.01, 0.005));
+    });
+
+    test('за контуром у соседа, что доходит до края, — не внутрь соседа', () {
+      final edgeZone = _square(60, 50, 40); // x 60..100 — до края контура
+      final s =
+          snapSubAreaPoint(_p(120, 70), contour: contour, others: [edgeZone]);
+      // Общий угол соседа и контура — касание, бэк его пропускает.
+      expect(s == edgeZone[1] || s == edgeZone[2], isTrue,
+          reason: '$s не угол соседа');
+    });
+
+    test('точки за контуром и внутри соседа у края — участок проходит проверку',
+        () {
+      final edgeZone = _square(60, 50, 40);
+      LatLng snapZ(LatLng p) =>
+          snapSubAreaPoint(p, contour: contour, others: [edgeZone]);
+      final area = [
+        snapZ(_p(70, 20)),
+        snapZ(_p(120, 20)), // за контуром
+        snapZ(_p(120, 70)), // за контуром напротив соседа
+        snapZ(_p(70, 60)), // внутри соседа
+      ];
+      expect(
+          validateSubArea(
+            area: area,
+            contour: contour,
+            exclusiveOthers: [edgeZone],
+            otherAreasHa: polygonAreaHa(edgeZone),
+            contourHa: polygonAreaHa(contour),
+          ),
+          isNull);
+    });
+
     test('далеко от линий и углов — без изменений', () {
       final far = _p(20, 60);
       expect(snap(far), far);

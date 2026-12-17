@@ -174,7 +174,94 @@ bool isInsideContour(List<LatLng> area, List<LatLng> contour) {
 /// 2. к линии контура или соседа — на неё со сдвигом [offsetMeters] внутрь
 ///    контура и наружу от соседа: вычисленная точка из-за округления может
 ///    оказаться на миллиметр за линией, а бэк допусков не даёт.
+///
+/// Точка за контуром встаёт на ближайшую его точку при любом расстоянии:
+/// участок не выходит за плантацию. Точка внутри другого участка — на
+/// ближайшее место его границы снаружи (или на общий угол).
 LatLng snapSubAreaPoint(
+  LatLng p, {
+  required List<LatLng> contour,
+  required List<List<LatLng>> others,
+  double radiusMeters = 3,
+  double offsetMeters = 0.01,
+}) {
+  final snapped = _snapToLines(p,
+      contour: contour,
+      others: others,
+      radiusMeters: radiusMeters,
+      offsetMeters: offsetMeters);
+  return _allowed(snapped, contour, others)
+      ? snapped
+      : _nearestAllowed(p, contour, others, offsetMeters) ?? snapped;
+}
+
+/// Миллиметр: точка на линии — касание, не выход и не наложение.
+const _touchMeters = 0.001;
+
+double _edgeDistance(LatLng q, List<LatLng> poly) =>
+    GeoUtils.nearestPointOnPolygonEdge(q.latitude, q.longitude,
+        [for (final v in poly) (v.latitude, v.longitude)]).$2;
+
+bool _inPolygon(LatLng q, List<LatLng> poly) => GeoUtils.isPointInPolygon(
+    q.latitude, q.longitude, [for (final v in poly) (v.latitude, v.longitude)]);
+
+/// Внутри контура (или на нём) и не внутри другого участка.
+bool _allowed(LatLng q, List<LatLng> contour, List<List<LatLng>> others) {
+  if (contour.length >= 3 &&
+      !_inPolygon(q, contour) &&
+      _edgeDistance(q, contour) > _touchMeters) {
+    return false;
+  }
+  for (final o in others) {
+    if (o.length >= 3 &&
+        _inPolygon(q, o) &&
+        _edgeDistance(q, o) > _touchMeters) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Ближайшая к [p] допустимая точка на линиях контура и участков: их углы
+/// как есть или проекция со сдвигом [offsetMeters] в свободную сторону.
+/// ponytail: перебор всех сторон — участков единицы, точек десятки.
+LatLng? _nearestAllowed(LatLng p, List<LatLng> contour,
+    List<List<LatLng>> others, double offsetMeters) {
+  final origin = p;
+  final pm = _toMeters(p, origin);
+  LatLng? best;
+  var bestDist = double.infinity;
+  void consider(LatLng q, double d) {
+    if (d < bestDist && _allowed(q, contour, others)) {
+      best = q;
+      bestDist = d;
+    }
+  }
+
+  for (final poly in [contour, ...others]) {
+    if (poly.length < 2) continue;
+    final m = [for (final q in poly) _toMeters(q, origin)];
+    for (var i = 0; i < m.length; i++) {
+      consider(poly[i], m[i].distance);
+      final a = m[i], b = m[(i + 1) % m.length];
+      final ab = b - a;
+      final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+      if (len2 == 0) continue;
+      final t =
+          (((pm - a).dx * ab.dx + (pm - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
+      // Конец стороны — это вершина, она уже учтена как есть.
+      if (t == 0 || t == 1) continue;
+      final proj = a + ab * t;
+      final n = Offset(-ab.dy, ab.dx) / ab.distance;
+      for (final o in [proj + n * offsetMeters, proj - n * offsetMeters]) {
+        consider(_fromMeters(o, origin), o.distance);
+      }
+    }
+  }
+  return best;
+}
+
+LatLng _snapToLines(
   LatLng p, {
   required List<LatLng> contour,
   required List<List<LatLng>> others,
@@ -193,13 +280,19 @@ LatLng snapSubAreaPoint(
   }
   if (corner != null) return corner;
 
+  final outside = contour.length >= 3 &&
+      !GeoUtils.isPointInPolygon(p.latitude, p.longitude,
+          [for (final q in contour) (q.latitude, q.longitude)]);
   final origin = p;
   final pm = _toMeters(p, origin);
   Offset? best;
-  var bestDist = radiusMeters;
+  LatLng? bestVertex; // вершина контура как есть, без пересчёта
+  var bestDist = outside ? double.infinity : radiusMeters;
   for (final (poly, inward) in [
     (contour, true),
-    for (final o in others) (o, false),
+    // Снаружи — только контур: линия соседа не вернула бы точку внутрь.
+    if (!outside)
+      for (final o in others) (o, false),
   ]) {
     if (poly.length < 2) continue;
     final m = [for (final q in poly) _toMeters(q, origin)];
@@ -213,6 +306,14 @@ LatLng snapSubAreaPoint(
       final proj = a + ab * t;
       final d = (pm - proj).distance;
       if (d > bestDist) continue;
+      // Ближе всего угол контура — в него: сдвиг вдоль одной стороны мог бы
+      // остаться за соседней.
+      if (outside && (t == 0 || t == 1)) {
+        bestVertex = poly[t == 0 ? i : (i + 1) % poly.length];
+        best = null;
+        bestDist = d;
+        continue;
+      }
       // Сдвиг по нормали в сторону, где точка внутри контура / вне соседа.
       final n = Offset(-ab.dy, ab.dx) / ab.distance;
       final coords = [for (final q in poly) (q.latitude, q.longitude)];
@@ -224,9 +325,11 @@ LatLng snapSubAreaPoint(
       final plus = proj + n * offsetMeters;
       final wanted = inPoly(plus) == inward;
       best = wanted ? plus : proj - n * offsetMeters;
+      bestVertex = null;
       bestDist = d;
     }
   }
+  if (bestVertex != null) return bestVertex;
   return best == null ? p : _fromMeters(best, origin);
 }
 
