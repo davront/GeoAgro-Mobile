@@ -4,7 +4,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import '../map_colors.dart';
-import '../../../data/model/plantation/forme_map_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/services/district_boundary_service.dart';
 import '../../../core/utils/geo_utils.dart';
@@ -228,11 +227,8 @@ class PlantationMapViewVm extends ChangeNotifier {
       if (_isDisposed) return;
 
       if (!loaded) {
-        final fallbackLoaded = await _loadFromUserMap();
-        if (_isDisposed) return;
-
         // Контур из детали уже на карте — ошибку соседей не показываем.
-        if (!fallbackLoaded && currentPlantation == null) {
+        if (currentPlantation == null) {
           // null от репозитория — запрос упал (сеть/сервер), а не «нет данных».
           errorMessage = _requestFailed
               ? "Xaritani yuklab bölmadi. Internetni tekşiring"
@@ -282,40 +278,6 @@ class PlantationMapViewVm extends ChangeNotifier {
         "[PlantationMapViewVm] Related map loaded. Total: ${relatedPlantations.length}. Current: ${currentPlantation?.id}");
     debugPrint(
         "[PlantationMapViewVm] Current plantation coordinates: ${currentPlantation?.coordinates.length ?? 0}");
-
-    _drawPlantationsOnMap();
-    _centerMapOnCurrentPlantation();
-    return true;
-  }
-
-  Future<bool> _loadFromUserMap() async {
-    debugPrint(
-        "[PlantationMapViewVm] Fallback to user plantations map for $plantationId");
-    final response = await _repo.getUserPlantationsForMap();
-    if (response == null) {
-      _requestFailed = true;
-      return false;
-    }
-
-    final plantations = formeMapModelFromJson(response);
-    if (plantations.isEmpty) return false;
-
-    FormeMapPlantation? current;
-    for (final plantation in plantations) {
-      if (plantation.id == plantationId) {
-        current = plantation;
-        break;
-      }
-    }
-
-    if (current == null) return false;
-
-    relatedPlantations =
-        plantations.map((p) => RelatedPlantation.fromFormeMap(p)).toList();
-    currentPlantation = RelatedPlantation.fromFormeMap(current);
-
-    debugPrint(
-        "[PlantationMapViewVm] Fallback map loaded. Current plantation id: ${currentPlantation?.id}");
 
     _drawPlantationsOnMap();
     _centerMapOnCurrentPlantation();
@@ -536,28 +498,6 @@ class RelatedPlantation {
           .toList(),
       fertilityScore: (json['fertility_score'] as num?)?.toDouble(),
       totalArea: (json['total_area'] as num?)?.toDouble(),
-    );
-  }
-
-  factory RelatedPlantation.fromFormeMap(FormeMapPlantation plantation) {
-    return RelatedPlantation(
-      id: plantation.id,
-      name: plantation.farmerName,
-      isChecked: plantation.isChecked,
-      isRejected: false,
-      coordinates: plantation.coordinates
-          .asMap()
-          .entries
-          .map(
-            (entry) => PlantationCoordinate(
-              id: entry.key,
-              latitude: entry.value.latitude,
-              longitude: entry.value.longitude,
-            ),
-          )
-          .toList(),
-      fertilityScore: null,
-      totalArea: plantation.totalArea,
     );
   }
 }

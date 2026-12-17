@@ -229,28 +229,6 @@ class AppRepositoryImpl implements AppRepo {
   }
 
   /// Get user plantations for map display
-  @override
-  Future<String?> getUserPlantationsForMap() async {
-    try {
-      // Используем endpoint для получения плантаций пользователя с координатами
-      final data = await ApiService.get(
-          ApiConst.apiPlantationsFormeMap, ApiParams.emptyParams());
-
-      return data;
-    } on DioException catch (e) {
-      debugPrint(
-          "Server error in getUserPlantationsForMap: ${e.response?.statusCode} - ${e.response?.data ?? e.message}");
-      _recordError(e);
-      if (e.response?.statusCode == 401) {
-        debugPrint("Authentication error - token may be expired");
-      }
-    } catch (e) {
-      debugPrint("Unexpected error in getUserPlantationsForMap: $e");
-      _recordError(e);
-    }
-    return null;
-  }
-
   // ===== Nearby (GA-33) =====
   // ApiService.get отдаёт null на любой не-200 (400 за параметры, 429 за
   // лимит) — экран показывает общую ошибку и повторяет на следующем действии.

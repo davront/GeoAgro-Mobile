@@ -21,7 +21,6 @@ import '../../feature/detail_page/view/pages/detail_page.dart';
 import '../../data/model/plantation/new_plantation_model.dart';
 import '../../feature/fermers/view/pages/fermer_create_page.dart';
 import '../../feature/fermers/view/pages/fermer_edit_page.dart';
-import '../../feature/google_map/view/pages/create_map_page.dart';
 import '../../feature/google_map/view/pages/plantation_map_view_page.dart';
 import '../../feature/nearby/view/pages/nearby_page.dart';
 import '../../feature/fermers/view/pages/farmers_statistics_page.dart';
@@ -206,6 +205,25 @@ final class RouterConfigService {
               state,
               const NearbyPage(),
             ),
+            routes: [
+              // Форма плантации после контура и выбора фермера.
+              GoRoute(
+                path: AppRouteNames.detailPage,
+                // Страница кастит farmerId и coordinates без проверки.
+                redirect: (context, state) => switch (state.extra) {
+                  <String, dynamic>{
+                    'farmerId': int _,
+                    'coordinates': List<Coordinate> _,
+                  } =>
+                    null,
+                  _ => AppRouteNames.home,
+                },
+                pageBuilder: (context, state) => customEachTransitionAnimation(
+                    context,
+                    state,
+                    DetailPage(model: state.extra as Map<String, dynamic>)),
+              ),
+            ],
           ),
           // Recheck (Rejected) Plantations Page
           GoRoute(
@@ -226,8 +244,11 @@ final class RouterConfigService {
           // Farmer List Page
           GoRoute(
             path: AppRouteNames.farmers,
-            pageBuilder: (context, state) =>
-                customEachTransitionAnimation(context, state, FermersPage()),
+            pageBuilder: (context, state) => customEachTransitionAnimation(
+                context,
+                state,
+                // extra == true — выбор фермера для нарисованного контура.
+                FermersPage(pickMode: state.extra == true)),
             routes: [
               // Create Farmer page
               GoRoute(
@@ -278,41 +299,6 @@ final class RouterConfigService {
                 path: AppRouteNames.devices,
                 pageBuilder: (context, state) => customEachTransitionAnimation(
                     context, state, const DevicesPage()),
-              ),
-
-              // Google Map
-              GoRoute(
-                path: AppRouteNames.googleMaps,
-                // Redirect родителя срабатывает и для detailPage (тот же
-                // extra-Map) — дочерний маршрут проверяет свой extra сам.
-                redirect: (context, state) =>
-                    state.uri.path != state.matchedLocation
-                        ? null
-                        : _requireIntExtra(context, state),
-                pageBuilder: (context, state) => customEachTransitionAnimation(
-                    context,
-                    state,
-                    CreateMapPage(farmerId: state.extra as int)),
-                routes: [
-                  GoRoute(
-                    path: AppRouteNames.detailPage,
-                    // Страница кастит farmerId и coordinates без проверки.
-                    redirect: (context, state) => switch (state.extra) {
-                      <String, dynamic>{
-                        'farmerId': int _,
-                        'coordinates': List<Coordinate> _,
-                      } =>
-                        null,
-                      _ => AppRouteNames.home,
-                    },
-                    pageBuilder: (context, state) =>
-                        customEachTransitionAnimation(
-                            context,
-                            state,
-                            DetailPage(
-                                model: state.extra as Map<String, dynamic>)),
-                  ),
-                ],
               ),
             ],
           ),

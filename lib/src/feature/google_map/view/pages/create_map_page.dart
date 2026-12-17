@@ -28,9 +28,12 @@ final mapPageVM = ChangeNotifierProvider.autoDispose<CreateMapPageVm>((ref) {
   return CreateMapPageVm();
 });
 
+/// Режим рисования новой плантации на странице «Yaqin plantatsiyalar»:
+/// своей страницы и маршрута нет. Фермера выбирают после контура.
 class CreateMapPage extends ConsumerStatefulWidget {
-  final int farmerId;
-  const CreateMapPage({super.key, required this.farmerId});
+  /// Выход из режима рисования обратно к просмотру карты.
+  final VoidCallback onClose;
+  const CreateMapPage({super.key, required this.onClose});
 
   @override
   ConsumerState<CreateMapPage> createState() => _CreateMapPageState();
@@ -101,15 +104,26 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
       _showError("Çegara öz-özini kesib ötmoqda");
       return;
     }
+    // Свежие соседи вокруг контура — все плантации, не только свой район.
+    _navigating = true;
+    final bool nearbyChecked;
+    try {
+      nearbyChecked = await vm.loadNearbyAroundDrawing();
+    } finally {
+      _navigating = false;
+    }
+    if (!mounted) return;
+    // Без проверки соседей контур не пропускаем: нарисовать поверх чужой
+    // плантации нельзя ни онлайн, ни офлайн.
+    if (!nearbyChecked) {
+      _showError(
+          "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi. Internetni tekşirib, qayta urinib köring");
+      return;
+    }
     if (vm.checkPolygonOverlap()) {
       _showError(
           "Plantatsiya boşqa plantatsiyalar ustiga çizilgan. Iltimos, boşqa joy tanlang");
       return;
-    }
-    // Офлайн соседей не проверить — не блокируем, но предупреждаем.
-    if (vm.nearbyLoadFailed) {
-      AppSnackBar.warning(context,
-          message: "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi");
     }
 
     final value = vm.cordinatesConverter();
@@ -121,8 +135,21 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
       "longitude": currentLocation.longitude,
     };
 
+    // Фермер — после контура: рисуют на месте, документы потом.
+    _navigating = true;
+    final int? farmerId;
+    try {
+      farmerId = await context.push<int>(
+        "${AppRouteNames.home}${AppRouteNames.farmers}",
+        extra: true,
+      );
+    } finally {
+      _navigating = false;
+    }
+    if (farmerId == null || !mounted) return;
+
     final model = {
-      "farmerId": widget.farmerId,
+      "farmerId": farmerId,
       "coordinates": value,
       // Копия: правка контура после «назад» не меняет уже открытую форму.
       "latLon": List<LatLng>.of(vm.drawingPoints),
@@ -137,7 +164,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
     _navigating = true;
     try {
       await context.push(
-        "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}/${AppRouteNames.detailPage}",
+        "${AppRouteNames.home}${AppRouteNames.nearbyPlantations}/${AppRouteNames.detailPage}",
         extra: model,
       );
     } finally {
@@ -166,27 +193,30 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
         ],
       ),
     );
-    if (leave == true && mounted) context.pop();
+    if (leave == true && mounted) widget.onClose();
   }
 
   @override
   Widget build(BuildContext context) {
     final vm = ref.watch(mapPageVM);
     return PopScope(
-      // «Назад» сначала закрывает карточку соседа, потом спрашивает о точках.
-      canPop: vm.drawingPoints.isEmpty && !vm.showPlantationDialog,
+      // «Назад» не уходит со страницы: закрывает карточку соседа, потом
+      // спрашивает о точках и возвращает к просмотру карты.
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (vm.showPlantationDialog) {
           vm.closePlantationDialog();
         } else if (vm.drawingPoints.isNotEmpty) {
           _confirmLeave();
+        } else {
+          widget.onClose();
         }
       },
       child: Scaffold(
         backgroundColor: context.colors.background,
         appBar: CustomAppBarWidget(
-          title: "Xarita",
+          title: AppStrings.nearbyNewArea,
           canPop: true,
           // maybePop — чтобы сработал PopScope с подтверждением.
           onBackPressed: () => Navigator.of(context).maybePop(),

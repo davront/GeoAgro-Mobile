@@ -2,6 +2,7 @@
 import 'dart:math';
 import 'package:agro_employee_public/localization/app_strings.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:agro_employee_public/src/core/utils/area_format.dart';
 import 'package:flutter/material.dart';
@@ -13,10 +14,10 @@ import '../../../core/utils/geo_utils.dart';
 import '../../../core/utils/marker_icon_utils.dart';
 import '../../../data/model/plantation/new_plantation_model.dart';
 import '../../../data/model/plantation/forme_map_model.dart';
+import '../../../data/model/plantation/nearby_plantation_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../core/services/district_boundary_service.dart';
-import 'dart:convert';
 
 import '../map_colors.dart';
 import '../map_geometry.dart';
@@ -255,6 +256,7 @@ class CreateMapPageVm extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _positionStreamSub?.cancel();
+    _nearbyDebounce?.cancel();
     super.dispose();
   }
 
@@ -289,75 +291,101 @@ class CreateMapPageVm extends ChangeNotifier {
 
   /// Загружает границы района пользователя на основе его district_id
   Future<void> loadRegionBoundaries() async {
-    try {
-      // Получаем district_id и region_id из API
-      final userInfoData = await _appRepositoryImpl.getUserInfo();
-      if (userInfoData == null) {
-        debugPrint('❌ CreateMapPageVm: getUserInfo returned null');
-        return;
-      }
-
-      final userInfo = jsonDecode(userInfoData);
-      final districtId = userInfo['district_id'] as int?;
-      final regionId = userInfo['region_id'] as int?;
-
-      if (districtId == null || districtId <= 0) {
-        debugPrint('❌ CreateMapPageVm: Invalid district_id: $districtId');
-        return;
-      }
-
-      debugPrint(
-          '📊 CreateMapPageVm: Loading boundaries for district_id: $districtId, region_id: $regionId');
-
-      // Загружаем границы района (с fallback на область, если API не вернул данные)
-      final boundaries = await DistrictBoundaryService.loadDistrictBoundaries(
-        districtId,
-        regionId: regionId,
-      );
-
-      if (boundaries.isNotEmpty) {
-        regionBoundaries.clear();
-        regionBoundaries.addAll(boundaries);
-        debugPrint(
-            '✅ CreateMapPageVm: Loaded ${boundaries.length} boundary polygons');
-        _safeNotifyListeners();
-      } else {
-        debugPrint(
-            '⚠️ CreateMapPageVm: No boundaries loaded for district_id: $districtId');
-      }
-    } catch (e) {
-      debugPrint('❌ CreateMapPageVm: Error loading district boundaries: $e');
-    }
-  }
-
-  // forme/map/ не зависит от местоположения (без параметров), поэтому
-  // грузится один раз из onMapCreated — раньше его повторно дёргал
-  // getCurrentLocation (при открытии и на каждый тап "моё
-  // местоположение"), ~400 КБ впустую.
-  Future<void> loadNearbyPlantations() async {
-    if (isLoadingNearby) return;
-    isLoadingNearby = true;
-    nearbyLoadFailed = false;
+    final boundaries = await DistrictBoundaryService.loadForCurrentUser();
+    if (boundaries.isEmpty) return;
+    regionBoundaries
+      ..clear()
+      ..addAll(boundaries);
     _safeNotifyListeners();
+  }
 
+  /// Соседи — все плантации из `nearby/map` (GA-33), не только свой район:
+  /// контур на границе районов тоже проверяется на наложение. Видимая
+  /// область догружается после каждого движения карты, загруженное
+  /// копится — проверка видит всё, что уже показывалось.
+  final Map<int, FormeMapPlantation> _knownPlantations = {};
+
+  Future<void> loadNearbyPlantations() async {
+    final controller = mapController;
+    if (controller == null || isLoadingNearby) return;
+    final LatLngBounds bounds;
     try {
-      final data = await _appRepositoryImpl.getUserPlantationsForMap();
-      // null — запрос не прошёл; пустой ответ — соседей просто нет.
-      if (data == null) {
-        nearbyLoadFailed = true;
-      } else if (data.isNotEmpty) {
-        userPlantations = formeMapModelFromJson(data);
-        debugPrint('Loaded ${userPlantations.length} plantations');
-        _updateUserPlantationsPolygons();
+      bounds = await controller.getVisibleRegion();
+    } catch (_) {
+      return; // карта уже закрыта
+    }
+    final sw = bounds.southwest;
+    final ne = bounds.northeast;
+    // Мельче зума ~11 бэк отвечает 400: соседей не грузим, не ошибка.
+    if (!NearbyBounds.withinLimit(
+        sw.latitude, sw.longitude, ne.latitude, ne.longitude)) {
+      return;
+    }
+    isLoadingNearby = true;
+    _safeNotifyListeners();
+    final ok = await _fetchNearby(
+        sw.latitude, sw.longitude, ne.latitude, ne.longitude);
+    nearbyLoadFailed = !ok;
+    isLoadingNearby = false;
+    _safeNotifyListeners();
+  }
+
+  /// Перед «Keyingi»: свежие соседи вокруг нарисованного контура с запасом
+  /// ~100 м — проверка не зависит от того, куда двигали карту. Маленькая
+  /// область — упрощение контуров бэком (≈1/1000 стороны) в пределах
+  /// допуска наложения. false — проверить не удалось (нет сети и т.п.).
+  Future<bool> loadNearbyAroundDrawing() async {
+    if (drawingPoints.length < 3) return true;
+    const pad = 0.001; // ≈100 м
+    var minLat = drawingPoints.first.latitude, maxLat = minLat;
+    var minLng = drawingPoints.first.longitude, maxLng = minLng;
+    for (final p in drawingPoints) {
+      minLat = min(minLat, p.latitude);
+      maxLat = max(maxLat, p.latitude);
+      minLng = min(minLng, p.longitude);
+      maxLng = max(maxLng, p.longitude);
+    }
+    return _fetchNearby(minLat - pad, minLng - pad, maxLat + pad, maxLng + pad);
+  }
+
+  Future<bool> _fetchNearby(
+      double minLat, double minLng, double maxLat, double maxLng) async {
+    try {
+      final data = await _appRepositoryImpl.getNearbyPlantationsMap({
+        'min_lat': minLat,
+        'min_lng': minLng,
+        'max_lat': maxLat,
+        'max_lng': maxLng,
+      });
+      if (data == null) return false;
+      final response = NearbyMapResponse.fromJson(jsonDecode(data));
+      // Больше 500 в области — контуров нет, наложение не проверить.
+      if (response.tooMany) return false;
+      for (final p in response.results) {
+        if (p.coordinates.length >= 3) _knownPlantations[p.id] = _fromNearby(p);
       }
+      userPlantations = _knownPlantations.values.toList();
+      _updateUserPlantationsPolygons();
+      return true;
     } catch (e) {
-      debugPrint('Error loading user plantations: $e');
-      nearbyLoadFailed = true;
-    } finally {
-      isLoadingNearby = false;
-      _safeNotifyListeners();
+      debugPrint('Error loading nearby plantations: $e');
+      return false;
     }
   }
+
+  /// Карточка соседа и проверка наложения работают с FormeMapPlantation.
+  static FormeMapPlantation _fromNearby(NearbyPlantation p) =>
+      FormeMapPlantation(
+        id: p.id,
+        coordinates: [
+          for (final (lat, lng) in p.coordinates)
+            FormeMapCoordinate(latitude: lat, longitude: lng),
+        ],
+        isChecked: p.status == NearbyStatus.approved,
+        totalArea: p.chegaraArea,
+        farmerName: p.farmerName,
+        konturNumber: const [],
+      );
 
   void _updateUserPlantationsPolygons() {
     nearbyPolygons.clear();
@@ -947,6 +975,11 @@ class CreateMapPageVm extends ChangeNotifier {
   /// Возвращает null если валидно, иначе сообщение об ошибке
   String? validateCoordinatesWithLimit(
       List<LatLng> coordinates, LatLng? currentLocation) {
+    // Разрешение могли отозвать или выключить GPS уже после фикса —
+    // старая точка тогда не доказывает, что юзер на месте.
+    if (!isLocationPermissionGranted || locationProblem != null) {
+      return "Joylaşuvga ruxsat bering va GPS-ni yoqing";
+    }
     if (currentLocation == null) {
       return "Foydalanuvçi joylaşuvi aniqlanmadi";
     }
@@ -1081,8 +1114,14 @@ class CreateMapPageVm extends ChangeNotifier {
     }
   }
 
+  Timer? _nearbyDebounce;
+
   void onCameraIdle() {
     if (drawingPoints.isNotEmpty) _safeNotifyListeners();
+    // Лимит бэка 60 запросов в минуту — грузим после остановки карты.
+    _nearbyDebounce?.cancel();
+    _nearbyDebounce =
+        Timer(const Duration(milliseconds: 300), loadNearbyPlantations);
   }
 
   Future<void> onClusterTap(Cluster cluster) async {

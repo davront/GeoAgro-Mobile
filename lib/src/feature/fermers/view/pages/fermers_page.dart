@@ -26,7 +26,10 @@ final fermerPageVM = ChangeNotifierProvider<FermerVm>((ref) {
 });
 
 class FermersPage extends ConsumerStatefulWidget {
-  const FermersPage({super.key});
+  /// Выбор фермера для нарисованного контура: нажатие возвращает его id.
+  final bool pickMode;
+
+  const FermersPage({super.key, this.pickMode = false});
 
   @override
   ConsumerState<FermersPage> createState() => _FermersPageState();
@@ -66,6 +69,22 @@ class _FermersPageState extends ConsumerState<FermersPage> {
     super.dispose();
   }
 
+  void _onFarmerTap(FarmerModel farmer) {
+    if (widget.pickMode) {
+      if (farmer.id != null) context.pop(farmer.id);
+      return;
+    }
+    // Плантацию теперь начинают с карты — здесь плантации фермера.
+    context.push(Uri(
+      path: "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}",
+      queryParameters: {
+        'id': '${farmer.id ?? 0}',
+        if (farmer.inn != null) 'inn': '${farmer.inn}',
+        'name': farmer.name ?? 'Fermer',
+      },
+    ).toString());
+  }
+
   Future<void> _openCreate() async {
     final result = await context.push<bool?>(
       "/${AppRouteNames.farmers}/${AppRouteNames.createFarmers}",
@@ -95,7 +114,7 @@ class _FermersPageState extends ConsumerState<FermersPage> {
       content = const _SkeletonList();
     } else if (vm.searchResults != null) {
       stateKey = 'search';
-      content = _SearchResultsList(vm: vm);
+      content = _SearchResultsList(vm: vm, onTap: _onFarmerTap);
     } else if (hasError) {
       // Поиск остаётся и при ошибке: по INN можно искать и без списка.
       stateKey = 'error';
@@ -124,7 +143,7 @@ class _FermersPageState extends ConsumerState<FermersPage> {
     return Scaffold(
       backgroundColor: c.background,
       appBar: CustomAppBarWidget(
-        title: "Fermerlar",
+        title: widget.pickMode ? AppStrings.nearbyPickFarmer : "Fermerlar",
         canPop: context.canPop(), // во вкладке «Fermerlar» кнопки назад нет
         actions: [
           IconButton(
@@ -176,7 +195,7 @@ class _FermersPageState extends ConsumerState<FermersPage> {
               SliverPadding(
                 padding: hPad,
                 sliver: content == null
-                    ? _FarmersList(vm: vm)
+                    ? _FarmersList(vm: vm, onTap: _onFarmerTap)
                     : SliverToBoxAdapter(
                         child: AnimatedSwitcher(
                           duration: AppMotion.of(context, AppMotion.normal),
@@ -255,17 +274,11 @@ class _SkeletonList extends StatelessWidget {
   }
 }
 
-void _openFarmerMap(BuildContext context, FarmerModel farmer) {
-  context.push(
-    "/${AppRouteNames.farmers}/${AppRouteNames.googleMaps}",
-    extra: farmer.id,
-  );
-}
-
 class _SearchResultsList extends StatelessWidget {
   final FermerVm vm;
+  final ValueChanged<FarmerModel> onTap;
 
-  const _SearchResultsList({required this.vm});
+  const _SearchResultsList({required this.vm, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -279,7 +292,7 @@ class _SearchResultsList extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.only(bottom: 12.r),
               child: FermerPageCardWidget(
-                onPressed: () => _openFarmerMap(context, farmer),
+                onPressed: () => onTap(farmer),
                 fermerModel: farmer,
               ),
             ),
@@ -292,8 +305,9 @@ class _SearchResultsList extends StatelessWidget {
 /// Список фермеров sliver'ом: строятся только видимые карточки.
 class _FarmersList extends StatelessWidget {
   final FermerVm vm;
+  final ValueChanged<FarmerModel> onTap;
 
-  const _FarmersList({required this.vm});
+  const _FarmersList({required this.vm, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +331,7 @@ class _FarmersList extends StatelessWidget {
         key: ValueKey(farmer.id ?? -i - 1),
         index: i,
         child: FermerPageCardWidget(
-          onPressed: () => _openFarmerMap(context, farmer),
+          onPressed: () => onTap(farmer),
           fermerModel: farmer,
         ),
       );
