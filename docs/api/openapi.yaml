@@ -1,0 +1,6738 @@
+openapi: 3.0.3
+info:
+  title: Agro API
+  version: 2.2.1
+  description: API для управления AGROSANOAT
+paths:
+  /api/auth/geojson/:
+    get:
+      operationId: api_auth_geojson_retrieve
+      description: |-
+        ВРЕМЕННО: открытый доступ для nginx auth_request.
+        Всегда возвращает 204 (allow) без проверок прав.
+        TODO: вернуть проверки после тестирования.
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/comments/{comment_id}:
+    delete:
+      operationId: api_comments_destroy
+      description: |-
+        API endpoint для удаления комментария по ID.
+
+        DEPRECATED: Комментарии теперь являются журналом и не должны удаляться.
+        Оставлен для обратной совместимости.
+
+        DELETE /api/comments/{comment_id}/
+
+        Ищет комментарий сначала в модели PlantationComment, затем в записях
+        легаси-лога moderation_comment всех плантаций.
+      parameters:
+      - in: path
+        name: comment_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/comments/{comment_id}/:
+    delete:
+      operationId: api_comments_destroy_2
+      description: |-
+        API endpoint для удаления комментария по ID.
+
+        DEPRECATED: Комментарии теперь являются журналом и не должны удаляться.
+        Оставлен для обратной совместимости.
+
+        DELETE /api/comments/{comment_id}/
+
+        Ищет комментарий сначала в модели PlantationComment, затем в записях
+        легаси-лога moderation_comment всех плантаций.
+      parameters:
+      - in: path
+        name: comment_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/common/districts/:
+    get:
+      operationId: api_common_districts_list
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/District'
+          description: ''
+  /api/common/fruits/:
+    get:
+      operationId: api_common_fruits_list
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Fruit'
+          description: ''
+  /api/common/fruits/{id}/varieties/:
+    get:
+      operationId: api_common_fruits_varieties_list
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FruitVariety'
+          description: ''
+  /api/common/rootstocks/:
+    get:
+      operationId: api_common_rootstocks_list
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Rootstock'
+          description: ''
+    post:
+      operationId: api_common_rootstocks_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rootstock'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Rootstock'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Rootstock'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rootstock'
+          description: ''
+  /api/device-tokens/:
+    get:
+      operationId: api_device_tokens_retrieve
+      description: Получить device tokens пользователя
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: api_device_tokens_create
+      description: Регистрация device token для push уведомлений
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: api_device_tokens_destroy
+      description: Удаление device token
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/device-tokens/{device_token}/:
+    get:
+      operationId: api_device_tokens_retrieve_2
+      description: Получить device tokens пользователя
+      parameters:
+      - in: path
+        name: device_token
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: api_device_tokens_create_2
+      description: Регистрация device token для push уведомлений
+      parameters:
+      - in: path
+        name: device_token
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: api_device_tokens_destroy_2
+      description: Удаление device token
+      parameters:
+      - in: path
+        name: device_token
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/farmers/:
+    get:
+      operationId: api_farmers_list
+      description: |-
+        Список фермеров: своя география плюс фермеры своих плантаций.
+
+        Поиск по ``?inn=`` идёт по всем районам (GA-30): мобильное приложение
+        находит фермера по ИНН независимо от района пользователя.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFarmerList'
+          description: ''
+    post:
+      operationId: api_farmers_create
+      description: |-
+        Список фермеров: своя география плюс фермеры своих плантаций.
+
+        Поиск по ``?inn=`` идёт по всем районам (GA-30): мобильное приложение
+        находит фермера по ИНН независимо от района пользователя.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Farmer'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Farmer'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Farmer'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Farmer'
+          description: ''
+  /api/farmers/{farmer_id}/plantations/:
+    get:
+      operationId: api_farmers_plantations_retrieve
+      description: /farmers/<farmer_id>/plantations/ — тот же ответ, что mymap/plantations/?farmer_id=
+        (GA-30).
+      parameters:
+      - in: path
+        name: farmer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/farmers/{id}/:
+    get:
+      operationId: api_farmers_retrieve
+      description: |-
+        Доступ к фермеру ограничен ролью/географией пользователя.
+
+        Читать можно ещё и фермеров своих плантаций из чужого района (GA-30);
+        менять и удалять — только фермеров своей географии. Объект вне зоны
+        видимости вернёт 404 за счёт скоупинга queryset.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Farmer'
+          description: ''
+    put:
+      operationId: api_farmers_update
+      description: |-
+        Доступ к фермеру ограничен ролью/географией пользователя.
+
+        Читать можно ещё и фермеров своих плантаций из чужого района (GA-30);
+        менять и удалять — только фермеров своей географии. Объект вне зоны
+        видимости вернёт 404 за счёт скоупинга queryset.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Farmer'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Farmer'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Farmer'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Farmer'
+          description: ''
+    patch:
+      operationId: api_farmers_partial_update
+      description: |-
+        Доступ к фермеру ограничен ролью/географией пользователя.
+
+        Читать можно ещё и фермеров своих плантаций из чужого района (GA-30);
+        менять и удалять — только фермеров своей географии. Объект вне зоны
+        видимости вернёт 404 за счёт скоупинга queryset.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFarmer'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedFarmer'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedFarmer'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Farmer'
+          description: ''
+    delete:
+      operationId: api_farmers_destroy
+      description: |-
+        Доступ к фермеру ограничен ролью/географией пользователя.
+
+        Читать можно ещё и фермеров своих плантаций из чужого района (GA-30);
+        менять и удалять — только фермеров своей географии. Объект вне зоны
+        видимости вернёт 404 за счёт скоупинга queryset.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/fruit-areas/:
+    get:
+      operationId: api_fruit_areas_list
+      description: |-
+        Фруктовые зоны (новые сверху); ?plantation_id= — зоны одной плантации.
+
+        POST создаёт зону плантации из поля ``plantation``.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFruitAreaDetailOutputList'
+          description: ''
+    post:
+      operationId: api_fruit_areas_create
+      description: |-
+        Фруктовые зоны (новые сверху); ?plantation_id= — зоны одной плантации.
+
+        POST создаёт зону плантации из поля ``plantation``.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FruitAreaInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FruitAreaInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FruitAreaInput'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FruitAreaInput'
+          description: ''
+  /api/fruit-areas/{id}/:
+    get:
+      operationId: api_fruit_areas_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FruitAreaDetailOutput'
+          description: ''
+    put:
+      operationId: api_fruit_areas_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FruitAreaInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FruitAreaInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FruitAreaInput'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FruitAreaInput'
+          description: ''
+    patch:
+      operationId: api_fruit_areas_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFruitAreaInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedFruitAreaInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedFruitAreaInput'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FruitAreaInput'
+          description: ''
+    delete:
+      operationId: api_fruit_areas_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/health/:
+    get:
+      operationId: api_health_retrieve
+      description: Health check endpoint с полной диагностикой системы
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/health/simple/:
+    get:
+      operationId: api_health_simple_retrieve
+      description: Упрощенная версия health check endpoint
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/login/:
+    post:
+      operationId: api_login_create
+      description: |-
+        Takes a set of user credentials and returns an access and refresh JSON web
+        token pair to prove the authentication of those credentials.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomTokenObtainPair'
+          description: ''
+  /api/logs/:
+    get:
+      operationId: api_logs_retrieve
+      description: Получить все логи с фильтрацией
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/logs/my/:
+    get:
+      operationId: api_logs_my_retrieve
+      description: Получить мои собственные логи
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/logs/user/{user_id}/:
+    get:
+      operationId: api_logs_user_retrieve
+      description: Получить логи конкретного пользователя
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/moderation/plantations/approved/:
+    get:
+      operationId: api_moderation_plantations_approved_list
+      description: |-
+        Общие фильтры для списков плантаций в модерации.
+
+        Регион, тип плантации, наличие документов (deal_file / resolution_file)
+        и поиск по имени фермера / ИНН фермера / ID плантации.
+      parameters:
+      - in: query
+        name: district
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Район(ы)
+        explode: true
+        style: form
+      - in: query
+        name: has_deal_file
+        schema:
+          type: boolean
+        description: Есть шартнома (deal_file)
+      - in: query
+        name: has_documents
+        schema:
+          type: boolean
+        description: Есть оба документа
+      - in: query
+        name: has_resolution_file
+        schema:
+          type: boolean
+        description: Есть резолюция (resolution_file)
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: plantation_type
+        schema:
+          type: array
+          items:
+            type: integer
+            title: Тури
+            enum:
+            - 1
+            - 2
+            - 3
+        description: |-
+          Тип плантации
+
+          * `1` - Bog
+          * `2` - Uzumzor
+          * `3` - Issiqxona
+        explode: true
+        style: form
+      - in: query
+        name: region
+        schema:
+          type: array
+          items:
+            type: integer
+            title: Вилоят
+            enum:
+            - 1
+            - 10
+            - 11
+            - 12
+            - 13
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+            - 7
+            - 8
+            - 9
+        description: |-
+          Регион(ы)
+
+          * `1` - Tashkent
+          * `2` - Andijan
+          * `3` - Bukhara
+          * `4` - Fergana
+          * `5` - Jizzakh
+          * `6` - Kashkadarya
+          * `7` - Navoi
+          * `8` - Namangan
+          * `9` - Samarkand
+          * `10` - Sirdarya
+          * `11` - Surkhandarya
+          * `12` - Karakalpakstan
+          * `13` - Khorezm
+        explode: true
+        style: form
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Поиск (имя фермера, ИНН фермера, ID плантации)
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedApprovedPlantationListList'
+          description: ''
+  /api/moderation/plantations/archived/:
+    get:
+      operationId: api_moderation_plantations_archived_list
+      description: |-
+        Общие фильтры для списков плантаций в модерации.
+
+        Регион, тип плантации, наличие документов (deal_file / resolution_file)
+        и поиск по имени фермера / ИНН фермера / ID плантации.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedArchivedPlantationListList'
+          description: ''
+  /api/moderation/plantations/deletion-requests/:
+    get:
+      operationId: api_moderation_plantations_deletion_requests_list
+      description: |-
+        Общие фильтры для списков плантаций в модерации.
+
+        Регион, тип плантации, наличие документов (deal_file / resolution_file)
+        и поиск по имени фермера / ИНН фермера / ID плантации.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedArchivedPlantationListList'
+          description: ''
+  /api/moderation/plantations/pending/:
+    get:
+      operationId: api_moderation_plantations_pending_list
+      description: |-
+        Общие фильтры для списков плантаций в модерации.
+
+        Регион, тип плантации, наличие документов (deal_file / resolution_file)
+        и поиск по имени фермера / ИНН фермера / ID плантации.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPendingPlantationListList'
+          description: ''
+  /api/moderation/plantations/rejected/:
+    get:
+      operationId: api_moderation_plantations_rejected_list
+      description: |-
+        Общие фильтры для списков плантаций в модерации.
+
+        Регион, тип плантации, наличие документов (deal_file / resolution_file)
+        и поиск по имени фермера / ИНН фермера / ID плантации.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRejectedPlantationListList'
+          description: ''
+  /api/mymap/plantations/:
+    get:
+      operationId: api_mymap_plantations_retrieve
+      description: Плантации фермера ?farmer_id= для карты; плантации скоупятся по
+        роли/географии пользователя.
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/notifications/:
+    get:
+      operationId: api_notifications_retrieve
+      description: Получить список уведомлений пользователя
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: api_notifications_partial_update
+      description: Пометка уведомлений как прочитанных
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/notifications/{notification_id}/:
+    get:
+      operationId: api_notifications_retrieve_2
+      description: Получить детали уведомления
+      parameters:
+      - in: path
+        name: notification_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: api_notifications_partial_update_2
+      description: Пометка уведомления как прочитанного
+      parameters:
+      - in: path
+        name: notification_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: api_notifications_destroy
+      description: Удаление уведомления
+      parameters:
+      - in: path
+        name: notification_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/notifications/stats/:
+    get:
+      operationId: api_notifications_stats_retrieve
+      description: Получить статистику уведомлений пользователя
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/notifications/unread-count/:
+    get:
+      operationId: api_notifications_unread_count_retrieve
+      description: Получить количество непрочитанных уведомлений
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/:
+    get:
+      operationId: api_plantations_list
+      description: |-
+        Общий список плантаций.
+
+        ?archived=true — архивные вместо неархивных; ?status=pending|approved|rejected|deleting;
+        ?view=compact — компактная схема без вложенных списков (новые сверху), со скоупом по
+        пользователю; по умолчанию — полная схема без скоупа.
+      parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+      - in: query
+        name: created_by_username
+        schema:
+          type: string
+      - in: query
+        name: created_year
+        schema:
+          type: number
+      - in: query
+        name: district
+        schema:
+          type: string
+      - in: query
+        name: district_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer
+        schema:
+          type: string
+      - in: query
+        name: farmer_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer_inn
+        schema:
+          type: integer
+      - in: query
+        name: garden_established_year
+        schema:
+          type: integer
+      - in: query
+        name: has_moderation_comment
+        schema:
+          type: boolean
+      - in: query
+        name: has_not_usable
+        schema:
+          type: boolean
+      - in: query
+        name: is_checked
+        schema:
+          type: boolean
+      - in: query
+        name: is_deleting
+        schema:
+          type: boolean
+      - in: query
+        name: is_fertile
+        schema:
+          type: boolean
+      - in: query
+        name: is_rejected
+        schema:
+          type: boolean
+      - in: query
+        name: land_type
+        schema:
+          type: string
+      - in: query
+        name: max_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_established_year
+        schema:
+          type: integer
+      - in: query
+        name: max_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_established_year
+        schema:
+          type: integer
+      - in: query
+        name: min_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: moderated_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_by
+        schema:
+          type: integer
+      - in: query
+        name: moderated_by_username
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: region
+        schema:
+          type: string
+      - in: query
+        name: region_id
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPlantationListOutputList'
+          description: ''
+  /api/plantations/{id}/:
+    get:
+      operationId: api_plantations_retrieve
+      description: |-
+        Карточка плантации (включая архивные): просмотр, правка (PATCH/PUT) и удаление.
+
+        Видимость — ``scope_plantation_card``. Поле is_checked в теле может
+        передавать только админ — это действие модерации.
+        PATCH и DELETE отдают любую ошибку (включая 404) как 400 ``{"error": ...}``;
+        GET и PUT — стандартными ответами DRF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationDetailOutput'
+          description: ''
+    put:
+      operationId: api_plantations_update
+      description: |-
+        Карточка плантации (включая архивные): просмотр, правка (PATCH/PUT) и удаление.
+
+        Видимость — ``scope_plantation_card``. Поле is_checked в теле может
+        передавать только админ — это действие модерации.
+        PATCH и DELETE отдают любую ошибку (включая 404) как 400 ``{"error": ...}``;
+        GET и PUT — стандартными ответами DRF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlantationUpdateInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlantationUpdateInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlantationUpdateInput'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationUpdateInput'
+          description: ''
+    patch:
+      operationId: api_plantations_partial_update
+      description: |-
+        Карточка плантации (включая архивные): просмотр, правка (PATCH/PUT) и удаление.
+
+        Видимость — ``scope_plantation_card``. Поле is_checked в теле может
+        передавать только админ — это действие модерации.
+        PATCH и DELETE отдают любую ошибку (включая 404) как 400 ``{"error": ...}``;
+        GET и PUT — стандартными ответами DRF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPlantationUpdateInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPlantationUpdateInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPlantationUpdateInput'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationUpdateInput'
+          description: ''
+    delete:
+      operationId: api_plantations_destroy
+      description: |-
+        Карточка плантации (включая архивные): просмотр, правка (PATCH/PUT) и удаление.
+
+        Видимость — ``scope_plantation_card``. Поле is_checked в теле может
+        передавать только админ — это действие модерации.
+        PATCH и DELETE отдают любую ошибку (включая 404) как 400 ``{"error": ...}``;
+        GET и PUT — стандартными ответами DRF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/plantations/{id}/mobile/:
+    get:
+      operationId: api_plantations_mobile_retrieve
+      description: |-
+        Карточка неархивной плантации для мобильного приложения и её удаление.
+
+        Просмотр — в пределах географии пользователя; удалить роль 0 может только
+        свою плантацию (created_by). Чужие объекты — 404.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobilePlantationDetailOutput'
+          description: ''
+    delete:
+      operationId: api_plantations_mobile_destroy
+      description: |-
+        Карточка неархивной плантации для мобильного приложения и её удаление.
+
+        Просмотр — в пределах географии пользователя; удалить роль 0 может только
+        свою плантацию (created_by). Чужие объекты — 404.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/plantations/{plantation_id}/comments/:
+    get:
+      operationId: api_plantations_comments_retrieve
+      description: Получить все комментарии плантации
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: api_plantations_comments_create
+      description: Добавить новый комментарий к плантации
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/delete/:
+    patch:
+      operationId: api_plantations_delete_partial_update
+      description: |-
+        Запрос на удаление плантации (is_deleting=True), уходит на модерацию.
+
+        Админ — любую, глава региона — в своём регионе, обычный пользователь — свою.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/images/:
+    get:
+      operationId: api_plantations_images_retrieve
+      description: |-
+        Изображения плантации: просмотр и добавление (модератор или автор).
+
+        POST блокирует плантацию — лимит количества изображений проверяется под блокировкой.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: api_plantations_images_create
+      description: |-
+        Изображения плантации: просмотр и добавление (модератор или автор).
+
+        POST блокирует плантацию — лимит количества изображений проверяется под блокировкой.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/images/{image_id}/:
+    delete:
+      operationId: api_plantations_images_destroy
+      description: Удаление изображения плантации (права — ``CanDeletePlantationImages``).
+      parameters:
+      - in: path
+        name: image_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/plantations/{plantation_id}/logs/:
+    get:
+      operationId: api_plantations_logs_retrieve
+      description: |-
+        GET /api/plantations/{plantation_id}/logs/
+
+        Получить историю изменений плантации
+        Доступ: владелец плантации, модератор, admin
+
+        Query параметры:
+        - offset: сколько записей пропустить (default: 0)
+        - limit: сколько записей отдать (default: 20)
+        - action: фильтр по типу действия (create, update, approve, reject, delete)
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/mobile-update/:
+    patch:
+      operationId: api_plantations_mobile_update_partial_update
+      description: |-
+        Универсальная правка плантации из Flutter-приложения (модератор или автор).
+
+        Сценарий — по is_rejected / is_checked в теле (``mobile_update_scenario``):
+        повторная отправка, одобрение и отклонение (только модератор, отклонение —
+        с комментарием) или обычная правка. Остальные поля тела правятся в любом сценарии.
+        Ошибки валидации — 400 ``{"error": {поле: строка}}``.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/reject/:
+    post:
+      operationId: api_plantations_reject_create
+      description: |-
+        Отклонение плантации: админ — любой, остальные — только в своём районе.
+
+        ``moderation_comment`` (по умолчанию «Плантация отклонена») и картинка
+        ``moderation_image`` дописываются в лог модерации.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/related-map/:
+    get:
+      operationId: api_plantations_related_map_retrieve
+      description: Плантация и все плантации её района на карте — для модераторов.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/resubmit/:
+    post:
+      operationId: api_plantations_resubmit_create
+      description: 'Повторная отправка отклонённой плантации на модерацию: модератор
+        или автор.'
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/plantations/{plantation_id}/update/:
+    put:
+      operationId: api_plantations_update_update
+      description: |-
+        Правка любой плантации суперпользователем; is_checked в теле — одобрение/отклонение (республика).
+
+        Только JSON. PATCH отдаёт любую ошибку (включая 404) как 400 ``{"error": ...}``;
+        PUT — стандартными ответами DRF.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlantationUpdateInput'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationUpdateInput'
+          description: ''
+    patch:
+      operationId: api_plantations_update_partial_update
+      description: |-
+        Правка любой плантации суперпользователем; is_checked в теле — одобрение/отклонение (республика).
+
+        Только JSON. PATCH отдаёт любую ошибку (включая 404) как 400 ``{"error": ...}``;
+        PUT — стандартными ответами DRF.
+      parameters:
+      - in: path
+        name: plantation_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPlantationUpdateInput'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationUpdateInput'
+          description: ''
+  /api/plantations/create/:
+    post:
+      operationId: api_plantations_create_create
+      description: Создание новой плантации. Все вложенные объекты (координаты, инвестиции
+        и т.д.) можно передавать списками.
+      tags:
+      - api
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlantationCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlantationCreate'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlantationCreate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationDetail'
+          description: ''
+  /api/plantations/forme/map/:
+    get:
+      operationId: api_plantations_forme_map_list
+      description: Все плантации района пользователя для карты (любой статус, кроме
+        удаляемых), без пагинации.
+      parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+      - in: query
+        name: created_by_username
+        schema:
+          type: string
+      - in: query
+        name: created_year
+        schema:
+          type: number
+      - in: query
+        name: district
+        schema:
+          type: string
+      - in: query
+        name: district_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer
+        schema:
+          type: string
+      - in: query
+        name: farmer_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer_inn
+        schema:
+          type: integer
+      - in: query
+        name: garden_established_year
+        schema:
+          type: integer
+      - in: query
+        name: has_moderation_comment
+        schema:
+          type: boolean
+      - in: query
+        name: has_not_usable
+        schema:
+          type: boolean
+      - in: query
+        name: is_checked
+        schema:
+          type: boolean
+      - in: query
+        name: is_deleting
+        schema:
+          type: boolean
+      - in: query
+        name: is_fertile
+        schema:
+          type: boolean
+      - in: query
+        name: is_rejected
+        schema:
+          type: boolean
+      - in: query
+        name: land_type
+        schema:
+          type: string
+      - in: query
+        name: max_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_established_year
+        schema:
+          type: integer
+      - in: query
+        name: max_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_established_year
+        schema:
+          type: integer
+      - in: query
+        name: min_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: moderated_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_by
+        schema:
+          type: integer
+      - in: query
+        name: moderated_by_username
+        schema:
+          type: string
+      - in: query
+        name: region
+        schema:
+          type: string
+      - in: query
+        name: region_id
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlantationFormeMapOutput'
+          description: ''
+  /api/plantations/map/:
+    get:
+      operationId: api_plantations_map_list
+      description: Подтверждённые плантации на карте; роль 0 — свой район.
+      parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+      - in: query
+        name: created_by_username
+        schema:
+          type: string
+      - in: query
+        name: created_year
+        schema:
+          type: number
+      - in: query
+        name: district
+        schema:
+          type: string
+      - in: query
+        name: district_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer
+        schema:
+          type: string
+      - in: query
+        name: farmer_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer_inn
+        schema:
+          type: integer
+      - in: query
+        name: garden_established_year
+        schema:
+          type: integer
+      - in: query
+        name: has_moderation_comment
+        schema:
+          type: boolean
+      - in: query
+        name: has_not_usable
+        schema:
+          type: boolean
+      - in: query
+        name: is_checked
+        schema:
+          type: boolean
+      - in: query
+        name: is_deleting
+        schema:
+          type: boolean
+      - in: query
+        name: is_fertile
+        schema:
+          type: boolean
+      - in: query
+        name: is_rejected
+        schema:
+          type: boolean
+      - in: query
+        name: land_type
+        schema:
+          type: string
+      - in: query
+        name: max_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_established_year
+        schema:
+          type: integer
+      - in: query
+        name: max_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_established_year
+        schema:
+          type: integer
+      - in: query
+        name: min_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: moderated_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_by
+        schema:
+          type: integer
+      - in: query
+        name: moderated_by_username
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: region
+        schema:
+          type: string
+      - in: query
+        name: region_id
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPlantationMapOutputList'
+          description: ''
+  /api/plantations/map/all/:
+    get:
+      operationId: api_plantations_map_all_list
+      description: |-
+        Плантации на карте с фильтром ?status=all|approved|rejected|pending|moderation|deleting.
+
+        При ?district_id= в ответ добавляются счётчики статусов района (``stats``).
+
+        С ?bbox=minLng,minLat,maxLng,maxLat — только плантации видимой области карты
+        (GA-26): ``{count, truncated, results}`` без пагинации и ``stats``, не больше
+        ``MAP_BBOX_LIMIT`` плантаций, остальные фильтры работают как обычно.
+      parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+      - in: query
+        name: created_by_username
+        schema:
+          type: string
+      - in: query
+        name: created_year
+        schema:
+          type: number
+      - in: query
+        name: district
+        schema:
+          type: string
+      - in: query
+        name: district_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer
+        schema:
+          type: string
+      - in: query
+        name: farmer_id
+        schema:
+          type: integer
+      - in: query
+        name: farmer_inn
+        schema:
+          type: integer
+      - in: query
+        name: garden_established_year
+        schema:
+          type: integer
+      - in: query
+        name: has_moderation_comment
+        schema:
+          type: boolean
+      - in: query
+        name: has_not_usable
+        schema:
+          type: boolean
+      - in: query
+        name: is_checked
+        schema:
+          type: boolean
+      - in: query
+        name: is_deleting
+        schema:
+          type: boolean
+      - in: query
+        name: is_fertile
+        schema:
+          type: boolean
+      - in: query
+        name: is_rejected
+        schema:
+          type: boolean
+      - in: query
+        name: land_type
+        schema:
+          type: string
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: max_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_established_year
+        schema:
+          type: integer
+      - in: query
+        name: max_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: max_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_established_year
+        schema:
+          type: integer
+      - in: query
+        name: min_fertility_score
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_irrigation_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: min_not_usable_area
+        schema:
+          type: number
+          format: float
+      - in: query
+        name: moderated_after
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_before
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: moderated_by
+        schema:
+          type: integer
+      - in: query
+        name: moderated_by_username
+        schema:
+          type: string
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: region
+        schema:
+          type: string
+      - in: query
+        name: region_id
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPlantationMapOutputList'
+          description: ''
+  /api/plantations/nearby/:
+    get:
+      operationId: api_plantations_nearby_list
+      description: |-
+        Все плантации вокруг пользователя: с lat/lng — ближайшие первыми, иначе — новые первыми.
+
+        Любая роль видит все плантации, кроме архивных и с заявкой на удаление.
+      parameters:
+      - in: query
+        name: district_id
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Район, можно несколько
+      - in: query
+        name: fruit
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Вид фрукта (id)
+      - in: query
+        name: lat
+        schema:
+          type: number
+          format: double
+        description: 'Широта пользователя: с lng — сортировка по расстоянию'
+      - in: query
+        name: lng
+        schema:
+          type: number
+          format: double
+        description: Долгота пользователя
+      - in: query
+        name: mine
+        schema:
+          type: boolean
+        description: Только свои плантации
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: region_id
+        schema:
+          type: integer
+        description: Область
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: ID и ИНН — точно; фермер, директор, контурный номер — подстрока
+      - in: query
+        name: status
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - approved
+            - pending
+            - rejected
+        description: Статус, можно несколько
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPlantationNearbyOutputList'
+          description: ''
+  /api/plantations/nearby/map/:
+    get:
+      operationId: api_plantations_nearby_map_retrieve
+      description: |-
+        Плантации видимой области карты с упрощёнными контурами, те же поиск и фильтры, что у списка.
+
+        Без пагинации: до 500 плантаций, больше — ``too_many: true`` без контуров.
+        Область больше 50×50 км — 400.
+      parameters:
+      - in: query
+        name: district_id
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Район, можно несколько
+      - in: query
+        name: fruit
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Вид фрукта (id)
+      - in: query
+        name: lat
+        schema:
+          type: number
+          format: double
+        description: 'Широта пользователя: с lng — сортировка по расстоянию'
+      - in: query
+        name: lng
+        schema:
+          type: number
+          format: double
+        description: Долгота пользователя
+      - in: query
+        name: max_lat
+        schema:
+          type: number
+          format: double
+        required: true
+      - in: query
+        name: max_lng
+        schema:
+          type: number
+          format: double
+        required: true
+      - in: query
+        name: min_lat
+        schema:
+          type: number
+          format: double
+        required: true
+      - in: query
+        name: min_lng
+        schema:
+          type: number
+          format: double
+        required: true
+      - in: query
+        name: mine
+        schema:
+          type: boolean
+        description: Только свои плантации
+      - in: query
+        name: region_id
+        schema:
+          type: integer
+        description: Область
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: ID и ИНН — точно; фермер, директор, контурный номер — подстрока
+      - in: query
+        name: status
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - approved
+            - pending
+            - rejected
+        description: Статус, можно несколько
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantationNearbyMapOutput'
+          description: ''
+  /api/refresh/:
+    post:
+      operationId: api_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/statistics/:
+    get:
+      operationId: api_statistics_retrieve
+      description: |-
+        Общая сводная статистика для dashboard
+        GET /api/statistics/ - возвращает все общие данные
+
+        ?status=all|approved|pending|rejected — всё (по умолчанию) / подтверждённые /
+        неподтверждённые / отклонённые. Разбивка по статусам внутри ответа считается
+        уже по отфильтрованному набору.
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/dashboard/:
+    get:
+      operationId: api_statistics_dashboard_retrieve
+      description: Дашборд для админки с ключевыми метриками системы
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/districts/:
+    get:
+      operationId: api_statistics_districts_retrieve
+      description: |-
+        GET /api/statistics/districts/
+        GET /api/statistics/districts/?status=all|approved|pending|rejected
+
+        One row per district plus a trailing TOTAL row — same block shape as the
+        regions list. ?region_id= narrows the rows down to that region;
+        ?status= — всё (по умолчанию) / подтверждённые / неподтверждённые.
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/districts/{district_id}/farmers/:
+    get:
+      operationId: api_statistics_districts_farmers_retrieve
+      description: |-
+        GET /api/statistics/districts/{district_id}/farmers/
+
+        One flat row per farmer INN of the district.
+      parameters:
+      - in: path
+        name: district_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/districts/{id}/:
+    get:
+      operationId: api_statistics_districts_retrieve_2
+      description: |-
+        GET /api/statistics/districts/{id}/
+
+        Single district row with the same blocks as a row of the districts list.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/farmers/:
+    get:
+      operationId: api_statistics_farmers_retrieve
+      description: |-
+        GET /api/statistics/farmers/
+        GET /api/statistics/farmers/?district_id=X&region_id=Y&status=approved|rejected|pending
+        GET /api/statistics/farmers/?limit=20&offset=0
+
+        Legacy farmers payload: the new fields plus the old mobile aliases
+        (id/name/total_plantations/approved_area/...). Counts every plantation type
+        and, without ?status=, every moderation status. Returned as plain dicts so
+        the alias fields keep their historical formatting. Paginated per the
+        ?limit/?offset rule (default 20, max 100).
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/fruits/:
+    get:
+      operationId: api_statistics_fruits_retrieve
+      description: |-
+        GET /api/statistics/fruits/
+        GET /api/statistics/fruits/?regions=1,2&status=approved
+
+        One row per fruit: plantation counts and areas per moderation status plus
+        harvest weight and economically inefficient area. Scoped like every other
+        statistics endpoint — a head of region (role 2) only sees their own region.
+
+        ?regions= — id регионов через запятую; без параметра — по всей стране.
+        Работает вместе с ?status=.
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/fruits/{fruit_id}/varieties/{id}/plantations/:
+    get:
+      operationId: api_statistics_fruits_varieties_plantations_retrieve
+      description: |-
+        GET /api/statistics/fruits/{id}/plantations/
+
+        ``id`` is a FruitVariety id. Returns the plantations growing that variety,
+        one row per plantation: farmer, the plantation's own total_area and the
+        area planted with this variety on it. Same scope/status rules as the rest
+        of the statistics endpoints (head of region limited to their region,
+        ?status= filters by moderation, default 'all').
+      parameters:
+      - in: path
+        name: fruit_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/fruits/{id}/:
+    get:
+      operationId: api_statistics_fruits_retrieve_2
+      description: |-
+        GET /api/statistics/fruits/{id}/
+        GET /api/statistics/fruits/{id}/?regions=1,2&status=approved
+
+        The same statistics as a /fruits/ row, split by variety of that fruit.
+        Every variety gets a row (zeros when it has no plantings), so the response
+        still works as the plain variety list it used to be.
+
+        ?regions= — id регионов через запятую; без параметра — по всей стране.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/quick-stats/:
+    get:
+      operationId: api_statistics_quick_stats_retrieve
+      description: Быстрые статистики для виджетов дашборда
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/regions/:
+    get:
+      operationId: api_statistics_regions_retrieve
+      description: |-
+        GET /api/statistics/regions/
+
+        One row per region (total / fruit_garden / vineyard blocks) plus a trailing
+        TOTAL row. Layered: the selector fetches and aggregates, the serializer
+        shapes the response, the view only glues them together.
+
+        ?status=all|approved|pending|rejected — всё (по умолчанию) / подтверждённые /
+        неподтверждённые / отклонённые.
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/regions/{id}/:
+    get:
+      operationId: api_statistics_regions_retrieve_2
+      description: |-
+        GET /api/statistics/regions/{id}/
+
+        District breakdown for a region: one row per district (zero blocks for
+        empty districts) plus a trailing TOTAL row. Layered like the regions list.
+        Honours ?status=all|approved|pending|rejected (default all); the dedicated
+        status endpoints below force a fixed status.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/statistics/users/detailed/:
+    get:
+      operationId: api_statistics_users_detailed_retrieve
+      description: |-
+        Детальная статистика по всем пользователям системы с их плантациями
+        GET /api/statistics/users/detailed/
+
+        ?status=all|approved|pending|rejected — всё (по умолчанию) / подтверждённые /
+        неподтверждённые / отклонённые.
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/tasks/:
+    get:
+      operationId: api_tasks_list
+      description: |-
+        Список задач в зоне видимости пользователя и постановка новой задачи.
+
+        Видимость: роли 1/3 — все задачи, роль 2 — свой регион, роль 0 — только те,
+        где он исполнитель или автор. Создавать могут роли 1 и 2 (``CanManageTasks``).
+      parameters:
+      - in: query
+        name: assigner
+        schema:
+          type: integer
+      - in: query
+        name: deadline_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: deadline_before
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: district
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Район(ы)
+        explode: true
+        style: form
+      - in: query
+        name: executor
+        schema:
+          type: integer
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: overdue
+        schema:
+          type: boolean
+        description: Просроченные
+      - in: query
+        name: plantation
+        schema:
+          type: integer
+      - in: query
+        name: region
+        schema:
+          type: array
+          items:
+            type: integer
+            title: Вилоят
+            enum:
+            - 1
+            - 10
+            - 11
+            - 12
+            - 13
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+            - 7
+            - 8
+            - 9
+        description: |-
+          Регион(ы)
+
+          * `1` - Tashkent
+          * `2` - Andijan
+          * `3` - Bukhara
+          * `4` - Fergana
+          * `5` - Jizzakh
+          * `6` - Kashkadarya
+          * `7` - Navoi
+          * `8` - Namangan
+          * `9` - Samarkand
+          * `10` - Sirdarya
+          * `11` - Surkhandarya
+          * `12` - Karakalpakstan
+          * `13` - Khorezm
+        explode: true
+        style: form
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Поиск (название, описание, ID плантации)
+      - in: query
+        name: status
+        schema:
+          type: array
+          items:
+            type: string
+            title: Статус
+            enum:
+            - accepted
+            - done
+            - in_progress
+            - new
+            - rejected
+        description: |-
+          Статус(ы)
+
+          * `new` - Новая
+          * `in_progress` - В работе
+          * `done` - Выполнена, ожидает проверки
+          * `accepted` - Принята
+          * `rejected` - Возвращена на доработку
+        explode: true
+        style: form
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTaskListList'
+          description: ''
+    post:
+      operationId: api_tasks_create
+      description: |-
+        Список задач в зоне видимости пользователя и постановка новой задачи.
+
+        Видимость: роли 1/3 — все задачи, роль 2 — свой регион, роль 0 — только те,
+        где он исполнитель или автор. Создавать могут роли 1 и 2 (``CanManageTasks``).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreateUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TaskCreateUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TaskCreateUpdate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskCreateUpdate'
+          description: ''
+  /api/tasks/{id}/:
+    get:
+      operationId: api_tasks_retrieve
+      description: |-
+        Карточка задачи; правка и удаление — только автором.
+
+        Задача вне зоны видимости вернёт 404 (за счёт скоупнутого queryset),
+        чужая задача внутри зоны видимости — 403 (``IsTaskAssigner``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+          description: ''
+    put:
+      operationId: api_tasks_update
+      description: |-
+        Карточка задачи; правка и удаление — только автором.
+
+        Задача вне зоны видимости вернёт 404 (за счёт скоупнутого queryset),
+        чужая задача внутри зоны видимости — 403 (``IsTaskAssigner``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreateUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TaskCreateUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TaskCreateUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskCreateUpdate'
+          description: ''
+    patch:
+      operationId: api_tasks_partial_update
+      description: |-
+        Карточка задачи; правка и удаление — только автором.
+
+        Задача вне зоны видимости вернёт 404 (за счёт скоупнутого queryset),
+        чужая задача внутри зоны видимости — 403 (``IsTaskAssigner``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTaskCreateUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTaskCreateUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTaskCreateUpdate'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskCreateUpdate'
+          description: ''
+    delete:
+      operationId: api_tasks_destroy
+      description: |-
+        Карточка задачи; правка и удаление — только автором.
+
+        Задача вне зоны видимости вернёт 404 (за счёт скоупнутого queryset),
+        чужая задача внутри зоны видимости — 403 (``IsTaskAssigner``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '204':
+          description: No response body
+  /api/tasks/{id}/status/:
+    post:
+      operationId: api_tasks_status_create
+      description: |-
+        Смена статуса задачи.
+
+        Исполнитель ведёт задачу ``new -> in_progress -> done``; автор затем
+        принимает (``accepted``) или возвращает на доработку (``rejected``).
+        Допустимость перехода и роль проверяет ``task.services``.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskStatusUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TaskStatusUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TaskStatusUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+          description: ''
+  /api/tasks/executors/:
+    get:
+      operationId: api_tasks_executors_list
+      description: |-
+        Кого текущий пользователь вправе назначить исполнителем.
+
+        Нужен отдельно от ``/api/users/``, потому что тот список не скоупится по
+        региону. Можно сузить до района: ``?district=<id>``.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTaskExecutorList'
+          description: ''
+  /api/tasks/stats/:
+    get:
+      operationId: api_tasks_stats_retrieve
+      description: |-
+        Счётчики задач по статусам в зоне видимости пользователя.
+
+        Принимает те же query-параметры, что и список задач (``TaskFilter``),
+        поэтому счётчики согласованы с текущей выборкой на экране.
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStats'
+          description: ''
+  /api/users/:
+    get:
+      operationId: api_users_list
+      description: API for listing users with region and search filters
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedUserList'
+          description: ''
+  /api/users/{id}/:
+    get:
+      operationId: api_users_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetail'
+          description: ''
+  /api/users/{id}/kpi/:
+    post:
+      operationId: api_users_kpi_create
+      description: API для обновления KPI пользователя
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/users/create/:
+    post:
+      operationId: api_users_create_create
+      description: |-
+        Create a new user. Only superusers can create users.
+
+        Required fields: username, first_name, last_name, phone_number
+        Optional fields: password, district, region, user_role
+
+        user_role: 0=Regular User, 1=Superuser, 2=Head of Region, 3=Only View
+        If user_role=2 (Head of Region), region is required.
+        If region is provided without district, the first district in that region will be assigned.
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+  /api/users/profile/:
+    get:
+      operationId: api_users_profile_retrieve
+      description: Получение информации о текущем пользователе
+      tags:
+      - api
+      responses:
+        '200':
+          description: No response body
+components:
+  schemas:
+    ApprovedPlantationList:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        farmer:
+          $ref: '#/components/schemas/FarmerOutput'
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        planted_area:
+          type: string
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaOutput'
+        created_by:
+          $ref: '#/components/schemas/UserShort'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        moderated_by:
+          $ref: '#/components/schemas/UserShort'
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата модерации
+      required:
+      - created_at
+      - created_by
+      - farmer
+      - fruit_areas
+      - id
+      - land_type
+      - moderated_by
+      - planted_area
+      - total_area
+    ArchivedPlantationList:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        farmer:
+          $ref: '#/components/schemas/FarmerOutput'
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        planted_area:
+          type: string
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaOutput'
+        created_by:
+          $ref: '#/components/schemas/UserShort'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+      required:
+      - created_at
+      - created_by
+      - farmer
+      - fruit_areas
+      - id
+      - land_type
+      - planted_area
+      - total_area
+    CustomTokenObtainPair:
+      type: object
+      properties:
+        username:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - password
+      - username
+    DirectionEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      type: integer
+      description: |-
+        * `1` - Томчилатиб суғориш тизимлари учун
+        * `2` - Қудуқ/насос станциялари учун
+        * `3` - Кўчат учун
+        * `4` - Шпалер учун
+        * `5` - Лимон учун
+        * `6` - Муқобил энергия учун
+    District:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Туман номи
+          maxLength: 250
+        region:
+          allOf:
+          - $ref: '#/components/schemas/RegionEnum'
+          title: Вилоят
+          minimum: -2147483648
+          maximum: 2147483647
+        region_name:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - name
+      - region
+      - region_name
+    DistrictShortOutput:
+      type: object
+      properties:
+        name:
+          type: string
+          title: Туман номи
+          maxLength: 250
+        region:
+          allOf:
+          - $ref: '#/components/schemas/RegionEnum'
+          title: Вилоят
+          minimum: -2147483648
+          maximum: 2147483647
+      required:
+      - name
+      - region
+    Farmer:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Фермер хўжалиги номи
+          maxLength: 100
+        founder_name:
+          type: string
+          title: Таъсисчи ismi
+          maxLength: 100
+        director_name:
+          type: string
+          title: Хўжалик директори
+          maxLength: 100
+        phone_number:
+          type: string
+          title: Телефон рақами
+          maxLength: 20
+        address:
+          type: string
+          title: Яшаш манзили
+        inn:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: ИНН
+        established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Ташкил этилган йил
+        resolution_number:
+          type: string
+          nullable: true
+          title: Резолюция рақами
+          maxLength: 100
+        district:
+          type: integer
+          nullable: true
+          title: Туман
+        email:
+          type: string
+          writeOnly: true
+          nullable: true
+        created_by:
+          type: string
+          readOnly: true
+      required:
+      - address
+      - created_by
+      - director_name
+      - established_year
+      - founder_name
+      - id
+      - inn
+      - name
+      - phone_number
+    FarmerInfoOutput:
+      type: object
+      description: Фермер внутри плантации (список и карточка плантации).
+      properties:
+        name:
+          type: string
+          title: Фермер хўжалиги номи
+          maxLength: 100
+        founder_name:
+          type: string
+          title: Таъсисчи ismi
+          maxLength: 100
+        director_name:
+          type: string
+          title: Хўжалик директори
+          maxLength: 100
+        phone_number:
+          type: string
+          title: Телефон рақами
+          maxLength: 20
+        address:
+          type: string
+          title: Яшаш манзили
+        inn:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: ИНН
+        established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Ташкил этилган йил
+        resolution_number:
+          type: string
+          nullable: true
+          title: Резолюция рақами
+          maxLength: 100
+      required:
+      - address
+      - director_name
+      - established_year
+      - founder_name
+      - inn
+      - name
+      - phone_number
+    FarmerOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Фермер хўжалиги номи
+          maxLength: 100
+        director_name:
+          type: string
+          title: Хўжалик директори
+          maxLength: 100
+        established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Ташкил этилган йил
+        inn:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: ИНН
+      required:
+      - director_name
+      - established_year
+      - id
+      - inn
+      - name
+    Fruit:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Мева номи
+          maxLength: 250
+      required:
+      - id
+      - name
+    FruitAreaCardOutput:
+      type: object
+      description: 'Фруктовая зона в карточке плантации: плюс полигон ``coordinates``
+        (GA-32).'
+      properties:
+        fruit:
+          type: string
+          readOnly: true
+        variety:
+          type: string
+          readOnly: true
+          nullable: true
+        rootstock:
+          type: string
+          readOnly: true
+          nullable: true
+        planted_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Экилган йили
+        planted_date:
+          type: string
+          format: date
+          nullable: true
+          title: Экилган сана
+        area:
+          type: number
+          format: double
+          nullable: true
+          title: Экин ер майдони (га)
+        schema:
+          type: string
+          nullable: true
+          title: Схема кўчати (напр. 3x4)
+          maxLength: 10
+        weight:
+          type: number
+          format: double
+          nullable: true
+          title: Вес (в тоннах)
+        fenced:
+          type: boolean
+          title: Огорожено
+        hundredweight:
+          type: string
+          readOnly: true
+        kochat_soni:
+          type: string
+          readOnly: true
+        iqtisodiy_samarasiz:
+          type: boolean
+        economic_inefficient_area:
+          type: number
+          format: double
+          title: Economic Inefficient Area (GA)
+        coordinates:
+          nullable: true
+          title: Полигон зоны
+      required:
+      - fruit
+      - hundredweight
+      - kochat_soni
+      - rootstock
+      - variety
+    FruitAreaDetailOutput:
+      type: object
+      description: 'Фруктовая зона: справочники — названиями, плюс вычисляемые hundredweight
+        / kochat_soni.'
+      properties:
+        fruit:
+          type: string
+          readOnly: true
+        variety:
+          type: string
+          readOnly: true
+          nullable: true
+        rootstock:
+          type: string
+          readOnly: true
+          nullable: true
+        planted_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Экилган йили
+        planted_date:
+          type: string
+          format: date
+          nullable: true
+          title: Экилган сана
+        area:
+          type: number
+          format: double
+          nullable: true
+          title: Экин ер майдони (га)
+        schema:
+          type: string
+          nullable: true
+          title: Схема кўчати (напр. 3x4)
+          maxLength: 10
+        weight:
+          type: number
+          format: double
+          nullable: true
+          title: Вес (в тоннах)
+        fenced:
+          type: boolean
+          title: Огорожено
+        hundredweight:
+          type: string
+          readOnly: true
+        kochat_soni:
+          type: string
+          readOnly: true
+        iqtisodiy_samarasiz:
+          type: boolean
+        economic_inefficient_area:
+          type: number
+          format: double
+          title: Economic Inefficient Area (GA)
+      required:
+      - fruit
+      - hundredweight
+      - kochat_soni
+      - rootstock
+      - variety
+    FruitAreaInput:
+      type: object
+      properties:
+        fruit:
+          type: integer
+        variety:
+          type: integer
+        rootstock:
+          type: integer
+        planted_year:
+          type: integer
+        planted_date:
+          type: string
+          format: date
+          nullable: true
+          title: Экилган сана
+        area:
+          type: number
+          format: double
+        schema:
+          type: string
+          nullable: true
+          title: Схема кўчати (напр. 3x4)
+          maxLength: 10
+        weight:
+          type: number
+          format: double
+        fenced:
+          type: boolean
+          title: Огорожено
+        iqtisodiy_samarasiz:
+          type: boolean
+        economic_inefficient_area:
+          type: number
+          format: double
+          title: Economic Inefficient Area (GA)
+    FruitAreaMobileOutput:
+      type: object
+      description: 'Фруктовая зона для мобильного приложения: справочники — {id, name}.'
+      properties:
+        fruit:
+          allOf:
+          - $ref: '#/components/schemas/ReferenceOutput'
+          readOnly: true
+        variety:
+          allOf:
+          - $ref: '#/components/schemas/ReferenceOutput'
+          readOnly: true
+        rootstock:
+          allOf:
+          - $ref: '#/components/schemas/ReferenceOutput'
+          readOnly: true
+        planted_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Экилган йили
+        planted_date:
+          type: string
+          format: date
+          nullable: true
+          title: Экилган сана
+        area:
+          type: number
+          format: double
+          nullable: true
+          title: Экин ер майдони (га)
+        schema:
+          type: string
+          nullable: true
+          title: Схема кўчати (напр. 3x4)
+          maxLength: 10
+        weight:
+          type: number
+          format: double
+          nullable: true
+          title: Вес (в тоннах)
+        fenced:
+          type: boolean
+          title: Огорожено
+        hundredweight:
+          type: string
+          readOnly: true
+        kochat_soni:
+          type: string
+          readOnly: true
+        iqtisodiy_samarasiz:
+          type: boolean
+        economic_inefficient_area:
+          type: number
+          format: double
+          title: Economic Inefficient Area (GA)
+        coordinates:
+          nullable: true
+          title: Полигон зоны
+      required:
+      - fruit
+      - hundredweight
+      - kochat_soni
+      - rootstock
+      - variety
+    FruitAreaOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        fruit_name:
+          type: string
+          readOnly: true
+        variety_name:
+          type: string
+          readOnly: true
+        area:
+          type: number
+          format: double
+          nullable: true
+          title: Экин ер майдони (га)
+      required:
+      - fruit_name
+      - id
+      - variety_name
+    FruitVariety:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Нав номи
+          maxLength: 250
+        fruit:
+          type: integer
+          title: Мева
+        fruit_name:
+          type: string
+          readOnly: true
+      required:
+      - fruit
+      - fruit_name
+      - id
+      - name
+    InvestTypeEnum:
+      enum:
+      - 1
+      - 2
+      type: integer
+      description: |-
+        * `1` - Махаллий
+        * `2` - Хорижий
+    InvestmentOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        invest_type:
+          allOf:
+          - $ref: '#/components/schemas/InvestTypeEnum'
+          title: Маҳаллий ёки хорижий
+          minimum: -2147483648
+          maximum: 2147483647
+        investment_amount:
+          type: number
+          format: double
+          title: Хорижий инвестиция
+      required:
+      - id
+      - invest_type
+    LandTypeEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      - 4
+      type: integer
+      description: |-
+        * `1` - Лалми
+        * `2` - Тоғ олди
+        * `3` - Адир
+        * `4` - Сувли майдон
+    MobilePlantationDetailOutput:
+      type: object
+      description: |-
+        Карточка для мобильного приложения: без координат, района, фермера и prev_data;
+        справочники зон — {id, name}. Queryset — ``plantations.selectors.mobile_card_queryset``.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        types:
+          allOf:
+          - $ref: '#/components/schemas/PlantationTypeOutput'
+          readOnly: true
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        economic_inefficient_area:
+          type: string
+          readOnly: true
+        planted_area:
+          type: string
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        is_fertile:
+          type: boolean
+          title: Ҳосилли ёки ҳосилсиз
+        irrigation_systems_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Қудуқлар сони
+        kontur_number:
+          nullable: true
+          title: Контур рақами
+          description: Контур рақами (список строк)
+        investments:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvestmentOutput'
+          readOnly: true
+        reservoirs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReservoirOutput'
+          readOnly: true
+        trellises:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrellisCardOutput'
+          readOnly: true
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaMobileOutput'
+          readOnly: true
+        total_fruitarea:
+          type: string
+          readOnly: true
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationImageOutput'
+          readOnly: true
+        subsidies:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubsidyOutput'
+          readOnly: true
+        chegara_area:
+          type: string
+          readOnly: true
+        is_rejected:
+          type: boolean
+          title: Отклонено
+        archived:
+          type: boolean
+          title: Архивировано
+        user_locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationUserLocationOutput'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата обновления
+        created_by:
+          type: integer
+          nullable: true
+          title: Кто создал
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата модерации
+        moderated_by:
+          type: integer
+          nullable: true
+          title: Кто провел модерацию
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCommentOutput'
+          readOnly: true
+        moderation_comment:
+          type: string
+          readOnly: true
+        deal_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        deal_date:
+          type: string
+          format: date
+          nullable: true
+        deal_file:
+          type: string
+          format: uri
+          nullable: true
+        resolution_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        resolution_date:
+          type: string
+          format: date
+          nullable: true
+        resolution_file:
+          type: string
+          format: uri
+          nullable: true
+        empty_area_polygons:
+          title: Полигоны пустой площади
+        not_usable_area_polygons:
+          title: Полигоны непригодной площади
+        irrigation_area_polygons:
+          title: Полигоны орошения
+      required:
+      - chegara_area
+      - comments
+      - created_at
+      - economic_inefficient_area
+      - fruit_areas
+      - id
+      - images
+      - investments
+      - land_type
+      - moderation_comment
+      - planted_area
+      - reservoirs
+      - subsidies
+      - total_area
+      - total_fruitarea
+      - trellises
+      - types
+      - user_locations
+    ModerationTypeEnum:
+      enum:
+      - create
+      - update
+      - delete
+      type: string
+      description: |-
+        * `create` - Создание
+        * `update` - Изменение
+        * `delete` - Удаление
+    NearbyDistrictOutput:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+      required:
+      - id
+      - name
+    NullEnum:
+      enum:
+      - null
+    PaginatedApprovedPlantationListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovedPlantationList'
+    PaginatedArchivedPlantationListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchivedPlantationList'
+    PaginatedFarmerList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Farmer'
+    PaginatedFruitAreaDetailOutputList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaDetailOutput'
+    PaginatedPendingPlantationListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PendingPlantationList'
+    PaginatedPlantationListOutputList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationListOutput'
+    PaginatedPlantationMapOutputList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationMapOutput'
+    PaginatedPlantationNearbyOutputList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationNearbyOutput'
+    PaginatedRejectedPlantationListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RejectedPlantationList'
+    PaginatedTaskExecutorList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskExecutor'
+    PaginatedTaskListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskList'
+    PaginatedUserList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+    PatchedFarmer:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Фермер хўжалиги номи
+          maxLength: 100
+        founder_name:
+          type: string
+          title: Таъсисчи ismi
+          maxLength: 100
+        director_name:
+          type: string
+          title: Хўжалик директори
+          maxLength: 100
+        phone_number:
+          type: string
+          title: Телефон рақами
+          maxLength: 20
+        address:
+          type: string
+          title: Яшаш манзили
+        inn:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: ИНН
+        established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Ташкил этилган йил
+        resolution_number:
+          type: string
+          nullable: true
+          title: Резолюция рақами
+          maxLength: 100
+        district:
+          type: integer
+          nullable: true
+          title: Туман
+        email:
+          type: string
+          writeOnly: true
+          nullable: true
+        created_by:
+          type: string
+          readOnly: true
+    PatchedFruitAreaInput:
+      type: object
+      properties:
+        fruit:
+          type: integer
+        variety:
+          type: integer
+        rootstock:
+          type: integer
+        planted_year:
+          type: integer
+        planted_date:
+          type: string
+          format: date
+          nullable: true
+          title: Экилган сана
+        area:
+          type: number
+          format: double
+        schema:
+          type: string
+          nullable: true
+          title: Схема кўчати (напр. 3x4)
+          maxLength: 10
+        weight:
+          type: number
+          format: double
+        fenced:
+          type: boolean
+          title: Огорожено
+        iqtisodiy_samarasiz:
+          type: boolean
+        economic_inefficient_area:
+          type: number
+          format: double
+          title: Economic Inefficient Area (GA)
+    PatchedPlantationUpdateInput:
+      type: object
+      description: |-
+        Правка плантации (PATCH/PUT карточки, /update/, /mobile-update/).
+
+        Вложенные списки проверяются только на форму (список словарей) —
+        раскладывает их ``plantations.services.plantation.update_plantation``.
+      properties:
+        empty_area_polygons:
+          nullable: true
+        not_usable_area_polygons:
+          nullable: true
+        irrigation_area_polygons:
+          nullable: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        types:
+          $ref: '#/components/schemas/PlantationTypeInput'
+        coordinates:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        investments:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        reservoirs: {}
+        trellises:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        fruit_areas:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        subsidies:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          nullable: true
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        is_deleting:
+          type: boolean
+          title: Ochirilishi kere
+        archived:
+          type: boolean
+          title: Архивировано
+        moderation_type:
+          allOf:
+          - $ref: '#/components/schemas/ModerationTypeEnum'
+          title: Тип операции модерации
+          description: |-
+            Тип операции, ожидающей модерации
+
+            * `create` - Создание
+            * `update` - Изменение
+            * `delete` - Удаление
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        kontur_number:
+          type: array
+          items:
+            type: string
+        user_location:
+          type: object
+          additionalProperties: {}
+          nullable: true
+        deal_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        deal_date:
+          type: string
+          format: date
+          nullable: true
+        deal_file:
+          type: string
+          format: uri
+          nullable: true
+        resolution_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        resolution_date:
+          type: string
+          format: date
+          nullable: true
+        resolution_file:
+          type: string
+          format: uri
+          nullable: true
+    PatchedTaskCreateUpdate:
+      type: object
+      description: Приём данных задачи. ``assigner`` берётся из request.user в сервисе.
+      properties:
+        title:
+          type: string
+          maxLength: 150
+        plantation:
+          type: integer
+          nullable: true
+        executor:
+          type: integer
+        district:
+          type: integer
+          title: Туман
+        description:
+          type: string
+          nullable: true
+        file:
+          type: string
+          format: uri
+          nullable: true
+        deadline:
+          type: string
+          format: date-time
+          nullable: true
+    PendingPlantationList:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        planted_area:
+          type: string
+          readOnly: true
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        farmer:
+          $ref: '#/components/schemas/FarmerOutput'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата обновления
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата модерации
+      required:
+      - created_at
+      - farmer
+      - id
+      - land_type
+      - planted_area
+    PlantationComment:
+      type: object
+      description: Сериализатор для комментариев плантации.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        body:
+          type: string
+          title: Текст комментария
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        created_by:
+          type: string
+          readOnly: true
+        image:
+          type: string
+          format: uri
+          nullable: true
+          title: URL изображения
+          description: URL изображения из модерации (legacy)
+          maxLength: 200
+        action:
+          type: string
+          nullable: true
+          title: Действие модерации
+          description: 'Тип действия: delete_request, reject, approve и т.д. (legacy)'
+          maxLength: 50
+      required:
+      - body
+      - created_at
+      - created_by
+      - id
+    PlantationCommentOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        body:
+          type: string
+          title: Текст комментария
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/UserShort'
+          readOnly: true
+        image:
+          type: string
+          format: uri
+          nullable: true
+          title: URL изображения
+          description: URL изображения из модерации (legacy)
+          maxLength: 200
+        action:
+          type: string
+          nullable: true
+          title: Действие модерации
+          description: 'Тип действия: delete_request, reject, approve и т.д. (legacy)'
+          maxLength: 50
+      required:
+      - body
+      - created_at
+      - created_by
+      - id
+    PlantationCoordinateOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+      required:
+      - id
+      - latitude
+      - longitude
+    PlantationCoordinates:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+      required:
+      - id
+      - latitude
+      - longitude
+    PlantationCreate:
+      type: object
+      properties:
+        empty_area_polygons:
+          nullable: true
+        not_usable_area_polygons:
+          nullable: true
+        irrigation_area_polygons:
+          nullable: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        district:
+          type: integer
+          title: Туман
+        farmer:
+          type: integer
+          nullable: true
+          title: Фермер
+        farmer_data:
+          allOf:
+          - $ref: '#/components/schemas/Farmer'
+          nullable: true
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        kontur_number:
+          type: array
+          items:
+            type: string
+        is_fertile:
+          type: boolean
+          title: Ҳосилли ёки ҳосилсиз
+        irrigation_systems_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Қудуқлар сони
+        pump_station_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Насос станцияси сони
+        coordinates:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCoordinates'
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationFruitAreaCreateUpdate'
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationImageCreate'
+        investments:
+          type: array
+          items: {}
+        reservoirs:
+          type: array
+          items: {}
+          nullable: true
+        trellises:
+          type: array
+          items: {}
+          nullable: true
+        subsidies:
+          type: array
+          items: {}
+          nullable: true
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        types:
+          $ref: '#/components/schemas/PlantationType'
+        user_location:
+          type: object
+          additionalProperties: {}
+          nullable: true
+        deal_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        deal_date:
+          type: string
+          format: date
+          nullable: true
+        deal_file:
+          type: string
+          format: uri
+          nullable: true
+        resolution_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        resolution_date:
+          type: string
+          format: date
+          nullable: true
+        resolution_file:
+          type: string
+          format: uri
+          nullable: true
+      required:
+      - district
+      - investments
+      - land_type
+    PlantationDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        types:
+          allOf:
+          - $ref: '#/components/schemas/PlantationType'
+          readOnly: true
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        economic_inefficient_area:
+          type: string
+          readOnly: true
+        planted_area:
+          type: string
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        is_fertile:
+          type: boolean
+          title: Ҳосилли ёки ҳосилсиз
+        irrigation_systems_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Қудуқлар сони
+        reservoir_count:
+          type: string
+          readOnly: true
+        pump_station_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Насос станцияси сони
+        kontur_number:
+          nullable: true
+          title: Контур рақами
+          description: Контур рақами (список строк)
+        district:
+          type: string
+          readOnly: true
+        farmer:
+          type: string
+          readOnly: true
+        investments:
+          type: string
+          readOnly: true
+        reservoirs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reservoir'
+          readOnly: true
+        trellises:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trellis'
+          readOnly: true
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaCardOutput'
+          readOnly: true
+        total_fruitarea:
+          type: string
+          readOnly: true
+        images:
+          type: string
+          readOnly: true
+        coordinates:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCoordinates'
+          readOnly: true
+        subsidies:
+          type: string
+          readOnly: true
+        polygon_area:
+          type: string
+          readOnly: true
+        chegara_area:
+          type: string
+          readOnly: true
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        is_rejected:
+          type: boolean
+          title: Отклонено
+        is_deleting:
+          type: boolean
+          title: Ochirilishi kere
+        archived:
+          type: boolean
+          title: Архивировано
+        prev_data:
+          type: string
+          readOnly: true
+        user_locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationUserLocation'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата обновления
+        created_by:
+          type: integer
+          nullable: true
+          title: Кто создал
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата модерации
+        moderated_by:
+          type: integer
+          nullable: true
+          title: Кто провел модерацию
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationComment'
+          readOnly: true
+        moderation_comment:
+          type: string
+          readOnly: true
+        deal_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        deal_date:
+          type: string
+          format: date
+          nullable: true
+        deal_file:
+          type: string
+          format: uri
+          nullable: true
+        resolution_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        resolution_date:
+          type: string
+          format: date
+          nullable: true
+        resolution_file:
+          type: string
+          format: uri
+          nullable: true
+        empty_area_polygons:
+          title: Полигоны пустой площади
+        not_usable_area_polygons:
+          title: Полигоны непригодной площади
+        irrigation_area_polygons:
+          title: Полигоны орошения
+      required:
+      - chegara_area
+      - comments
+      - coordinates
+      - created_at
+      - district
+      - economic_inefficient_area
+      - farmer
+      - fruit_areas
+      - id
+      - images
+      - investments
+      - land_type
+      - moderation_comment
+      - planted_area
+      - polygon_area
+      - prev_data
+      - reservoir_count
+      - reservoirs
+      - subsidies
+      - total_area
+      - total_fruitarea
+      - trellises
+      - types
+      - user_locations
+    PlantationDetailOutput:
+      type: object
+      description: |-
+        Карточка плантации (нужен ``request`` в context — полные URL файлов).
+
+        Объект — из ``plantations.selectors.get_plantation_card``: агрегаты и
+        ``card_images`` — из ``plantation_card_queryset``, развёрнутый prev_data —
+        ``prev_data_display``. economic_inefficient_area / planted_area — свойства
+        модели по prefetch зон.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        types:
+          allOf:
+          - $ref: '#/components/schemas/PlantationTypeOutput'
+          readOnly: true
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        economic_inefficient_area:
+          type: string
+          readOnly: true
+        planted_area:
+          type: string
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        is_fertile:
+          type: boolean
+          title: Ҳосилли ёки ҳосилсиз
+        irrigation_systems_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Қудуқлар сони
+        reservoir_count:
+          type: integer
+          readOnly: true
+        pump_station_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Насос станцияси сони
+        kontur_number:
+          nullable: true
+          title: Контур рақами
+          description: Контур рақами (список строк)
+        district:
+          allOf:
+          - $ref: '#/components/schemas/DistrictShortOutput'
+          readOnly: true
+        farmer:
+          allOf:
+          - $ref: '#/components/schemas/FarmerInfoOutput'
+          readOnly: true
+        investments:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvestmentOutput'
+          readOnly: true
+        reservoirs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReservoirOutput'
+          readOnly: true
+        trellises:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrellisCardOutput'
+          readOnly: true
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaCardOutput'
+          readOnly: true
+        total_fruitarea:
+          type: string
+          readOnly: true
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationImageOutput'
+          readOnly: true
+        coordinates:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCoordinateOutput'
+          readOnly: true
+        subsidies:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubsidyOutput'
+          readOnly: true
+        polygon_area:
+          type: string
+          readOnly: true
+        chegara_area:
+          type: string
+          readOnly: true
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        is_rejected:
+          type: boolean
+          title: Отклонено
+        is_deleting:
+          type: boolean
+          title: Ochirilishi kere
+        archived:
+          type: boolean
+          title: Архивировано
+        prev_data:
+          type: string
+          readOnly: true
+        user_locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationUserLocationOutput'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата обновления
+        created_by:
+          type: integer
+          nullable: true
+          title: Кто создал
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата модерации
+        moderated_by:
+          type: integer
+          nullable: true
+          title: Кто провел модерацию
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCommentOutput'
+          readOnly: true
+        moderation_comment:
+          type: string
+          readOnly: true
+        deal_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        deal_date:
+          type: string
+          format: date
+          nullable: true
+        deal_file:
+          type: string
+          format: uri
+          nullable: true
+        resolution_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        resolution_date:
+          type: string
+          format: date
+          nullable: true
+        resolution_file:
+          type: string
+          format: uri
+          nullable: true
+        empty_area_polygons:
+          title: Полигоны пустой площади
+        not_usable_area_polygons:
+          title: Полигоны непригодной площади
+        irrigation_area_polygons:
+          title: Полигоны орошения
+      required:
+      - chegara_area
+      - comments
+      - coordinates
+      - created_at
+      - district
+      - economic_inefficient_area
+      - farmer
+      - fruit_areas
+      - id
+      - images
+      - investments
+      - land_type
+      - moderation_comment
+      - planted_area
+      - polygon_area
+      - prev_data
+      - reservoir_count
+      - reservoirs
+      - subsidies
+      - total_area
+      - total_fruitarea
+      - trellises
+      - types
+      - user_locations
+    PlantationFormeMapOutput:
+      type: object
+      description: Плантация на мобильной карте района. Queryset — из ``plantations.selectors.with_map_relations``.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        coordinates:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCoordinateOutput'
+          readOnly: true
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        archived:
+          type: boolean
+          title: Архивировано
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        farmer_name:
+          type: string
+          readOnly: true
+          nullable: true
+        kontur_number:
+          nullable: true
+          title: Контур рақами
+          description: Контур рақами (список строк)
+      required:
+      - coordinates
+      - farmer_name
+      - id
+      - total_area
+    PlantationFruitAreaCreateUpdate:
+      type: object
+      description: |-
+        Вложенные зоны в PlantationCreateSerializer: create_plantation пишет их как есть,
+        поэтому значения по умолчанию подставляются здесь же.
+
+        ``coordinates`` — полигон зоны (GA-32): формат и площадь проверяет
+        ``plantations.services.plot_geometry`` в create_plantation.
+      properties:
+        fruit:
+          type: integer
+        variety:
+          type: integer
+        rootstock:
+          type: integer
+        planted_year:
+          type: integer
+        planted_date:
+          type: string
+          format: date
+          nullable: true
+          title: Экилган сана
+        area:
+          type: number
+          format: double
+        schema:
+          type: string
+          nullable: true
+          title: Схема кўчати (напр. 3x4)
+          maxLength: 10
+        weight:
+          type: number
+          format: double
+        fenced:
+          type: boolean
+          title: Огорожено
+        iqtisodiy_samarasiz:
+          type: boolean
+        economic_inefficient_area:
+          type: number
+          format: double
+          title: Economic Inefficient Area (GA)
+        coordinates:
+          nullable: true
+    PlantationImageCreate:
+      type: object
+      properties:
+        image:
+          type: string
+          format: uri
+      required:
+      - image
+    PlantationImageOutput:
+      type: object
+      description: Изображение с полным URL (нужен ``request`` в context).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        image_url:
+          type: string
+          format: uri
+          readOnly: true
+      required:
+      - id
+      - image_url
+    PlantationListOutput:
+      type: object
+      description: |-
+        Плантация в общем списке (без изображений и координат).
+
+        Агрегаты — из аннотаций ``plantations.selectors.plantation_list_queryset``,
+        вложенные списки — из его prefetch.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        types:
+          allOf:
+          - $ref: '#/components/schemas/PlantationTypeOutput'
+          readOnly: true
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        economic_inefficient_area:
+          type: number
+          format: double
+          readOnly: true
+        planted_area:
+          type: number
+          format: double
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        is_fertile:
+          type: boolean
+          title: Ҳосилли ёки ҳосилсиз
+        irrigation_systems_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Қудуқлар сони
+        reservoir_count:
+          type: integer
+          readOnly: true
+        pump_station_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Насос станцияси сони
+        kontur_number:
+          nullable: true
+          title: Контур рақами
+          description: Контур рақами (список строк)
+        district:
+          allOf:
+          - $ref: '#/components/schemas/DistrictShortOutput'
+          readOnly: true
+        farmer:
+          allOf:
+          - $ref: '#/components/schemas/FarmerInfoOutput'
+          readOnly: true
+        investments:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvestmentOutput'
+          readOnly: true
+        reservoirs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReservoirOutput'
+          readOnly: true
+        trellises:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrellisOutput'
+          readOnly: true
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaDetailOutput'
+          readOnly: true
+        total_fruitarea:
+          type: number
+          format: double
+          readOnly: true
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        is_rejected:
+          type: boolean
+          title: Отклонено
+        is_deleting:
+          type: boolean
+          title: Ochirilishi kere
+        archived:
+          type: boolean
+          title: Архивировано
+      required:
+      - district
+      - economic_inefficient_area
+      - farmer
+      - fruit_areas
+      - id
+      - investments
+      - land_type
+      - planted_area
+      - reservoir_count
+      - reservoirs
+      - total_area
+      - total_fruitarea
+      - trellises
+      - types
+    PlantationMapOutput:
+      type: object
+      description: Плантация на карте; name — имя фермера. Queryset — из ``plantations.selectors.with_map_relations``.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+          nullable: true
+        coordinates:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationCoordinateOutput'
+          readOnly: true
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        is_rejected:
+          type: boolean
+          title: Отклонено
+        is_deleting:
+          type: boolean
+          title: Ochirilishi kere
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+      required:
+      - coordinates
+      - id
+      - name
+      - total_area
+    PlantationNearbyMapItemOutput:
+      type: object
+      properties:
+        id:
+          type: integer
+        farmer_name:
+          type: string
+          nullable: true
+        district:
+          $ref: '#/components/schemas/NearbyDistrictOutput'
+        chegara_area:
+          type: number
+          format: double
+          description: Площадь контура, га
+        status:
+          $ref: '#/components/schemas/StatusF80Enum'
+        fruits:
+          type: array
+          items:
+            type: string
+          description: Фрукты по убыванию площади
+        center_lat:
+          type: number
+          format: double
+          nullable: true
+        center_lng:
+          type: number
+          format: double
+          nullable: true
+        distance:
+          type: number
+          format: double
+          nullable: true
+          description: Метры до центра; 0 — точка внутри контура; null без lat/lng
+        is_mine:
+          type: boolean
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+          description: Упрощённый контур [[lat, lng], ...]; нет при too_many
+      required:
+      - center_lat
+      - center_lng
+      - chegara_area
+      - distance
+      - district
+      - farmer_name
+      - fruits
+      - id
+      - is_mine
+      - status
+    PlantationNearbyMapOutput:
+      type: object
+      properties:
+        too_many:
+          type: boolean
+          description: 'В области больше лимита: отданы первые без контуров'
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantationNearbyMapItemOutput'
+      required:
+      - results
+      - too_many
+    PlantationNearbyOutput:
+      type: object
+      properties:
+        id:
+          type: integer
+        farmer_name:
+          type: string
+          nullable: true
+        district:
+          $ref: '#/components/schemas/NearbyDistrictOutput'
+        chegara_area:
+          type: number
+          format: double
+          description: Площадь контура, га
+        status:
+          $ref: '#/components/schemas/StatusF80Enum'
+        fruits:
+          type: array
+          items:
+            type: string
+          description: Фрукты по убыванию площади
+        center_lat:
+          type: number
+          format: double
+          nullable: true
+        center_lng:
+          type: number
+          format: double
+          nullable: true
+        distance:
+          type: number
+          format: double
+          nullable: true
+          description: Метры до центра; 0 — точка внутри контура; null без lat/lng
+        is_mine:
+          type: boolean
+      required:
+      - center_lat
+      - center_lng
+      - chegara_area
+      - distance
+      - district
+      - farmer_name
+      - fruits
+      - id
+      - is_mine
+      - status
+    PlantationType:
+      type: object
+      properties:
+        plantation_type:
+          allOf:
+          - $ref: '#/components/schemas/PlantationTypeEnum'
+          title: Тури
+          description: |-
+            Плантация тури (Issiqxona, Uzumzor, Bog)
+
+            * `1` - Bog
+            * `2` - Uzumzor
+            * `3` - Issiqxona
+          minimum: -2147483648
+          maximum: 2147483647
+        type_choice:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Тип
+        subtype:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Подтип
+      required:
+      - plantation_type
+    PlantationTypeEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      type: integer
+      description: |-
+        * `1` - Bog
+        * `2` - Uzumzor
+        * `3` - Issiqxona
+    PlantationTypeInput:
+      type: object
+      properties:
+        plantation_type:
+          allOf:
+          - $ref: '#/components/schemas/PlantationTypeEnum'
+          title: Тури
+          description: |-
+            Плантация тури (Issiqxona, Uzumzor, Bog)
+
+            * `1` - Bog
+            * `2` - Uzumzor
+            * `3` - Issiqxona
+          minimum: -2147483648
+          maximum: 2147483647
+        type_choice:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Тип
+        subtype:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Подтип
+      required:
+      - plantation_type
+    PlantationTypeOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        plantation_type:
+          allOf:
+          - $ref: '#/components/schemas/PlantationTypeEnum'
+          title: Тури
+          description: |-
+            Плантация тури (Issiqxona, Uzumzor, Bog)
+
+            * `1` - Bog
+            * `2` - Uzumzor
+            * `3` - Issiqxona
+          minimum: -2147483648
+          maximum: 2147483647
+        type_choice:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Тип
+        subtype:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Подтип
+      required:
+      - plantation_type
+    PlantationUpdateInput:
+      type: object
+      description: |-
+        Правка плантации (PATCH/PUT карточки, /update/, /mobile-update/).
+
+        Вложенные списки проверяются только на форму (список словарей) —
+        раскладывает их ``plantations.services.plantation.update_plantation``.
+      properties:
+        empty_area_polygons:
+          nullable: true
+        not_usable_area_polygons:
+          nullable: true
+        irrigation_area_polygons:
+          nullable: true
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        empty_area:
+          type: number
+          format: double
+          title: Пустая площадь (га)
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        types:
+          $ref: '#/components/schemas/PlantationTypeInput'
+        coordinates:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        investments:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        reservoirs: {}
+        trellises:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        fruit_areas:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        subsidies:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          nullable: true
+        is_checked:
+          type: boolean
+          title: Tekshirildi
+        is_deleting:
+          type: boolean
+          title: Ochirilishi kere
+        archived:
+          type: boolean
+          title: Архивировано
+        moderation_type:
+          allOf:
+          - $ref: '#/components/schemas/ModerationTypeEnum'
+          title: Тип операции модерации
+          description: |-
+            Тип операции, ожидающей модерации
+
+            * `create` - Создание
+            * `update` - Изменение
+            * `delete` - Удаление
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        kontur_number:
+          type: array
+          items:
+            type: string
+        user_location:
+          type: object
+          additionalProperties: {}
+          nullable: true
+        deal_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        deal_date:
+          type: string
+          format: date
+          nullable: true
+        deal_file:
+          type: string
+          format: uri
+          nullable: true
+        resolution_number:
+          type: string
+          nullable: true
+          maxLength: 50
+        resolution_date:
+          type: string
+          format: date
+          nullable: true
+        resolution_file:
+          type: string
+          format: uri
+          nullable: true
+    PlantationUserLocation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        latitude:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        recorded_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - id
+      - latitude
+      - longitude
+      - recorded_at
+    PlantationUserLocationOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        recorded_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - id
+      - recorded_at
+    ReferenceOutput:
+      type: object
+      description: 'Запись справочника (фрукт, сорт, подвой): id и название.'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - name
+    RegionEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      - 13
+      type: integer
+      description: |-
+        * `1` - Tashkent
+        * `2` - Andijan
+        * `3` - Bukhara
+        * `4` - Fergana
+        * `5` - Jizzakh
+        * `6` - Kashkadarya
+        * `7` - Navoi
+        * `8` - Namangan
+        * `9` - Samarkand
+        * `10` - Sirdarya
+        * `11` - Surkhandarya
+        * `12` - Karakalpakstan
+        * `13` - Khorezm
+    RejectedPlantationList:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        farmer:
+          $ref: '#/components/schemas/FarmerOutput'
+        land_type:
+          allOf:
+          - $ref: '#/components/schemas/LandTypeEnum'
+          title: Жойлашган тури
+          minimum: -2147483648
+          maximum: 2147483647
+        total_area:
+          type: number
+          format: double
+          title: Жами ер майдони гектар
+        planted_area:
+          type: string
+          readOnly: true
+        irrigation_area:
+          type: number
+          format: double
+          title: Томчилатиб суғориш майдони
+        fertility_score:
+          type: number
+          format: double
+          nullable: true
+          title: Унумдорлиги банитет балли
+          description: Балли унумдорлиги (1-100)
+        garden_established_year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          nullable: true
+          title: Боғ барпо этилган йил
+        not_usable_area:
+          type: number
+          format: double
+          title: Непригодная площадь (га)
+        fruit_areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FruitAreaOutput'
+        created_by:
+          $ref: '#/components/schemas/UserShort'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        moderated_by:
+          $ref: '#/components/schemas/UserShort'
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Дата модерации
+        moderation_comment:
+          nullable: true
+          title: Комментарий модерации (legacy)
+          description: Сохранена для совместимости со старыми клиентами
+      required:
+      - created_at
+      - created_by
+      - farmer
+      - fruit_areas
+      - id
+      - land_type
+      - moderated_by
+      - planted_area
+      - total_area
+    Reservoir:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plantation:
+          type: integer
+          title: Плантация
+        reservoir_type:
+          nullable: true
+          title: Quduq тури
+          minimum: -2147483648
+          maximum: 2147483647
+          oneOf:
+          - $ref: '#/components/schemas/ReservoirTypeEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        reservoir_volume:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - plantation
+      - reservoir_volume
+    ReservoirOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plantation:
+          type: integer
+          title: Плантация
+        reservoir_type:
+          nullable: true
+          title: Quduq тури
+          minimum: -2147483648
+          maximum: 2147483647
+          oneOf:
+          - $ref: '#/components/schemas/ReservoirTypeEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        reservoir_volume:
+          type: number
+          format: double
+          nullable: true
+          title: Quduq ҳажми (м³)
+          readOnly: true
+      required:
+      - id
+      - plantation
+      - reservoir_volume
+    ReservoirTypeEnum:
+      enum:
+      - 1
+      - 2
+      type: integer
+      description: |-
+        * `1` - Beton
+        * `2` - Qoplama
+    Rootstock:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Пайвантак номи
+          maxLength: 100
+        fruit:
+          type: integer
+          title: Мева тури
+        fruit_name:
+          type: string
+          readOnly: true
+      required:
+      - fruit
+      - fruit_name
+      - id
+      - name
+    Status855Enum:
+      enum:
+      - new
+      - in_progress
+      - done
+      - accepted
+      - rejected
+      type: string
+      description: |-
+        * `new` - Новая
+        * `in_progress` - В работе
+        * `done` - Выполнена, ожидает проверки
+        * `accepted` - Принята
+        * `rejected` - Возвращена на доработку
+    StatusF80Enum:
+      enum:
+      - pending
+      - approved
+      - rejected
+      type: string
+      description: |-
+        * `pending` - pending
+        * `approved` - approved
+        * `rejected` - rejected
+    SubsidyOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Ажратилган йил
+        contract_number:
+          type: string
+          title: Субсидия шартнома рақами
+          maxLength: 50
+        direction:
+          allOf:
+          - $ref: '#/components/schemas/DirectionEnum'
+          title: Йўналиши
+          minimum: -2147483648
+          maximum: 2147483647
+        amount:
+          type: number
+          format: double
+          title: Миқдори сўм
+        efficiency:
+          type: boolean
+          title: Самарадорлиги
+      required:
+      - amount
+      - contract_number
+      - direction
+      - efficiency
+      - year
+    TaskCreateUpdate:
+      type: object
+      description: Приём данных задачи. ``assigner`` берётся из request.user в сервисе.
+      properties:
+        title:
+          type: string
+          maxLength: 150
+        plantation:
+          type: integer
+          nullable: true
+        executor:
+          type: integer
+        district:
+          type: integer
+          title: Туман
+        description:
+          type: string
+          nullable: true
+        file:
+          type: string
+          format: uri
+          nullable: true
+        deadline:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - district
+      - executor
+      - title
+    TaskDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 150
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status855Enum'
+          title: Статус
+        status_display:
+          type: string
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          nullable: true
+        is_overdue:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        assigner:
+          allOf:
+          - $ref: '#/components/schemas/UserShort'
+          readOnly: true
+        executor:
+          allOf:
+          - $ref: '#/components/schemas/UserShort'
+          readOnly: true
+        district:
+          allOf:
+          - $ref: '#/components/schemas/District'
+          readOnly: true
+        plantation:
+          allOf:
+          - $ref: '#/components/schemas/TaskPlantation'
+          readOnly: true
+        description:
+          type: string
+          nullable: true
+        file:
+          type: string
+          format: uri
+          nullable: true
+        result_comment:
+          type: string
+          nullable: true
+          title: Отчёт исполнителя
+        review_comment:
+          type: string
+          nullable: true
+          title: Резолюция автора
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Взята в работу
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Отмечена выполненной
+        reviewed_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Проверена автором
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата обновления
+      required:
+      - assigner
+      - created_at
+      - district
+      - executor
+      - id
+      - is_overdue
+      - plantation
+      - status_display
+      - title
+      - updated_at
+    TaskExecutor:
+      type: object
+      description: 'Кандидат в исполнители: кто это и из какого района.'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        phone_number:
+          type: string
+          maxLength: 255
+        user_role:
+          allOf:
+          - $ref: '#/components/schemas/UserRoleEnum'
+          title: Роль пользователя
+          minimum: -2147483648
+          maximum: 2147483647
+        district:
+          type: integer
+          nullable: true
+        district_name:
+          type: string
+          readOnly: true
+        region:
+          type: integer
+          readOnly: true
+      required:
+      - district_name
+      - id
+      - phone_number
+      - region
+      - username
+    TaskList:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 150
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status855Enum'
+          title: Статус
+        status_display:
+          type: string
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          nullable: true
+        is_overdue:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Дата создания
+        assigner:
+          allOf:
+          - $ref: '#/components/schemas/UserShort'
+          readOnly: true
+        executor:
+          allOf:
+          - $ref: '#/components/schemas/UserShort'
+          readOnly: true
+        district:
+          allOf:
+          - $ref: '#/components/schemas/District'
+          readOnly: true
+        plantation:
+          type: integer
+          nullable: true
+      required:
+      - assigner
+      - created_at
+      - district
+      - executor
+      - id
+      - is_overdue
+      - status_display
+      - title
+    TaskPlantation:
+      type: object
+      description: Краткая карточка плантации — контекст «что перепроверять».
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        district_name:
+          type: string
+          readOnly: true
+        moderation_status:
+          type: string
+          readOnly: true
+        is_rejected:
+          type: boolean
+          readOnly: true
+        total_area:
+          type: number
+          format: double
+          readOnly: true
+      required:
+      - district_name
+      - id
+      - is_rejected
+      - moderation_status
+      - total_area
+    TaskStats:
+      type: object
+      description: Ответ эндпоинта счётчиков — объявлен ради корректной схемы в /docs/.
+      properties:
+        total:
+          type: integer
+        overdue:
+          type: integer
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+      required:
+      - by_status
+      - overdue
+      - total
+    TaskStatusUpdate:
+      type: object
+      description: Смена статуса. Комментарий сервис кладёт в отчёт или в резолюцию.
+      properties:
+        status:
+          $ref: '#/components/schemas/Status855Enum'
+        comment:
+          type: string
+          nullable: true
+      required:
+      - status
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          writeOnly: true
+      required:
+      - access
+      - refresh
+    Trellis:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plantation:
+          type: integer
+          title: Плантация
+        trellis_installed_area:
+          type: number
+          format: double
+          title: Шпаллар ўрнатилган майдон
+        trellis_type:
+          nullable: true
+          title: Шпаллер тури
+          minimum: -2147483648
+          maximum: 2147483647
+          oneOf:
+          - $ref: '#/components/schemas/TrellisTypeEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        trellis_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Шпаллар сони
+        coordinates:
+          nullable: true
+          title: Полигон шпалер
+      required:
+      - id
+      - plantation
+    TrellisCardOutput:
+      type: object
+      description: 'Шпалеры в карточке плантации: плюс полигон ``coordinates`` (GA-32).'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plantation:
+          type: integer
+          title: Плантация
+        trellis_installed_area:
+          type: number
+          format: double
+          title: Шпаллар ўрнатилган майдон
+        trellis_type:
+          nullable: true
+          title: Шпаллер тури
+          minimum: -2147483648
+          maximum: 2147483647
+          oneOf:
+          - $ref: '#/components/schemas/TrellisTypeEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        trellis_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Шпаллар сони
+        coordinates:
+          nullable: true
+          title: Полигон шпалер
+      required:
+      - id
+      - plantation
+    TrellisOutput:
+      type: object
+      description: |-
+        ModelSerializer, у которого набор полей можно сузить в точке использования.
+
+        Позволяет держать один канонический сериализатор на модель (со всеми
+        полями), а на каждом эндпоинте выбирать нужное подмножество, не плодя
+        вложенные классы-дубли:
+
+            farmer = FarmerSerializer(fields=('id', 'name'), read_only=True)
+            fruits = FruitAreaSerializer(many=True, exclude=('area',))
+
+        ``fields``  — оставить только перечисленные поля;
+        ``exclude`` — убрать перечисленные (взаимоисключающи с ``fields``).
+
+        Работает и с ``many=True``: ``many_init`` пробрасывает kwargs в дочерний
+        сериализатор, а ``fields``/``exclude`` не входят в ``LIST_SERIALIZER_KWARGS``,
+        поэтому до ``ListSerializer`` не доходят.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plantation:
+          type: integer
+          title: Плантация
+        trellis_installed_area:
+          type: number
+          format: double
+          title: Шпаллар ўрнатилган майдон
+        trellis_type:
+          nullable: true
+          title: Шпаллер тури
+          minimum: -2147483648
+          maximum: 2147483647
+          oneOf:
+          - $ref: '#/components/schemas/TrellisTypeEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        trellis_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+          title: Шпаллар сони
+      required:
+      - id
+      - plantation
+    TrellisTypeEnum:
+      enum:
+      - 1
+      - 2
+      type: integer
+      description: |-
+        * `1` - Beton
+        * `2` - Temir
+    User:
+      type: object
+      description: Базовый сериализатор для списка пользователей
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        phone_number:
+          type: string
+          maxLength: 255
+        contact_link:
+          type: string
+          format: uri
+          nullable: true
+          title: Ссылка для связи
+          maxLength: 255
+        location:
+          type: string
+          readOnly: true
+        last_login:
+          type: string
+          readOnly: true
+        kpi_current:
+          type: string
+          readOnly: true
+        user_role:
+          allOf:
+          - $ref: '#/components/schemas/UserRoleEnum'
+          title: Роль пользователя
+          minimum: -2147483648
+          maximum: 2147483647
+      required:
+      - id
+      - kpi_current
+      - last_login
+      - location
+      - phone_number
+      - username
+    UserDetail:
+      type: object
+      description: Расширенный сериализатор для детального просмотра пользователя
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        phone_number:
+          type: string
+          maxLength: 255
+        contact_link:
+          type: string
+          format: uri
+          nullable: true
+          title: Ссылка для связи
+          maxLength: 255
+        location:
+          type: string
+          readOnly: true
+        last_login:
+          type: string
+          readOnly: true
+        kpi_current:
+          type: string
+          readOnly: true
+        user_role:
+          allOf:
+          - $ref: '#/components/schemas/UserRoleEnum'
+          title: Роль пользователя
+          minimum: -2147483648
+          maximum: 2147483647
+        kpi_archive:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - kpi_archive
+      - kpi_current
+      - last_login
+      - location
+      - phone_number
+      - username
+    UserRoleEnum:
+      enum:
+      - 0
+      - 1
+      - 2
+      - 3
+      type: integer
+      description: |-
+        * `0` - Regular User
+        * `1` - Superuser
+        * `2` - Head of Region
+        * `3` - Only View
+    UserShort:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+      required:
+      - id
+      - username
