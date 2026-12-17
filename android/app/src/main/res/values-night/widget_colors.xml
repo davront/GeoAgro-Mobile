@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#1C1C1E</color>
+    <color name="widget_ink">#FFFFFF</color>
+    <color name="widget_ink2">#E5E5EA</color>
+    <color name="widget_ink3">#98989F</color>
+    <color name="widget_line">#38383A</color>
+    <color name="widget_ok">#30D158</color>
+    <color name="widget_wait">#FF9F0A</color>
+    <color name="widget_bad">#FF453A</color>
+    <color name="widget_bad_text">#FF6961</color>
+    <color name="widget_btn">#30D158</color>
+    <color name="widget_btn_ink">#000000</color>
+</resources>

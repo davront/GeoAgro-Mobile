@@ -125,9 +125,19 @@ class _EditPageState extends ConsumerState<EditPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_closing) return;
+    final edit = ref.read(editVm);
+    // Вернулись из настроек GPS — проверяем снова.
+    if (state == AppLifecycleState.resumed &&
+        edit.onSiteChecked &&
+        edit.onSiteError != null) {
+      _checkOnSite();
+      return;
+    }
+    // Форма ещё закрыта — черновик не трогаем (снимок без правок стёр бы его).
+    if (!edit.onSiteReady) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
-      ref.read(editVm).saveDraftSnapshot(ref, widget.id);
+      edit.saveDraftSnapshot(ref, widget.id);
     }
   }
 
@@ -145,8 +155,21 @@ class _EditPageState extends ConsumerState<EditPage>
     final vm = ref.read(editVm);
     // Загружаем информацию о пользователе (isSpecialUser)
     vm.loadUserInfo();
+    vm.onSiteChecked = false;
     await vm.getPlantationDetail(ref, widget.id);
-    if (!mounted || !await vm.restoreDraft(ref, widget.id) || !mounted) {
+    if (!mounted || vm.loadError != null) return;
+    await _checkOnSite();
+  }
+
+  /// Форма открывается только у плантации (GPS + limit_km), черновик —
+  /// после проверки.
+  Future<void> _checkOnSite() async {
+    final vm = ref.read(editVm);
+    await vm.checkOnSite();
+    if (!mounted ||
+        !vm.onSiteReady ||
+        !await vm.restoreDraft(ref, widget.id) ||
+        !mounted) {
       return;
     }
     AppSnackBar.show(
@@ -180,7 +203,7 @@ class _EditPageState extends ConsumerState<EditPage>
     }
     // Черновик стираем, только если форма загрузилась и юзер его видел;
     // черновик другого экрана той же плантации не трогаем.
-    if (!edit.isLoading && edit.loadError == null) {
+    if (!edit.isLoading && edit.loadError == null && edit.onSiteReady) {
       edit.clearDraftIfOwn(widget.id);
     }
     _pop();
@@ -318,11 +341,13 @@ class _EditPageState extends ConsumerState<EditPage>
     final errored = edit.erroredField;
     const title = "Tahrirlaş (joyida)";
 
-    if (edit.isLoading) {
+    if (edit.isLoading || (edit.loadError == null && !edit.onSiteChecked)) {
       return Scaffold(
         backgroundColor: context.colors.background,
         appBar: CustomAppBarWidget(
-            title: "Maʼlumotlar yuklanmoqda…",
+            title: edit.isLoading
+                ? "Maʼlumotlar yuklanmoqda…"
+                : "Joylaşuv tekşirilmoqda…",
             canPop: true,
             onBackPressed: _leave),
         body: Center(
@@ -344,6 +369,28 @@ class _EditPageState extends ConsumerState<EditPage>
         body: ErrorStateWidget(
           errorMessage: edit.loadError!,
           onTap: _load,
+        ),
+      );
+    }
+    if (edit.onSiteError != null) {
+      final openSettings = edit.locationServiceOff
+          ? Geolocator.openLocationSettings
+          : edit.locationDeniedForever
+              ? Geolocator.openAppSettings
+              : null;
+      return Scaffold(
+        backgroundColor: context.colors.background,
+        appBar: CustomAppBarWidget(
+            title: title, canPop: true, onBackPressed: _leave),
+        body: ErrorStateWidget(
+          errorMessage: edit.onSiteError!,
+          onTap: _checkOnSite,
+          secondary: openSettings == null
+              ? null
+              : TextButton(
+                  onPressed: openSettings,
+                  child: const Text("Sozlamalar"),
+                ),
         ),
       );
     }
