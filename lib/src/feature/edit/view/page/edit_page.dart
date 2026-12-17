@@ -35,6 +35,7 @@ import '../../../detail_page/view/widgets/switch_card_widget.dart';
 import '../../../detail_page/view/widgets/form_style.dart';
 import '../../../home/view/pages/home_page.dart' show homePageVM;
 import '../widget/edit_dialogs.dart';
+import '../widget/edit_contour_section.dart';
 import '../widget/edit_fruit_area.dart';
 import '../widget/edit_fruit_button.dart';
 import '../../vm/edit_input_rules.dart';
@@ -62,6 +63,7 @@ class _EditPageState extends ConsumerState<EditPage>
   final Map<String, GlobalKey> _fieldKeys = {
     for (final f in const [
       'garden_established_year',
+      'coordinates',
       'plantation_type',
       'type_choice',
       'subtype',
@@ -828,6 +830,8 @@ class _EditPageState extends ConsumerState<EditPage>
                   ],
                 ),
                 // Минимум фото проверяется только при создании.
+                EditContourSection(
+                    edit: edit, sectionKey: _fieldKeys['coordinates']),
                 FormSection(title: "Boğning rasmlari", children: [
                   Consumer(
                     builder: (context, ref, child) {

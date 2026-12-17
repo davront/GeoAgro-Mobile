@@ -11,6 +11,9 @@ import 'package:agro_employee_public/src/data/model/plantation/new_plantation_mo
     show Coordinate;
 import 'package:agro_employee_public/src/feature/detail_page/vm/sub_area_form.dart';
 import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
+import 'package:agro_employee_public/src/feature/google_map/map_geometry.dart'
+    show polygonAreaHa;
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'package:agro_employee_public/src/data/repository/app_repository_impl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -293,6 +296,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (loaded == null) return false;
     return jsonEncode(_formState(ref)) != loaded ||
         hasUnsavedPhotos ||
+        contourChanged ||
         dealFilePath != null ||
         resolutionFilePath != null;
   }
@@ -745,6 +749,14 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         originalPlantationModel.emptyAreaPolygons);
     polygonIfChanged("not_usable_area_polygons", notUsableAreaPolygon,
         originalPlantationModel.notUsableAreaPolygons);
+
+    // Контур плантации — только если перерисовали (необязательно).
+    if (contourChanged) {
+      body["coordinates"] = [
+        for (final c in plantationModel.coordinates ?? const <Coordinate>[])
+          c.toJson()
+      ];
+    }
 
     // land_type
     if (_selectedYerTuriMap != null) {
@@ -2207,6 +2219,30 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     subsidiyaAmount.clear();
     _selectedEnergy = null;
     ref.read(switchEfficiency.notifier).state = false;
+    notifyListeners();
+  }
+
+  // ===== Контур плантации (перерисовка необязательна) =====
+
+  /// Контур перерисован и отличается от сохранённого.
+  bool get contourChanged =>
+      jsonEncode(plantationModel.coordinates) !=
+      jsonEncode(originalPlantationModel.coordinates);
+
+  /// Новый контур с экрана рисования: уходит в PATCH, и по нему же
+  /// проверяются участки (внутри, сумма площадей).
+  void applyContour(List<LatLng> points) {
+    plantationModel.coordinates = [
+      for (final p in points)
+        Coordinate(latitude: p.latitude, longitude: p.longitude),
+    ];
+    plantationModel.chegaraArea = polygonAreaHa(points);
+    notifyListeners();
+  }
+
+  void resetContour() {
+    plantationModel.coordinates = originalPlantationModel.coordinates;
+    plantationModel.chegaraArea = originalPlantationModel.chegaraArea;
     notifyListeners();
   }
 
