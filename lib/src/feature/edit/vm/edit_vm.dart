@@ -922,7 +922,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         await _resolveUnresolvedFruitAreas();
         _imagesToDelete.clear();
         // Фото и их id — из того же ответа, без второго GET.
-        _applyImages(plantationModel, jsonData);
+        applyImages(plantationModel, jsonData);
         // Prefill year
         if (plantationModel.gardenEstablishedYear != null) {
           _selectedDate = DateTime(plantationModel.gardenEstablishedYear!);
@@ -1425,13 +1425,33 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   /// открыть настройки приложения.
   bool locationDeniedForever = false;
 
+  /// GPS выключен в системе — экран предлагает включить.
+  bool locationServiceOff = false;
+
+  /// Joyida-правка открывается только у плантации: та же проверка, что при
+  /// сохранении. Пока не пройдена, форма закрыта; null — можно править.
+  String? onSiteError;
+  bool onSiteChecked = false;
+  bool get onSiteReady => onSiteChecked && onSiteError == null;
+
+  Future<void> checkOnSite() async {
+    onSiteChecked = false;
+    onSiteError = null;
+    notifyListeners();
+    onSiteError = await _checkLocationLimit(await _currentUserLocation());
+    onSiteChecked = true;
+    notifyListeners();
+  }
+
   /// Текущая GPS-точка для user_location. null — нет разрешения или не
   /// удалось получить за отведённое время (причина — в [_locationProblem]).
   Future<Map<String, double>?> _currentUserLocation() async {
     _locationProblem = null;
     locationDeniedForever = false;
+    locationServiceOff = false;
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
+        locationServiceOff = true;
         _locationProblem =
             "GPS öçirilgan. Joylaşuvni yoqing va qayta urinib köring";
         return null;
@@ -1448,8 +1468,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       }
       if (permission != LocationPermission.always &&
           permission != LocationPermission.whileInUse) {
-        _locationProblem =
-            "Saqlaş uçun joylaşuvga ruxsat bering va qayta urinib köring";
+        _locationProblem = "Joylaşuvga ruxsat bering va qayta urinib köring";
         return null;
       }
       final pos = await Geolocator.getCurrentPosition(
@@ -2633,7 +2652,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         return;
       }
       final decoded = jsonDecode(data);
-      _applyImages(EditPlantationModel.fromJson(decoded), decoded);
+      applyImages(EditPlantationModel.fromJson(decoded), decoded);
       notifyListeners();
     } catch (e) {
       // Не ошибка формы: остаётся прежний список фото.
@@ -2641,7 +2660,8 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     }
   }
 
-  void _applyImages(EditPlantationModel model, Object? decoded) {
+  @visibleForTesting
+  void applyImages(EditPlantationModel model, Object? decoded) {
     images = model.images ?? images;
     final imgs = decoded is Map<String, dynamic> ? decoded['images'] : null;
     if (imgs is List) {
