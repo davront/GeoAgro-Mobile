@@ -187,38 +187,6 @@ void main() {
       vm.resetFields(ref);
       expect(vm.errorFor('empty_area'), "Oçiq maydonni xaritada çizing");
     });
-
-    testWidgets('число изменили без рисунка — ошибка; старое — нет',
-        (tester) async {
-      final vm = await load(tester, {"id": 1, "empty_area": 2.0});
-      vm.emptyArea.text = '2';
-      vm.notUsableArea.text = '0';
-      expect(vm.validateSubAreasForTest(), isNull);
-      vm.emptyArea.text = '3';
-      expect(vm.validateSubAreasForTest(),
-          ('empty_area', "Oçiq maydonni xaritada çizing"));
-      vm.notUsableArea.text = '1';
-      vm.emptyArea.text = '2';
-      expect(vm.validateSubAreasForTest(),
-          ('not_usable_area', "Yaroqsiz maydonni xaritada çizing"));
-    });
-  });
-
-  test('GA-32 правка: когда фруктовой зоне нужен рисунок', () {
-    final vm = EditVM()
-      ..selectedDetails = [
-        FruitArea(fruit: 1, area: 1.5, iqtisodiysamarasiz: false),
-      ];
-    // Новая зона — рисунок обязателен.
-    expect(vm.fruitZoneNeedsPolygon(1.0), isTrue);
-    // Старая зона, площадь не меняли — можно без рисунка.
-    vm.editingDetailIndex = 0;
-    expect(vm.fruitZoneNeedsPolygon(1.5), isFalse);
-    // Площадь поменяли — нужен рисунок.
-    expect(vm.fruitZoneNeedsPolygon(2.0), isTrue);
-    // Нарисовали — требование выполнено.
-    vm.sheetPolygon = [Coordinate(latitude: 41, longitude: 69)];
-    expect(vm.fruitZoneNeedsPolygon(2.0), isFalse);
   });
 
   test('GA-32 правка: ключи ошибок участков с индексом → поля', () {

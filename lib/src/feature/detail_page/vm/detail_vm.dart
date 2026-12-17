@@ -1270,16 +1270,12 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
           "Foydalanişga yaroqsiz maydonni kiriting (bölmasa 0)");
     } else if (notUsable < 0) {
       _fail('not_usable_area', "Maydon manfiy bölişi mumkin emas");
-    } else if (notUsable > 0 && notUsableAreaPolygon == null) {
-      _fail('not_usable_area', "Yaroqsiz maydonni xaritada çizing");
     }
     final empty = _num(emptyArea);
     if (empty == null) {
       _fail('empty_area', "Oçiq maydonni kiriting (bölmasa 0)");
     } else if (empty < 0) {
       _fail('empty_area', "Maydon manfiy bölişi mumkin emas");
-    } else if (empty > 0 && emptyAreaPolygon == null) {
-      _fail('empty_area', "Oçiq maydonni xaritada çizing");
     }
     final subAreas = validateAllSubAreas();
     if (subAreas != null) _fail(subAreas.$1, subAreas.$2);
@@ -1541,8 +1537,6 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     final area = _num(cultivatedArea);
     if (area == null || area < 0.1) {
       _fail('sheet_area', minArea);
-    } else if (sheetPolygon == null) {
-      _fail('sheet_area', "Ekilgan maydonni xaritada çizing");
     }
     if (tonnaController.text.trim().isNotEmpty &&
         _num(tonnaController) == null) {

@@ -84,9 +84,6 @@ class _EditFruitBottomShitState extends ConsumerState<EditFruitBottomShit> {
     if (area == null || area < 0.1) {
       return ('area', "Maydonni kiriting (kamida 0,1 ga)");
     }
-    if (vm.fruitZoneNeedsPolygon(area)) {
-      return ('area', "Ekilgan maydonni xaritada çizing");
-    }
     if (vm.tonnaController.text.trim().isNotEmpty &&
         num(vm.tonnaController) == null) {
       return ('tonna', "Hosil miqdori notöğri");

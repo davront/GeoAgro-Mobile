@@ -1250,7 +1250,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (_num(emptyArea) == null) {
       return ('empty_area', AppStrings.errorEmptyAreaInvalid);
     }
-    final subAreasError = _validateSubAreas() ?? validateAllSubAreas();
+    final subAreasError = validateAllSubAreas();
     if (subAreasError != null) return subAreasError;
     // 6) Shartnoma/qaror
     final dealResolutionError = _validateDealResolutionGroups();
@@ -2218,33 +2218,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
 
   @visibleForTesting
   void loadSubAreasForTest() => _loadSubAreas();
-
-  /// Зона из шторки обязана быть нарисована, если она новая или у неё
-  /// поменяли площадь; нетронутая старая зона остаётся числом.
-  bool fruitZoneNeedsPolygon(double area) {
-    if (sheetPolygon != null) return false;
-    final i = editingDetailIndex;
-    if (i == null || i >= selectedDetails.length) return true;
-    return _doubleChanged(area, selectedDetails[i].area);
-  }
-
-  /// Открытая и непригодная земля: изменённое число > 0 без рисунка.
-  (String, String)? _validateSubAreas() {
-    bool needs(double? value, double? original, List<Coordinate>? polygon) =>
-        (value ?? 0) > 0 && polygon == null && _doubleChanged(value, original);
-    if (needs(_num(notUsableArea), originalPlantationModel.notUsableArea,
-        notUsableAreaPolygon)) {
-      return ('not_usable_area', "Yaroqsiz maydonni xaritada çizing");
-    }
-    if (needs(
-        _num(emptyArea), originalPlantationModel.emptyArea, emptyAreaPolygon)) {
-      return ('empty_area', "Oçiq maydonni xaritada çizing");
-    }
-    return null;
-  }
-
-  @visibleForTesting
-  (String, String)? validateSubAreasForTest() => _validateSubAreas();
 
   /// Индекс фрукта, который сейчас правится в EditFruitBottomShit, или
   /// null, если форма открыта для добавления нового.

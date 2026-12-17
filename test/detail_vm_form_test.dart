@@ -89,8 +89,8 @@ void main() {
       expect(vm.errorFor('sheet_sxema1'), isNotNull);
 
       vm.sxema1.text = '4.';
-      // GA-32: зону обычной посадки без рисунка не добавить.
-      expect(vm.validateFruitSheet(false), "Ekilgan maydonni xaritada çizing");
+      // GA-32: рисунок по желанию — зона добавляется и без него.
+      expect(vm.validateFruitSheet(false), isNull);
       vm.sheetPolygon = _coords(_sq(10, 10, 30));
       expect(vm.validateFruitSheet(false), isNull);
 
@@ -276,7 +276,7 @@ void main() {
     });
   });
 
-  testWidgets('GA-32: открытая и непригодная земля без рисунка — ошибка',
+  testWidgets('GA-32: открытая и непригодная земля без рисунка — можно',
       (tester) async {
     final vm = DetailVM();
     addTearDown(vm.dispose);
@@ -288,13 +288,10 @@ void main() {
       }),
     ));
     vm.emptyArea.text = '2';
-    vm.notUsableArea.text = '0';
-    vm.validateFields(ref);
-    expect(vm.errorFor('empty_area'), "Oçiq maydonni xaritada çizing");
-    expect(vm.errorFor('not_usable_area'), isNull);
     vm.notUsableArea.text = '1';
     vm.validateFields(ref);
-    expect(vm.errorFor('not_usable_area'), "Yaroqsiz maydonni xaritada çizing");
+    expect(vm.errorFor('empty_area'), isNull);
+    expect(vm.errorFor('not_usable_area'), isNull);
   });
 
   testWidgets('основная форма: все пустые поля подсвечены сразу',
