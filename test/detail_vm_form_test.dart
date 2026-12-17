@@ -202,6 +202,16 @@ void main() {
       expect(vm.enteredHa(SubAreaKind.empty), 0.2);
     });
 
+    test('экран рисования знает введённое число и сколько свободно', () {
+      vm.emptyArea.text = '0,2';
+      final r = vm.subAreaRequest(SubAreaKind.empty)!;
+      expect(r.enteredHa, 0.2);
+      expect(r.freeHa(0.3), closeTo(r.contourHa - r.otherAreasHa - 0.3, 1e-9));
+      vm.applySubArea(SubAreaKind.empty, _sq(10, 10, 30));
+      // «Qayta çiziş»: введённое — прежнее число, не площадь рисунка.
+      expect(vm.subAreaRequest(SubAreaKind.empty)!.enteredHa, 0.2);
+    });
+
     test('шторка другой зоны — «Kiritilgan» прежней не тянется', () {
       vm.cultivatedArea.text = '0,2';
       vm.applySubArea(SubAreaKind.fruit, _sq(10, 10, 30));

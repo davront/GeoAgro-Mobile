@@ -148,6 +148,7 @@ mixin SubAreaForm on ChangeNotifier {
       otherAreasHa: others,
       contourHa: contourHa,
       initial: current == null ? null : _latLng(current),
+      enteredHa: _entered[kind] ?? value,
     );
   }
 

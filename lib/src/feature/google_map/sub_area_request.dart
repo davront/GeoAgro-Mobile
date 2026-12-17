@@ -25,6 +25,9 @@ class SubAreaRequest {
   /// Прежний полигон при «Qayta çiziş».
   final List<LatLng>? initial;
 
+  /// Число, введённое в поле до первого рисунка («Kiritilgan»).
+  final double? enteredHa;
+
   const SubAreaRequest({
     required this.kind,
     required this.title,
@@ -33,7 +36,11 @@ class SubAreaRequest {
     required this.otherAreasHa,
     required this.contourHa,
     this.initial,
+    this.enteredHa,
   });
 
   List<List<LatLng>> get exclusiveOthers => [for (final (_, p) in others) p];
+
+  /// Свободно в плантации, если этот участок займёт [areaHa]; < 0 — перебор.
+  double freeHa(double areaHa) => contourHa - otherAreasHa - areaHa;
 }

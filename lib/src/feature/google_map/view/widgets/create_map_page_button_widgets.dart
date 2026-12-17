@@ -39,10 +39,11 @@ class CreateMapPageButtonWidgets extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Площадь — появляется, когда точек достаточно для полигона
+        // Площадь — появляется, когда точек достаточно для полигона.
+        // У участка она в сводке сверху (SubAreaSummary).
         AnimatedSwitcher(
           duration: d,
-          child: vm.drawingPoints.length >= 3
+          child: vm.drawingPoints.length >= 3 && vm.subArea == null
               ? Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _AreaCapsule(area: vm.getPolygonArea()),

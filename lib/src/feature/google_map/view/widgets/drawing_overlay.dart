@@ -13,6 +13,8 @@ import 'package:agro_employee_public/src/core/utils/area_format.dart';
 
 import '../../../../data/model/plantation/forme_map_model.dart';
 import '../../map_colors.dart';
+import '../../map_geometry.dart';
+import '../../sub_area_request.dart';
 import '../../vm/create_map_page_vm.dart';
 import 'center_ruler_widget.dart';
 import 'create_map_page_button_widgets.dart';
@@ -56,6 +58,13 @@ class DrawingOverlay extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (vm.subArea case final sub?)
+                    SubAreaSummary(
+                      request: sub,
+                      drawnHa: vm.drawingPoints.length >= 3
+                          ? polygonAreaHa(vm.drawingPoints)
+                          : null,
+                    ),
                   AnimatedSwitcher(
                     duration: d,
                     child: _locationCapsule(context, vm) ??
@@ -455,6 +464,95 @@ class _VertexPopState extends State<_VertexPop>
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Площади при рисовании участка: сколько в плантации, сколько занято
+/// другими, что ввели и что рисуется сейчас. Перебор виден сразу, до
+/// «Tayyor».
+class SubAreaSummary extends StatelessWidget {
+  final SubAreaRequest request;
+
+  /// Площадь рисунка; null — точек пока меньше трёх.
+  final double? drawnHa;
+
+  const SubAreaSummary({super.key, required this.request, this.drawnHa});
+
+  /// Полсотки: в подписи два знака, разница меньше не видна.
+  static const _eps = 0.005;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final drawn = drawnHa;
+    final entered = request.enteredHa;
+    final free = request.freeHa(drawn ?? 0);
+    final overEntered =
+        drawn != null && entered != null && drawn - entered > _eps;
+    final overTotal = free < -_eps;
+
+    Widget row(String label, String value, {Color? color, bool bold = false}) {
+      final style = AppTypography.labelSmall(context).copyWith(
+        color: color ?? c.textPrimary,
+        fontWeight: bold ? FontWeight.w600 : null,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(label,
+                  style: style.copyWith(
+                      color: color ?? c.textSecondary,
+                      fontWeight: FontWeight.normal)),
+            ),
+            Text(value, style: style),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Semantics(
+        container: true,
+        liveRegion: overEntered || overTotal,
+        child: GlassSurface.surface(
+          compact: true,
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                row("Plantatsiya maydoni", formatHectares(request.contourHa)),
+                if (request.otherAreasHa > _eps)
+                  row("Boşqa maydonlar", formatHectares(request.otherAreasHa)),
+                if (entered != null) row("Kiritilgan", formatHectares(entered)),
+                row(
+                  "Çizilgan",
+                  drawn == null ? "—" : formatHectares(drawn),
+                  color: overEntered ? c.statusPendingText : null,
+                  bold: true,
+                ),
+                if (overEntered)
+                  row("Kiritilgandan köp",
+                      "+${formatHectares(drawn - entered)}",
+                      color: c.statusPendingText),
+                row(
+                  overTotal ? "Plantatsiyadan oşib ketdi" : "Böş qoldi",
+                  formatHectares(free.abs()),
+                  color: overTotal ? c.error : null,
+                  bold: overTotal,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
