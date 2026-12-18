@@ -1084,8 +1084,10 @@ class _StatsSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // minHeight, не height: высота масштабируется (.r), а отступы нет —
+    // на узких экранах фиксированная высота давала overflow.
     Widget card(double height, List<Widget> children) => Container(
-          height: height.r,
+          constraints: BoxConstraints(minHeight: height.r),
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: farmerCardDecoration(context),
           child: Column(
