@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../localization/app_strings.dart';
 import '../../../core/setting/setup.dart';
+import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/dio_error_utils.dart';
 import '../../../core/utils/plantation_location_guard.dart';
 import '../../../data/model/plantation/edit_plantation.dart';
@@ -138,7 +139,7 @@ class TaskDetailVm extends ChangeNotifier {
       final own = code == 401 || code == 403 || code == 404;
       final raw = own || (code >= 500 && data is! Map);
       return TaskApplyResult.error(
-          (raw ? null : _messageFrom(data)) ?? _fallbackFor(code));
+          (raw ? null : taskErrorMessage(data)) ?? _fallbackFor(code));
     } catch (e) {
       return TaskApplyResult.error(DioErrorUtils.messageFromAny(e));
     } finally {
@@ -209,31 +210,12 @@ class TaskDetailVm extends ChangeNotifier {
 
 /// Тело ошибки задач — либо `{"detail": "..."}`, либо ошибки по полям
 /// `{"status": ["..."], "comment": ["..."]}`. Имя поля пользователю не
-/// показываем: бэкенд присылает уже готовую фразу. Сырой текст ответа
-/// (HTML страницы 502 и т.п.) не показываем.
-String? _messageFrom(dynamic data) {
-  if (data is String) {
-    final text = data.trim();
-    final readable =
-        text.isNotEmpty && text.length <= 200 && !text.startsWith('<');
-    return readable ? text : null;
-  }
-  if (data is! Map) return null;
-
-  for (final key in const ['detail', 'message', 'error']) {
-    final value = data[key];
-    if (value is String && value.trim().isNotEmpty) return value.trim();
-  }
-
-  for (final value in data.values) {
-    if (value is List && value.isNotEmpty) {
-      final first = value.first;
-      if (first is String && first.trim().isNotEmpty) return first.trim();
-    } else if (value is String && value.trim().isNotEmpty) {
-      return value.trim();
-    }
-  }
-  return null;
+/// показываем: бэкенд присылает уже готовую фразу. Длинный сырой текст
+/// ответа (трейс и т.п.) не показываем.
+@visibleForTesting
+String? taskErrorMessage(dynamic data) {
+  if (data is String && data.trim().length > 200) return null;
+  return ApiErrorParser.message(data, order: ApiErrorParser.detailFirst);
 }
 
 String _fallbackFor(int statusCode) {

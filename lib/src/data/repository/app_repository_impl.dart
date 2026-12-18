@@ -70,9 +70,12 @@ class AppRepositoryImpl implements AppRepo {
     }
   }
 
-  /// Delete Plantation permanently (send to moderation)
+  /// Delete Plantation permanently (send to moderation). Статус и тело
+  /// ответа как есть — решение (403/уже отправлено/принято) в
+  /// [HomePageVm.deleteOutcome]. null — ответа нет (сеть, 5xx без тела).
   @override
-  Future<String?> deletePlantation({required int id, String? reason}) async {
+  Future<ApiResponse?> deletePlantation(
+      {required int id, String? reason}) async {
     try {
       final body = {
         "moderation_comment": [
@@ -82,101 +85,16 @@ class AppRepositoryImpl implements AppRepo {
 
       final response =
           await ApiService.patch("${ApiConst.apiPlantations}$id/delete/", body);
-      if (response != null) {
-        debugPrint("deletePlantation: Response status: ${response.statusCode}");
-        debugPrint("deletePlantation: Response data: ${response.data}");
-
-        // Проверяем статус код
-        if (response.statusCode == 200 || response.statusCode == 201) {
-          return jsonEncode(response.data);
-        } else {
-          // Проверяем статус код 403
-          if (response.statusCode == 403) {
-            debugPrint(
-                "deletePlantation: 403 Forbidden detected in response status");
-            return "FORBIDDEN_403";
-          }
-
-          // Проверяем данные ответа на наличие информации об ошибке 403
-          if (response.data != null) {
-            try {
-              final responseData = response.data;
-              if (responseData is Map) {
-                final detail =
-                    responseData["detail"]?.toString().toLowerCase() ?? "";
-                if (detail.contains("forbidden") ||
-                    detail.contains("ruxsat") ||
-                    detail.contains("доступ")) {
-                  debugPrint("deletePlantation: 403 detected in response data");
-                  return "FORBIDDEN_403";
-                }
-              } else if (responseData is String) {
-                final responseStr = responseData.toLowerCase();
-                if (responseStr.contains("forbidden") ||
-                    responseStr.contains("ruxsat") ||
-                    responseStr.contains("доступ") ||
-                    responseStr.contains("403")) {
-                  debugPrint(
-                      "deletePlantation: 403 detected in response string");
-                  return "FORBIDDEN_403";
-                }
-              }
-            } catch (_) {
-              // Игнорируем ошибки парсинга
-            }
-          }
-
-          // Возвращаем данные об ошибке
-          return jsonEncode(response.data);
-        }
-      }
-      debugPrint("deletePlantation: Response is null");
-      return null;
+      if (response == null) return null;
+      debugPrint("deletePlantation: Response status: ${response.statusCode}");
+      return ApiResponse(
+          statusCode: response.statusCode ?? 0, data: response.data);
     } on DioException catch (e) {
-      debugPrint(
-          "deletePlantation: DioException - Status: ${e.response?.statusCode}");
       _recordError(e);
-      debugPrint(
-          "deletePlantation: DioException - Data: ${e.response?.data ?? e.message}");
-
-      // Обработка ошибки 403 (Forbidden)
-      if (e.response?.statusCode == 403) {
-        debugPrint("deletePlantation: 403 Forbidden detected in DioException");
-        return "FORBIDDEN_403";
-      }
-
-      // Если ответ содержит данные, проверяем их на наличие информации об ошибке 403
-      if (e.response?.data != null) {
-        try {
-          final errorData = e.response!.data;
-          if (errorData is Map) {
-            final detail = errorData["detail"]?.toString().toLowerCase() ?? "";
-            if (detail.contains("forbidden") ||
-                detail.contains("ruxsat") ||
-                detail.contains("доступ")) {
-              debugPrint(
-                  "deletePlantation: 403 detected in DioException error data");
-              return "FORBIDDEN_403";
-            }
-          } else if (errorData is String) {
-            final errorStr = errorData.toLowerCase();
-            if (errorStr.contains("forbidden") ||
-                errorStr.contains("ruxsat") ||
-                errorStr.contains("доступ") ||
-                errorStr.contains("403")) {
-              debugPrint(
-                  "deletePlantation: 403 detected in DioException error string");
-              return "FORBIDDEN_403";
-            }
-          }
-        } catch (_) {
-          // Игнорируем ошибки парсинга
-        }
-      }
-
-      // Возвращаем данные об ошибке для обработки в ViewModel
-      if (e.response?.data != null) {
-        return jsonEncode(e.response!.data);
+      final r = e.response;
+      debugPrint("deletePlantation: DioException - Status: ${r?.statusCode}");
+      if (r != null && (r.statusCode == 403 || r.data != null)) {
+        return ApiResponse(statusCode: r.statusCode ?? 0, data: r.data);
       }
     } catch (e) {
       debugPrint("deletePlantation: Unexpected error: $e");
@@ -517,14 +435,17 @@ class AppRepositoryImpl implements AppRepo {
   // ===== Images per-endpoint operations =====
   @override
   Future<ApiResponse> postPlantationImage(
-      {required int id, required String filePath, String? idempotencyKey}) async {
+      {required int id,
+      required String filePath,
+      String? idempotencyKey}) async {
     try {
       final response = await ApiService.postFile(
           ApiConst.apiUpdateImage(id), filePath,
           idempotencyKey: idempotencyKey);
       return response;
     } catch (e) {
-      return ApiResponse(statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
+      return ApiResponse(
+          statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
     }
   }
 
@@ -543,7 +464,8 @@ class AppRepositoryImpl implements AppRepo {
       );
       return response;
     } catch (e) {
-      return ApiResponse(statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
+      return ApiResponse(
+          statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});
     }
   }
 

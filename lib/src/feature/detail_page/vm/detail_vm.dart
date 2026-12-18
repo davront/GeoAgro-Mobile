@@ -1047,7 +1047,10 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
         // UX-текстом, не generic полем ошибки.
         // Обрыв сети репозиторий бросает исключением — его ловит catch ниже.
         final data = response.data;
-        if (data is Map && data['subsidies'] != null) {
+        // Целевой формат {code, detail, fields} кладёт subsidies в fields.
+        if ((data is Map && data['subsidies'] != null) ||
+            (ApiErrorParser.code(data) != null &&
+                ApiErrorParser.fieldErrors(data).containsKey('subsidies'))) {
           errorMessage =
               "Subsidiya şartnoma raqami notöğri yoki oldin röyxatdan ötgan";
           _fail('subsidy', errorMessage!);

@@ -12,6 +12,7 @@ import '../../data/model/response/api_response.dart';
 import '../../data/repository/app_repository_impl.dart';
 import '../setting/setup.dart' as app_setup;
 import '../storage/upload_queue_store.dart';
+import '../utils/api_error_parser.dart';
 import '../utils/dio_error_utils.dart';
 import '../utils/network_error_utils.dart' as net;
 import '../utils/network_utils.dart';
@@ -375,7 +376,7 @@ class UploadQueueService extends ChangeNotifier {
         idempotencyKey: item.id,
       );
       if (!_isSuccess(response)) {
-        _markFailed(item, _extractError(response));
+        _markFailed(item, extractError(response));
         return;
       }
       // Сразу на диск, до всего остального: умрёт процесс после ответа —
@@ -504,7 +505,7 @@ class UploadQueueService extends ChangeNotifier {
         body: item.requestBody,
       );
       if (!_isSuccess(response)) {
-        _markFailed(item, _extractError(response));
+        _markFailed(item, extractError(response));
         return;
       }
     }
@@ -554,29 +555,24 @@ class UploadQueueService extends ChangeNotifier {
   /// Готовая фраза бэкенда или общий текст по коду. Сырую map/HTML и
   /// текст исключения, который репозиторий кладёт в message при сбое сети,
   /// пользователю не показываем.
-  String _extractError(ApiResponse response) {
+  @visibleForTesting
+  static String extractError(ApiResponse response) {
     final code = response.statusCode;
     // Тело 401 — служебный текст бэкенда или Dio. 403 — отказ в правах,
     // перевход не поможет: показываем причину от бэка.
     if (code == 401) return "Ruxsat yöq. Qayta kiring.";
+    // Тело 5xx (трейс, внутренний detail) на экран не попадает.
+    if (code >= 500) return "Serverda xatolik yuz berdi.";
     final data = response.data;
-    if (data is Map) {
-      for (final key in const ['message', 'detail', 'error']) {
-        final v = data[key];
-        if (v is String && v.trim().isNotEmpty) {
-          return isRawError(v)
-              ? "Yuborib bölmadi. Internet aloqasini tekşiring."
-              : v.trim();
-        }
-      }
-      for (final v in data.values) {
-        if (v is List && v.isNotEmpty && v.first is String) {
-          return v.first as String;
-        }
-      }
+    final text = data is Map
+        ? ApiErrorParser.message(data, order: ApiErrorParser.messageFirst)
+        : null;
+    if (text != null) {
+      return isRawError(text)
+          ? "Yuborib bölmadi. Internet aloqasini tekşiring."
+          : text;
     }
     if (code == 403) return "Sizga ruxsat berilmagan.";
-    if (code >= 500) return "Serverda xatolik yuz berdi.";
     return "Yuborib bölmadi (kod $code).";
   }
 

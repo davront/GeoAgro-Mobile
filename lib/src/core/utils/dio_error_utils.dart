@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 
+import 'api_error_parser.dart';
+
 /// Human-readable message for a DioException so VMs can show the backend's
 /// actual error instead of a generic "server error".
 class DioErrorUtils {
@@ -69,35 +71,14 @@ class DioErrorUtils {
     return "Kutilmagan xatolik yuz berdi.";
   }
 
+  /// Общий текст ([ApiErrorParser.generalMessage]), иначе ошибки полей
+  /// списком «поле: текст; …».
   static String? _fromResponseBody(dynamic data) {
-    if (data == null) return null;
-    if (data is String) {
-      final trimmed = data.trim();
-      // HTML-страница ошибки (nginx/Django) — не текст для экрана.
-      if (trimmed.isEmpty || trimmed.startsWith('<')) return null;
-      return trimmed;
-    }
-    if (data is Map) {
-      // Common DRF / custom error shapes
-      for (final key in const ['detail', 'message', 'error']) {
-        final v = data[key];
-        if (v is String && v.trim().isNotEmpty) return v.trim();
-      }
-      // Field-validation errors: {"field": ["msg"], ...}
-      final parts = <String>[];
-      data.forEach((field, value) {
-        if (value is List && value.isNotEmpty) {
-          parts.add("${field.toString()}: ${value.first}");
-        } else if (value is String && value.isNotEmpty) {
-          parts.add("${field.toString()}: $value");
-        }
-      });
-      if (parts.isNotEmpty) return parts.join('; ');
-    }
-    if (data is List && data.isNotEmpty) {
-      final first = data.first;
-      if (first is String) return first;
-    }
-    return null;
+    final general =
+        ApiErrorParser.generalMessage(data, order: ApiErrorParser.detailFirst);
+    if (general != null) return general;
+    final fields = ApiErrorParser.fieldErrors(data);
+    if (fields.isEmpty) return null;
+    return fields.entries.map((e) => '${e.key}: ${e.value}').join('; ');
   }
 }
