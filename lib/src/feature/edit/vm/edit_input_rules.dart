@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/services.dart';
 
+import '../../../core/utils/uz_text.dart' show uzSearchKey;
+
 /// Площадь, объём, тонны, схема: цифры и один десятичный разделитель.
 /// Точку показываем запятой (как formatHectares); при разборе `_norm`
 /// возвращает точку. Второй разделитель, знак сверх [maxDecimals] и цифра
@@ -168,6 +170,11 @@ double fruitAreaOf(
   }
   return null;
 }
+
+/// Имя из справочника и из плантации/черновика могут быть в разных
+/// алфавитах (бэк присылает меву именем, без id).
+bool sameRefName(String? a, String? b) =>
+    a != null && b != null && uzSearchKey(a) == uzSearchKey(b);
 
 /// Схема посадки «4X2», «4x2», «4×2», «4*2» → поля (с запятой) или null.
 (String, String)? splitSchema(String? schema) {

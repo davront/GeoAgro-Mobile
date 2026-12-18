@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:agro_employee_public/src/data/model/plantation/edit_plantation.dart';
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart'
     show Coordinate;
+import 'package:agro_employee_public/src/feature/detail_page/vm/fruit_area_sheet_form.dart';
 import 'package:agro_employee_public/src/feature/detail_page/vm/fruit_catalog_form.dart';
 import 'package:agro_employee_public/src/feature/detail_page/vm/photo_source_form.dart';
 import 'package:agro_employee_public/src/feature/detail_page/vm/plantation_type_form.dart';
@@ -33,7 +34,7 @@ import '../../../data/model/fruits/fruit_model.dart';
 import '../../../data/model/fruits/fruit_rootstocks_model.dart';
 import '../../../data/model/fruits/fruit_verity_modell.dart';
 import '../../../core/utils/date_utils.dart'
-    show plantedDateForApi, plantedDateFromApi;
+    show plantedDateForApi;
 import '../../../core/utils/geo_utils.dart';
 import '../../../core/utils/thousands_separator_input_formatter.dart';
 import '../../../core/storage/app_storage.dart';
@@ -45,7 +46,6 @@ import '../../../core/utils/network_error_utils.dart';
 import '../../../core/utils/network_utils.dart';
 import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/utils.dart';
-import '../../../core/utils/uz_text.dart';
 import 'edit_input_rules.dart';
 import '../../detail_page/view/widgets/form_style.dart' show showFormSheet;
 
@@ -82,15 +82,17 @@ final _draftSwitches = <String, StateProvider<bool>>{
   "subsidiya": switchSubsidiya,
 };
 
-// Имя из справочника и из плантации/черновика могут быть в разных алфавитах.
-bool _sameName(String? a, String? b) =>
-    a != null && b != null && uzSearchKey(a) == uzSearchKey(b);
-
 /// Итог отправки фото по «Saqlaş» ([EditVM.syncPhotos]).
 typedef PhotoSyncResult = ({int failedUploads, int lost, int failedDeletes});
 
 class EditVM extends ChangeNotifier
-    with SubAreaForm, ReservoirForm, PlantationTypeForm, FruitCatalogForm, PhotoSourceForm {
+    with
+        SubAreaForm,
+        ReservoirForm,
+        PlantationTypeForm,
+        FruitCatalogForm,
+        PhotoSourceForm,
+        FruitAreaSheetForm<FruitArea> {
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
   String _norm(String v) => v.trim().replaceAll(',', '.');
@@ -136,9 +138,6 @@ class EditVM extends ChangeNotifier
   late final TextEditingController reservoirsQoplamaliVolume =
       TextEditingController();
 
-  TextEditingController cultivatedArea = TextEditingController();
-  TextEditingController sxema1 = TextEditingController();
-  TextEditingController sxema2 = TextEditingController();
   TextEditingController konturInputController = TextEditingController();
   TextEditingController commentsController = TextEditingController();
 
@@ -427,10 +426,6 @@ class EditVM extends ChangeNotifier
   /// Слот, фото которого сейчас отправляется (во время «Saqlaş»).
   int? _uploadingIndex;
   bool isUploadingAt(int index) => _uploadingIndex == index;
-  List<FruitArea> selectedDetails = [];
-  TextEditingController tonnaController = TextEditingController();
-  TextEditingController economicInefficientAreaController =
-      TextEditingController();
   bool isLoading = true;
 
   /// Справочник мев; навы и пайвандтаги грузятся отдельно
@@ -473,9 +468,7 @@ class EditVM extends ChangeNotifier
 
   // --- Missing state fields ---
   DateTime? _selectedDate;
-  DateTime? _selectedDate2;
   DateTime? get selectedDate => _selectedDate;
-  DateTime? get selectedDate2 => _selectedDate2;
 
   int? _selectedYerTuriMap;
   int? get selectedYerTuri => _selectedYerTuriMap;
@@ -2091,7 +2084,7 @@ class EditVM extends ChangeNotifier
 
     for (final detail in unresolved) {
       final fruit = fruitList
-          .where((f) => _sameName(f.name, detail.fruitName))
+          .where((f) => sameRefName(f.name, detail.fruitName))
           .cast<FruitModel?>()
           .firstOrNull;
       if (fruit == null) continue;
@@ -2104,7 +2097,7 @@ class EditVM extends ChangeNotifier
           try {
             final varieties = fruitVarietyModelFromJson(varietyData);
             final variety = varieties
-                .where((v) => _sameName(v.name, detail.varietyName))
+                .where((v) => sameRefName(v.name, detail.varietyName))
                 .cast<FruitVarietyModel?>()
                 .firstOrNull;
             if (variety != null) detail.variety = variety.id;
@@ -2119,7 +2112,7 @@ class EditVM extends ChangeNotifier
           try {
             final rootstocks = fruitRootstocksModelFromJson(rootstockData);
             final rootstock = rootstocks
-                .where((r) => _sameName(r.name, detail.rootstockName))
+                .where((r) => sameRefName(r.name, detail.rootstockName))
                 .cast<FruitRootstocksModel?>()
                 .firstOrNull;
             if (rootstock != null) detail.rootstock = rootstock.id;
@@ -2188,20 +2181,6 @@ class EditVM extends ChangeNotifier
       };
 
   @override
-  List<(double, List<Coordinate>?)> get subAreaZones => [
-        for (final d in selectedDetails)
-          (
-            d.iqtisodiysamarasiz == true
-                ? d.economicInefficientArea ?? 0
-                : d.area ?? 0,
-            d.coordinates,
-          ),
-      ];
-
-  @override
-  int? get subAreaEditingIndex => editingDetailIndex;
-
-  @override
   String get subAreaZonesField => 'fruit_areas';
 
   @override
@@ -2230,14 +2209,6 @@ class EditVM extends ChangeNotifier
   @visibleForTesting
   void loadSubAreasForTest() => _loadSubAreas();
 
-  /// Индекс фрукта, который сейчас правится в EditFruitBottomShit, или
-  /// null, если форма открыта для добавления нового.
-  int? editingDetailIndex;
-
-  bool get isEditingDetail => editingDetailIndex != null;
-
-  /// Открывает форму фрукта, заполненную значениями [index]. Фрукт остаётся
-  /// в списке, пока не нажато «Saqlash»: закрытие формы ничего не меняет.
   /// Индекс фрукта, для которого грузятся справочники перед открытием
   /// формы; повторные нажатия в это время игнорируются.
   int? openingDetailIndex;
@@ -2269,6 +2240,8 @@ class EditVM extends ChangeNotifier
     resetFields(ref);
   }
 
+  /// Открывает форму фрукта, заполненную значениями [index]. Фрукт остаётся
+  /// в списке, пока не нажато «Saqlash»: закрытие формы ничего не меняет.
   Future<void> editDetailAt(
       int index, WidgetRef ref, BuildContext context) async {
     if (index < 0 || index >= selectedDetails.length) return;
@@ -2276,7 +2249,7 @@ class EditVM extends ChangeNotifier
     openingDetailIndex = index;
     notifyListeners();
     try {
-      await _prefillDetail(index, ref);
+      await prefillDetail(index, ref);
     } finally {
       openingDetailIndex = null;
       notifyListeners();
@@ -2287,65 +2260,6 @@ class EditVM extends ChangeNotifier
 
     // Форма закрыта (сохранено, отменено или смахнута) — сбрасываем.
     resetFields(ref);
-  }
-
-  Future<void> _prefillDetail(int index, WidgetRef ref) async {
-    final fa = selectedDetails[index];
-    _resetFieldsInternal();
-    editingDetailIndex = index;
-    resetSheetSubArea(fa.coordinates);
-
-    await getFruit();
-    selectedFruit = fruitList
-            .where((f) => f.id == fa.fruit)
-            .cast<FruitModel?>()
-            .firstOrNull ??
-        fruitList
-            .where((f) => _sameName(f.name, fa.fruitName))
-            .cast<FruitModel?>()
-            .firstOrNull;
-
-    final fruit = selectedFruit;
-    if (fruit != null) {
-      await loadFruitDetails(fruit);
-      selectedFruitVariety = fruitVerityList
-              .where((v) => v.id == fa.variety)
-              .cast<FruitVarietyModel?>()
-              .firstOrNull ??
-          fruitVerityList
-              .where((v) => _sameName(v.name, fa.varietyName))
-              .cast<FruitVarietyModel?>()
-              .firstOrNull;
-      selectedFruitRoot = fruitRootList
-              .where((r) => r.id == fa.rootstock)
-              .cast<FruitRootstocksModel?>()
-              .firstOrNull ??
-          fruitRootList
-              .where((r) => _sameName(r.name, fa.rootstockName))
-              .cast<FruitRootstocksModel?>()
-              .firstOrNull;
-    }
-
-    // Пока грузились справочники, строку могли размонтировать.
-    if (!ref.context.mounted) return;
-    final isIqtisodiy = fa.iqtisodiysamarasiz == true;
-    ref.read(switchIqtisodiy.notifier).state = isIqtisodiy;
-    if (isIqtisodiy) {
-      economicInefficientAreaController.text =
-          _displayNumber(fa.economicInefficientArea);
-      ref.read(switchFenced.notifier).state = false;
-    } else {
-      _selectedDate2 = plantedDateFromApi(fa.plantedDate, fa.plantedYear);
-      cultivatedArea.text = _displayNumber(fa.area);
-      tonnaController.text = _displayNumber(fa.weight);
-      final parts = splitSchema(fa.schema);
-      if (parts != null) {
-        sxema1.text = parts.$1;
-        sxema2.text = parts.$2;
-      }
-      ref.read(switchFenced.notifier).state = fa.fenced ?? false;
-    }
-    notifyListeners();
   }
 
   /// 3.0 → "3", 2.5 → "2.5", null → "".
@@ -2360,20 +2274,6 @@ class EditVM extends ChangeNotifier
   static String _positiveOrEmpty(num? v) =>
       v != null && v > 0 ? _displayNumber(v) : '';
 
-  /// Новый фрукт — в конец; правка — на то же место.
-  void _putDetail(FruitArea fa) {
-    // Полигон зоны — то, что сейчас в шторке: prefill кладёт туда прежний,
-    // «Öçiriş» его снимает. Экономически неэффективную зону не рисуют.
-    fa.coordinates = fa.iqtisodiysamarasiz == true ? null : sheetPolygon;
-    final i = editingDetailIndex;
-    if (i != null && i < selectedDetails.length) {
-      selectedDetails[i] = fa;
-    } else {
-      selectedDetails.add(fa);
-    }
-    editingDetailIndex = null;
-  }
-
   void removeDetailAt(int index) {
     if (index < selectedDetails.length) {
       selectedDetails.removeAt(index);
@@ -2382,18 +2282,27 @@ class EditVM extends ChangeNotifier
     notifyListeners();
   }
 
-  void addSelectedDetail(WidgetRef ref) {
-    final isIqtisodiy = ref.read(switchIqtisodiy);
+  // ===== Шторка мевы =====
 
-    if (selectedFruit == null || selectedFruitVariety == null) {
-      return;
-    }
+  @override
+  StateProvider<bool> get sheetIqtisodiySwitch => switchIqtisodiy;
 
+  @override
+  StateProvider<bool> get sheetFencedSwitch => switchFenced;
+
+  @override
+  void clearSheetErrors() {
+    if (erroredField?.startsWith('sheet_') ?? false) _clearErroredField();
+  }
+
+  @override
+  void clearDetailsError() => _clearErroredField();
+
+  @override
+  FruitArea fruitAreaFromSheet(WidgetRef ref, bool iqtisodiy) {
     // Экономически неэффективная площадь
-    if (isIqtisodiy) {
-      final econ = _num(economicInefficientAreaController) ?? 0.0;
-
-      final fa = FruitArea(
+    if (iqtisodiy) {
+      return FruitArea(
         fruit: selectedFruit?.id,
         variety: selectedFruitVariety?.id,
         rootstock: null, // Всегда null для iqtisodiy=true (поле скрыто в UI)
@@ -2408,72 +2317,32 @@ class EditVM extends ChangeNotifier
         hundredweight: null,
         kochatSoni: null,
         iqtisodiysamarasiz: true,
-        economicInefficientArea: econ,
+        economicInefficientArea: _num(economicInefficientAreaController) ?? 0.0,
+        // Экономически неэффективную зону не рисуют.
+        coordinates: null,
       );
-      _putDetail(fa);
-      _clearErroredField();
-      _resetFieldsInternal();
-      notifyListeners();
-      return;
     }
-
-    // Обычная посадка
-    if (selectedDate2 != null &&
-        cultivatedArea.text.isNotEmpty &&
-        sxema1.text.isNotEmpty &&
-        sxema2.text.isNotEmpty) {
-      final year = selectedDate2!.year.toString();
-      final areaVal = _num(cultivatedArea) ?? 0.0;
-
-      final fa = FruitArea(
-        fruit: selectedFruit?.id,
-        variety: selectedFruitVariety?.id,
-        rootstock: selectedFruitRoot?.id,
-        fruitName: selectedFruit?.name,
-        varietyName: selectedFruitVariety?.name,
-        rootstockName: selectedFruitRoot?.name,
-        plantedYear: int.tryParse(year) ?? 0,
-        plantedDate: plantedDateForApi(selectedDate2!),
-        area: areaVal,
-        schema: "${_norm(sxema1.text)}X${_norm(sxema2.text)}",
-        // Неверное значение отсекает проверка шторки.
-        weight: _num(tonnaController),
-        fenced: ref.read(switchFenced),
-        hundredweight: null,
-        kochatSoni: null,
-        iqtisodiysamarasiz: false,
-      );
-
-      _putDetail(fa);
-      _clearErroredField();
-      _resetFieldsInternal();
-      notifyListeners();
-    }
-  }
-
-  void _resetFieldsInternal() {
-    resetSheetSubArea(null);
-    // Ошибка рисования из шторки не переезжает в шторку другой зоны.
-    if (erroredField == 'sheet_area') _clearErroredField();
-    selectedFruit = null;
-    selectedFruitVariety = null;
-    selectedFruitRoot = null;
-    _selectedDate2 = null;
-    cultivatedArea.clear();
-    sxema1.clear();
-    sxema2.clear();
-    tonnaController.clear();
-    economicInefficientAreaController.clear();
-    notifyListeners();
-  }
-
-  void resetFields(WidgetRef ref) {
-    editingDetailIndex = null;
-    _resetFieldsInternal();
-    // Кнопку/строку могли размонтировать, пока была открыта шторка.
-    if (!ref.context.mounted) return;
-    ref.read(switchIqtisodiy.notifier).state = false;
-    ref.read(switchFenced.notifier).state = false;
+    return FruitArea(
+      fruit: selectedFruit?.id,
+      variety: selectedFruitVariety?.id,
+      rootstock: selectedFruitRoot?.id,
+      fruitName: selectedFruit?.name,
+      varietyName: selectedFruitVariety?.name,
+      rootstockName: selectedFruitRoot?.name,
+      plantedYear: selectedDate2!.year,
+      plantedDate: plantedDateForApi(selectedDate2!),
+      area: _num(cultivatedArea) ?? 0.0,
+      schema: "${_norm(sxema1.text)}X${_norm(sxema2.text)}",
+      // Неверное значение отсекает проверка шторки.
+      weight: _num(tonnaController),
+      fenced: ref.read(switchFenced),
+      hundredweight: null,
+      kochatSoni: null,
+      iqtisodiysamarasiz: false,
+      // Полигон зоны — то, что сейчас в шторке: prefill кладёт туда прежний,
+      // «Öçiriş» его снимает.
+      coordinates: sheetPolygon,
+    );
   }
 
   @override
@@ -2505,16 +2374,6 @@ class EditVM extends ChangeNotifier
     _selectedDate = date;
     _clearErroredField();
     plantationModel.gardenEstablishedYear = date.year;
-    notifyListeners();
-  }
-
-  void setSelectedDate2(DateTime date) {
-    _selectedDate2 = date;
-    notifyListeners();
-  }
-
-  void clearSelectedDate2() {
-    _selectedDate2 = null;
     notifyListeners();
   }
 
@@ -2556,21 +2415,6 @@ class EditVM extends ChangeNotifier
 
   void setSubsidiya(String value) {
     subsidiyaYear.text = value;
-    notifyListeners();
-  }
-
-  void setFruit(FruitModel? fruit) {
-    selectedFruit = fruit;
-    notifyListeners();
-  }
-
-  void setFruitVariety(FruitVarietyModel? fruitVariety) {
-    selectedFruitVariety = fruitVariety;
-    notifyListeners();
-  }
-
-  void setFruitRoot(FruitRootstocksModel? fruitRoot) {
-    selectedFruitRoot = fruitRoot;
     notifyListeners();
   }
 

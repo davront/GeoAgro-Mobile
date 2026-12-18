@@ -91,23 +91,59 @@ class Reservoir {
       };
 }
 
-class FruitArea {
+/// Поля мевали майдона, общие для create ([FruitArea] здесь) и edit
+/// (`edit_plantation.dart`): по ним шторка мевы заполняется для правки.
+/// [plantedYear] в create — строка, в edit — число.
+abstract interface class FruitAreaFields {
+  int? get fruit;
+  int? get variety;
+  int? get rootstock;
+  String? get fruitName;
+  String? get varietyName;
+  String? get rootstockName;
+  Object? get plantedYear;
+  String? get plantedDate;
+  double? get area;
+  String? get schema;
+  double? get weight;
+  bool? get fenced;
+  bool? get iqtisodiysamarasiz;
+  double? get economicInefficientArea;
+  List<Coordinate>? get coordinates;
+}
+
+class FruitArea implements FruitAreaFields {
+  @override
   final int? fruit; // ID фрукта
+  @override
   final int? variety; // ID сорта
+  @override
   final int? rootstock; // ID подвоя
+  @override
   final String? fruitName; // Название фрукта
+  @override
   final String? varietyName; // Название сорта
+  @override
   final String? rootstockName; // Название подвоя
+  @override
   final String? plantedYear;
+  @override
   final String? plantedDate; // YYYY-MM-DD; год бэк берёт из даты
+  @override
   final double? area;
+  @override
   final String? schema;
+  @override
   final double? weight;
+  @override
   final bool? fenced;
+  @override
   final bool? iqtisodiysamarasiz;
+  @override
   final double? economicInefficientArea;
 
   /// Нарисованная зона (GA-32), только для обычной посадки.
+  @override
   final List<Coordinate>? coordinates;
 
   FruitArea({
