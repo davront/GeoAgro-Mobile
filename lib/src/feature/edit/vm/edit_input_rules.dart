@@ -141,3 +141,30 @@ double fruitAreaOf(
         double? area,
         double? economicInefficientArea}) =>
     (iqtisodiysamarasiz == true ? economicInefficientArea : area) ?? 0.0;
+
+/// Обязательный подтип выбранного типа плантации (create и edit): бог без
+/// вида, интенсив без подтипа, узум и теплица без вида. Первая ошибка —
+/// (ключ поля, текст) или null. Сам тип (`plantation_type`) не проверяем.
+/// Без подтипа интенсивный сад потом не сохранить в правке, поэтому
+/// проверка общая.
+(String, String)? typeChoiceProblem({
+  required int? plantationType,
+  required int? bogType,
+  required int? bogSubtype,
+  required int? uzumType,
+  required int? issiqxonaType,
+}) {
+  if (plantationType == 1) {
+    if (bogType == null) return ('type_choice', "Boğ turini tanlang");
+    if (bogType == 1 && bogSubtype == null) {
+      return ('subtype', "Intensiv boğ turini tanlang");
+    }
+  } else if (plantationType == 2) {
+    if (uzumType == null) return ('type_choice', "Uzumzor turini tanlang");
+  } else if (plantationType == 3) {
+    if (issiqxonaType == null) {
+      return ('type_choice', "Issiqxona turini tanlang");
+    }
+  }
+  return null;
+}

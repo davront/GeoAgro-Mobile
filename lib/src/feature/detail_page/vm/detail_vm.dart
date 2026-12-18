@@ -19,7 +19,6 @@ import 'package:uuid/uuid.dart';
 
 import '../../../data/model/plantation/new_plantation_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
-import '../../../core/storage/app_storage.dart';
 import '../../../core/storage/draft_store.dart';
 import '../../../core/storage/upload_queue_store.dart';
 import '../../../core/queue/upload_queue_provider.dart';
@@ -35,12 +34,17 @@ import '../../../../design_system/components/banners.dart';
 import '../../google_map/sub_area_request.dart';
 import '../../edit/vm/edit_input_rules.dart';
 import 'sub_area_form.dart';
+import 'fruit_catalog_form.dart';
+import 'photo_source_form.dart';
+import 'plantation_type_form.dart';
+import 'reservoir_form.dart';
 
 final detailVM = ChangeNotifierProvider.autoDispose<DetailVM>((ref) {
   return DetailVM();
 });
 
-class DetailVM extends ChangeNotifier with SubAreaForm {
+class DetailVM extends ChangeNotifier
+    with SubAreaForm, ReservoirForm, PlantationTypeForm, FruitCatalogForm, PhotoSourceForm {
   bool postLoading = false;
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
@@ -218,83 +222,10 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   TextEditingController trellisTemirCount = TextEditingController();
   TextEditingController trellisBetonInstalledArea = TextEditingController();
   TextEditingController trellisBetonCount = TextEditingController();
+  @override
   TextEditingController reservoirsQoplamaliVolume = TextEditingController();
+  @override
   TextEditingController reservoirsBetonliVolume = TextEditingController();
-
-  // Списки для хранения нескольких резервуаров каждого типа
-  final List<TextEditingController> reservoirsBetonliVolumes = [];
-  final List<TextEditingController> reservoirsQoplamaliVolumes = [];
-
-  // Инициализация: добавляем один контроллер по умолчанию
-  void initializeReservoirs() {
-    if (reservoirsBetonliVolumes.isEmpty) {
-      reservoirsBetonliVolumes.add(reservoirsBetonliVolume);
-    }
-    if (reservoirsQoplamaliVolumes.isEmpty) {
-      reservoirsQoplamaliVolumes.add(reservoirsQoplamaliVolume);
-    }
-  }
-
-  // Методы для управления списками резервуаров
-  void addBetonReservoir() {
-    reservoirsBetonliVolumes.add(TextEditingController());
-    notifyListeners();
-  }
-
-  void removeBetonReservoir(int index) {
-    // Всегда оставляем хотя бы один контроллер
-    if (index >= 0 &&
-        index < reservoirsBetonliVolumes.length &&
-        reservoirsBetonliVolumes.length > 1) {
-      final controller = reservoirsBetonliVolumes[index];
-      // Если это основной контроллер, заменяем его на следующий
-      if (controller == reservoirsBetonliVolume) {
-        if (reservoirsBetonliVolumes.length > 1) {
-          final nextController = reservoirsBetonliVolumes[1];
-          // Копируем значение из следующего контроллера
-          reservoirsBetonliVolume.text = nextController.text;
-          // Удаляем следующий контроллер вместо основного
-          nextController.dispose();
-          reservoirsBetonliVolumes.removeAt(1);
-        }
-      } else {
-        // Удаляем дополнительный контроллер
-        controller.dispose();
-        reservoirsBetonliVolumes.removeAt(index);
-      }
-      notifyListeners();
-    }
-  }
-
-  void addQoplamaliReservoir() {
-    reservoirsQoplamaliVolumes.add(TextEditingController());
-    notifyListeners();
-  }
-
-  void removeQoplamaliReservoir(int index) {
-    // Всегда оставляем хотя бы один контроллер
-    if (index >= 0 &&
-        index < reservoirsQoplamaliVolumes.length &&
-        reservoirsQoplamaliVolumes.length > 1) {
-      final controller = reservoirsQoplamaliVolumes[index];
-      // Если это основной контроллер, заменяем его на следующий
-      if (controller == reservoirsQoplamaliVolume) {
-        if (reservoirsQoplamaliVolumes.length > 1) {
-          final nextController = reservoirsQoplamaliVolumes[1];
-          // Копируем значение из следующего контроллера
-          reservoirsQoplamaliVolume.text = nextController.text;
-          // Удаляем следующий контроллер вместо основного
-          nextController.dispose();
-          reservoirsQoplamaliVolumes.removeAt(1);
-        }
-      } else {
-        // Удаляем дополнительный контроллер
-        controller.dispose();
-        reservoirsQoplamaliVolumes.removeAt(index);
-      }
-      notifyListeners();
-    }
-  }
 
   // Имя поля (ключ бэка, напр. "plantation_type"), к которому относится
   // последняя ошибка сервера — используется UI для подсветки конкретного
@@ -349,12 +280,8 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   DateTime? _selectedDate;
   DateTime? _selectedDate2;
   DateTime? _selectedDate3;
+  @override
   List<FruitModel> fruitList = [];
-  List<FruitVarietyModel> fruitVerityList = [];
-  List<FruitRootstocksModel> fruitRootList = [];
-  FruitModel? selectedFruit;
-  FruitVarietyModel? selectedFruitVariety;
-  FruitRootstocksModel? selectedFruitRoot;
   final Map<int, File?> _imageFiles = {};
   final ImagePicker _picker = ImagePicker();
   // image_picker кидает PlatformException("already_active") при повторном
@@ -369,9 +296,6 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   /// Снимок, потерянный при выгрузке приложения, возвращён из
   /// retrieveLostData при восстановлении черновика.
   bool lostPhotoRecovered = false;
-  bool _isSpecialUser = false; // Флаг специального пользователя
-  bool get isSpecialUser =>
-      _isSpecialUser; // Геттер для проверки специального пользователя
   final switchTomchi = StateProvider<bool>((ref) => false);
   final switchFenced = StateProvider<bool>((ref) => false);
   final switchIsFertile = StateProvider<bool>((ref) => false);
@@ -500,11 +424,11 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
           "switchIqtisodiy": ref.read(switchIqtisodiy),
         },
         "unumdorlik_value": unumdorlikValue,
-        "selected_plantation_type": _selectedPlantationType,
-        "selected_bog_type": _selectedBogType,
-        "selected_issiqxona_type": _selectedIssiqxonaType,
-        "selected_uzum_type": _selectedUzumType,
-        "selected_bog_subtype": _selectedBogSubtype,
+        "selected_plantation_type": selectedPlantationType,
+        "selected_bog_type": selectedBogType,
+        "selected_issiqxona_type": selectedIssiqxonaType,
+        "selected_uzum_type": selectedUzumType,
+        "selected_bog_subtype": selectedBogSubtype,
         "selected_yer_type": _selectedYerType,
         "image_files": _imageFiles.map(
           (cardId, file) => MapEntry(cardId.toString(), file?.path),
@@ -649,11 +573,13 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
       }
 
       unumdorlikValue = (data["unumdorlik_value"] as num?)?.toDouble() ?? 50;
-      _selectedPlantationType = data["selected_plantation_type"] as int?;
-      _selectedBogType = data["selected_bog_type"] as int?;
-      _selectedIssiqxonaType = data["selected_issiqxona_type"] as int?;
-      _selectedUzumType = data["selected_uzum_type"] as int?;
-      _selectedBogSubtype = data["selected_bog_subtype"] as int?;
+      restoreTypeSelections(
+        plantationType: data["selected_plantation_type"] as int?,
+        bogType: data["selected_bog_type"] as int?,
+        bogSubtype: data["selected_bog_subtype"] as int?,
+        uzumType: data["selected_uzum_type"] as int?,
+        issiqxonaType: data["selected_issiqxona_type"] as int?,
+      );
       _selectedYerType = data["selected_yer_type"] as int?;
       konturNumbers =
           (data["kontur_numbers"] as List<dynamic>? ?? []).cast<String>();
@@ -1206,21 +1132,14 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     if (selectedPlantationType == null) {
       _fail('plantation_type', 'Plantatsiya turini tanlang');
     }
-    if (selectedPlantationType == 1 && selectedBogType == null) {
-      _fail('type_choice', "Boğ turini tanlang");
-    }
-    // Как в edit_vm: без подтипа интенсивный сад потом не сохранить в правке.
-    if (selectedPlantationType == 1 &&
-        selectedBogType == 1 &&
-        selectedBogSubtype == null) {
-      _fail('subtype', 'Intensiv boğ turini tanlang');
-    }
-    if (selectedPlantationType == 2 && selectedUzumType == null) {
-      _fail('type_choice', 'Uzumzor turini tanlang');
-    }
-    if (selectedPlantationType == 3 && selectedIssiqxonaType == null) {
-      _fail('type_choice', 'Issiqxona turini tanlang');
-    }
+    final typeProblem = typeChoiceProblem(
+      plantationType: selectedPlantationType,
+      bogType: selectedBogType,
+      bogSubtype: selectedBogSubtype,
+      uzumType: selectedUzumType,
+      issiqxonaType: selectedIssiqxonaType,
+    );
+    if (typeProblem != null) _fail(typeProblem.$1, typeProblem.$2);
     if (selectedYerType == null) {
       _fail('land_type', 'Yer turini tanlang');
     }
@@ -1642,10 +1561,10 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   }
 
   /// Загрузить информацию о пользователе (isSpecialUser) из storage
+  @override
   Future<void> loadUserInfo() async {
-    _isSpecialUser =
-        await AppStorage.$readBool(key: StorageKey.isSpecialUser) ?? false;
-    p.log('🔍 Loaded isSpecialUser: $_isSpecialUser');
+    await super.loadUserInfo();
+    p.log('🔍 Loaded isSpecialUser: $isSpecialUser');
   }
 
   /// Источник фото: обычным пользователям — сразу камера, специальным
@@ -1653,36 +1572,8 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   Future<void> showImagePicker(BuildContext context, int cardId) async {
     await loadUserInfo();
     if (!context.mounted) return;
-    if (!_isSpecialUser) {
-      await pickImage(
-          cardId: cardId, source: ImageSource.camera, context: context);
-      return;
-    }
-
-    final ImageSource? source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt_outlined),
-                title: const Text('Kameradan oliş'),
-                onTap: () => Navigator.pop(context, ImageSource.camera),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('Galereyadan tanlaş'),
-                onTap: () => Navigator.pop(context, ImageSource.gallery),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-
+    final ImageSource? source = await chooseImageSource(context,
+        cameraLabel: 'Kameradan oliş', galleryLabel: 'Galereyadan tanlaş');
     if (source != null && context.mounted) {
       await pickImage(cardId: cardId, source: source, context: context);
     }
@@ -1868,29 +1759,20 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     }
   }
 
-  /// Ошибки загрузки справочников — отдельно от ошибок сохранения.
-  String? fruitLoadError;
-  String? varietyLoadError;
-
-  static const _noReference =
-      "Röyxat yuklanmadi. Internetni tekşirib, qayta urinib köring";
-
+  @override
   Future<void> getFruit() async {
-    isLoading = true;
-    fruitLoadError = null;
-    notifyListeners();
-    try {
-      final data = await _appRepositoryImpl.getFruits();
-      if (data != null) fruitList = fruitModelFromJson(data);
-    } catch (e) {
-      l.e("getFruit: $e");
-    } finally {
-      if (fruitList.isEmpty) fruitLoadError = _noReference;
-      isLoading = false;
-      notifyListeners();
-    }
+    await super.getFruit();
     unawaited(_prefetchFruitDetails());
   }
+
+  @override
+  void setFruitListLoading(bool value) => isLoading = value;
+
+  @override
+  void setFruitDetailsLoading(bool value) => isLoading2 = value;
+
+  @override
+  void logFruitError(String where, Object error) => l.e('$where: $error');
 
   static DateTime? _detailsPrefetchedAt;
 
@@ -1922,112 +1804,11 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     }
   }
 
-  /// Сорта и подвои выбранной мевы. Подвой необязателен — ошибка
-  /// показывается только для сортов.
-  Future<void> loadFruitDetails(FruitModel fruit) async {
-    fruitVerityList = [];
-    fruitRootList = [];
-    isLoading2 = true;
-    varietyLoadError = null;
-    notifyListeners();
-    List<FruitVarietyModel>? varieties;
-    List<FruitRootstocksModel> roots = [];
-    try {
-      final results = await Future.wait([
-        _appRepositoryImpl.getFruitsVerity(verity: fruit.id.toString()),
-        _appRepositoryImpl.getFruitsRootstocks(rootstocks: fruit.name),
-      ]);
-      if (results[0] != null) {
-        varieties = fruitVarietyModelFromJson(results[0]!);
-      }
-      if (results[1] != null) {
-        roots = fruitRootstocksModelFromJson(results[1]!);
-      }
-    } catch (e) {
-      l.e("loadFruitDetails: $e");
-    }
-    // Пока грузилось, выбрали другую меву — ответ устарел (её загрузка
-    // сама снимет спиннер). Меву сбросили — спиннер снимаем здесь.
-    if (selectedFruit != fruit) {
-      if (selectedFruit == null) {
-        isLoading2 = false;
-        notifyListeners();
-      }
-      return;
-    }
-    fruitVerityList = varieties ?? [];
-    fruitRootList = roots;
-    if (varieties == null) {
-      varietyLoadError = _noReference;
-    } else if (varieties.isEmpty) {
-      varietyLoadError = "Bu meva uçun navlar topilmadi";
-    }
-    isLoading2 = false;
-    notifyListeners();
-  }
+  @override
+  AppRepositoryImpl get fruitRepository => _appRepositoryImpl;
 
-  int? _selectedPlantationType;
-  int? get selectedPlantationType => _selectedPlantationType;
-  void setPlantationType(int? bogTuri) {
-    _selectedPlantationType = bogTuri;
-    _clearFieldError('plantation_type');
-    _clearFieldError('type_choice');
-    // Type-specific dropdowns (bog/uzum/issiqxona type + bog subtype) are
-    // each shown only for their matching plantationType — switching away
-    // must clear all of them, otherwise a stale selection from a
-    // previous type stays in the payload invisibly.
-    if (bogTuri != 1) {
-      _selectedBogType = null;
-      _selectedBogSubtype = null;
-    }
-    if (bogTuri != 2) {
-      _selectedUzumType = null;
-    }
-    if (bogTuri != 3) {
-      _selectedIssiqxonaType = null;
-    }
-    notifyListeners();
-  }
-
-  int? _selectedBogType;
-  int? get selectedBogType => _selectedBogType;
-  void setBogType(int? bogType) {
-    _selectedBogType = bogType;
-    _clearFieldError('type_choice');
-    // Subtype-дропдаун виден в UI только при bogType == 1 (intensiv) —
-    // переключение на любой другой bogType должно сбрасывать ранее
-    // выбранный subtype, иначе он остаётся в payload невидимым для
-    // юзера и сервер получает subtype для типа, у которого их не бывает
-    // ("Для данного типа нет подтипов", 500).
-    if (bogType != 1) {
-      _selectedBogSubtype = null;
-    }
-    notifyListeners();
-  }
-
-  int? _selectedIssiqxonaType;
-  int? get selectedIssiqxonaType => _selectedIssiqxonaType;
-  void setIssiqxonaType(int? issiqxonaType) {
-    _selectedIssiqxonaType = issiqxonaType;
-    _clearFieldError('type_choice');
-    notifyListeners();
-  }
-
-  int? _selectedUzumType;
-  int? get selectedUzumType => _selectedUzumType;
-  void setUzumType(int? uzumType) {
-    _selectedUzumType = uzumType;
-    _clearFieldError('type_choice');
-    notifyListeners();
-  }
-
-  int? _selectedBogSubtype;
-  int? get selectedBogSubtype => _selectedBogSubtype;
-  void setBogSubtype(int? bogSubtype) {
-    _selectedBogSubtype = bogSubtype;
-    _clearFieldError('subtype');
-    notifyListeners();
-  }
+  @override
+  void clearTypeError(String field) => _clearFieldError(field);
 
   int? _selectedYerType;
   int? get selectedYerType => _selectedYerType;
@@ -2126,11 +1907,13 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     _resetErrors();
     errorMessage = null;
 
-    _selectedPlantationType = null;
-    _selectedBogType = null;
-    _selectedIssiqxonaType = null;
-    _selectedUzumType = null;
-    _selectedBogSubtype = null;
+    restoreTypeSelections(
+      plantationType: null,
+      bogType: null,
+      bogSubtype: null,
+      uzumType: null,
+      issiqxonaType: null,
+    );
     _selectedYerType = null;
     _selectedSubsidyType = null;
     syncPhotoSlots(ref, shift: false);
@@ -2265,7 +2048,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
         switches.any((s) => ref.read(s)) ||
         _selectedDate != null ||
         unumdorlikValue != 50 ||
-        _selectedPlantationType != null ||
+        selectedPlantationType != null ||
         _selectedYerType != null ||
         dealDate != null ||
         resolutionDate != null ||
