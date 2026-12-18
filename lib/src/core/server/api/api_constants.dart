@@ -39,6 +39,8 @@ final class ApiConst {
       "/api/common/fruits/$fruitId/varieties/";
   static const String apiFruitsRootstocks = "/api/common/rootstocks/";
   static const String apiFarmersStatistics = "/api/statistics/farmers/";
+  // Точные итоги по району юзера; из фильтров понимает только status.
+  static const String apiStatistics = "/api/statistics/";
   static const String apiNotifications = "/api/notifications/";
   static const String apiNotificationsUnreadCount =
       "/api/notifications/unread-count/";
@@ -63,7 +65,7 @@ final class ApiConst {
   // Districts breakdown within a region (used to surface only the
   // caller's own district, not the whole region).
   static String apiRegionDistrictsStatistics(int regionId) =>
-      "/api/statistics/regions/$regionId/pending/";
+      "/api/statistics/regions/$regionId/";
 }
 
 final class ApiParams {

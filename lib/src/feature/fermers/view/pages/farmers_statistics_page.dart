@@ -158,6 +158,7 @@ class _BodyContent extends StatelessWidget {
             _OverviewCard(
               statistics: statistics,
               totalFarmers: vm.totalCount,
+              totals: vm.totals,
               partial: partial,
             ),
             SizedBox(height: 16.r),
@@ -170,11 +171,12 @@ class _BodyContent extends StatelessWidget {
             SizedBox(height: 16.r),
           ],
           // Оговорка относится к плиткам ниже, а не к точным итогам.
-          if (partial) ...[
+          if (partial && vm.totals == null) ...[
             _PartialNote(loaded: statistics.length, total: vm.totalCount!),
             const SizedBox(height: AppSpacing.sm),
           ],
-          _SummaryGrid(statistics: statistics, partial: partial),
+          _SummaryGrid(
+              statistics: statistics, totals: vm.totals, partial: partial),
           SizedBox(height: 32.r),
         ],
       );
@@ -611,12 +613,16 @@ class _OverviewCard extends StatelessWidget {
   /// `count` с сервера — все фермеры по фильтру, а не только загруженные.
   final int? totalFarmers;
 
+  /// Точные итоги с сервера; есть — площади не суммируем по списку.
+  final StatisticsTotals? totals;
+
   /// Список загружен не весь — площади по нему со знаком «≥».
   final bool partial;
 
   const _OverviewCard({
     required this.statistics,
     this.totalFarmers,
+    this.totals,
     this.partial = false,
   });
 
@@ -624,15 +630,18 @@ class _OverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final totalFarmers = this.totalFarmers ?? statistics.length;
-    final totalArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.totalArea ?? 0),
-    );
-    final plantedArea = statistics.fold<double>(
-      0.0,
-      (sum, farmer) => sum + (farmer.plantedArea ?? 0),
-    );
-    final atLeast = partial ? "≥ " : "";
+    final t = totals;
+    final totalArea = t?.totalArea ??
+        statistics.fold<double>(
+          0.0,
+          (sum, farmer) => sum + (farmer.totalArea ?? 0),
+        );
+    final plantedArea = t?.plantedArea ??
+        statistics.fold<double>(
+          0.0,
+          (sum, farmer) => sum + (farmer.plantedArea ?? 0),
+        );
+    final atLeast = partial && t == null ? "≥ " : "";
     final small =
         AppTypography.secondary(context).copyWith(color: c.textSecondary);
 
@@ -822,20 +831,30 @@ class _SummaryItem {
 class _SummaryGrid extends StatelessWidget {
   final List<FarmerData> statistics;
 
+  /// Точные итоги с сервера; есть — суммы по списку не нужны.
+  final StatisticsTotals? totals;
+
   /// Список загружен не весь — суммы со знаком «≥».
   final bool partial;
 
-  const _SummaryGrid({required this.statistics, this.partial = false});
+  const _SummaryGrid(
+      {required this.statistics, this.totals, this.partial = false});
 
   @override
   Widget build(BuildContext context) {
-    int sumI(int? Function(FarmerData) f) =>
-        statistics.fold<int>(0, (s, x) => s + (f(x) ?? 0));
-    double sumD(double? Function(FarmerData) f) =>
-        statistics.fold<double>(0.0, (s, x) => s + (f(x) ?? 0.0));
+    final t = totals;
+    int sumI(int? Function(FarmerData) f, int Function(StatisticsTotals) exact) =>
+        t != null
+            ? exact(t)
+            : statistics.fold<int>(0, (s, x) => s + (f(x) ?? 0));
+    double sumD(double? Function(FarmerData) f,
+            double Function(StatisticsTotals) exact) =>
+        t != null
+            ? exact(t)
+            : statistics.fold<double>(0.0, (s, x) => s + (f(x) ?? 0.0));
 
     final c = context.colors;
-    final atLeast = partial ? "≥ " : "";
+    final atLeast = partial && t == null ? "≥ " : "";
     String integer(double v) => "$atLeast${FarmerRollingNumber.integer(v)}";
     String hectares(double v) => "$atLeast${FarmerRollingNumber.hectares(v)}";
 
@@ -844,49 +863,49 @@ class _SummaryGrid extends StatelessWidget {
       // ko'rib chiqish» не учитывают фильтры этой страницы.
       _SummaryItem(
         title: "Jami plantatsiyalar",
-        value: sumI((f) => f.totalPlantations).toDouble(),
+        value: sumI((f) => f.totalPlantations, (t) => t.totalPlantations).toDouble(),
         format: integer,
         color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Tasdiqlangan",
-        value: sumI((f) => f.approvedPlantations).toDouble(),
+        value: sumI((f) => f.approvedPlantations, (t) => t.approvedPlantations).toDouble(),
         format: integer,
         color: c.statusApprovedText,
       ),
       _SummaryItem(
         title: "Rad etilgan",
-        value: sumI((f) => f.rejectedPlantations).toDouble(),
+        value: sumI((f) => f.rejectedPlantations, (t) => t.rejectedPlantations).toDouble(),
         format: integer,
         color: c.statusRejectedText,
       ),
       _SummaryItem(
         title: "Mevazorlar",
-        value: sumI((f) => f.fruitGardenCount).toDouble(),
+        value: sumI((f) => f.fruitGardenCount, (t) => t.fruitGardenCount).toDouble(),
         format: integer,
         color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Uzumzorlar",
-        value: sumI((f) => f.vineyardCount).toDouble(),
+        value: sumI((f) => f.vineyardCount, (t) => t.vineyardCount).toDouble(),
         format: integer,
         color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Umumiy maydon",
-        value: sumD((f) => f.totalArea),
+        value: sumD((f) => f.totalArea, (t) => t.totalArea),
         format: hectares,
         color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Ekilgan maydon",
-        value: sumD((f) => f.plantedArea),
+        value: sumD((f) => f.plantedArea, (t) => t.plantedArea),
         format: hectares,
         color: c.textPrimary,
       ),
       _SummaryItem(
         title: "Tasdiqlangan maydon",
-        value: sumD((f) => f.approvedArea),
+        value: sumD((f) => f.approvedArea, (t) => t.approvedArea),
         format: hectares,
         color: c.textPrimary,
       ),

@@ -578,6 +578,22 @@ class AppRepositoryImpl implements AppRepo {
   }
 
   @override
+  Future<String?> getStatistics({String? status}) async {
+    try {
+      return await ApiService.get(ApiConst.apiStatistics, <String, dynamic>{
+        if (status != null && status != "all") "status": status,
+      });
+    } on DioException catch (e) {
+      debugPrint("Server error: ${e.response?.data ?? e.message}");
+      _recordError(e);
+    } catch (e) {
+      debugPrint("Unexpected error: $e");
+      _recordError(e);
+    }
+    return null;
+  }
+
+  @override
   Future<String?> getFarmersStatistics({
     int? districtId,
     int? regionId,

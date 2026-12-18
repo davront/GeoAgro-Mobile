@@ -98,3 +98,45 @@ class FarmerData {
         "last_added_plantations": lastAddedPlantations,
       };
 }
+
+/// Итоги `/api/statistics/` — те же суммы, что плитки считают по списку
+/// фермеров, но по всей выборке, а не по загруженной странице.
+class StatisticsTotals {
+  final int totalPlantations;
+  final int approvedPlantations;
+  final int rejectedPlantations;
+  final int fruitGardenCount;
+  final int vineyardCount;
+  final double totalArea;
+  final double plantedArea;
+  final double approvedArea;
+
+  const StatisticsTotals({
+    required this.totalPlantations,
+    required this.approvedPlantations,
+    required this.rejectedPlantations,
+    required this.fruitGardenCount,
+    required this.vineyardCount,
+    required this.totalArea,
+    required this.plantedArea,
+    required this.approvedArea,
+  });
+
+  factory StatisticsTotals.fromJson(Map<String, dynamic> json) {
+    final p = Map<String, dynamic>.from(json["plantations"] as Map? ?? {});
+    final t = Map<String, dynamic>.from(json["plantation_types"] as Map? ?? {});
+    final f = Map<String, dynamic>.from(json["fruits"] as Map? ?? {});
+    int i(dynamic v) => (v as num?)?.toInt() ?? 0;
+    double d(dynamic v) => (v as num?)?.toDouble() ?? 0;
+    return StatisticsTotals(
+      totalPlantations: i(p["total_plantations"]),
+      approvedPlantations: i(p["approved_plantations"]),
+      rejectedPlantations: i(p["rejected_plantations"]),
+      fruitGardenCount: i(t["bogs_count"]),
+      vineyardCount: i(t["uzumzors_count"]),
+      totalArea: d(p["total_area"]),
+      plantedArea: d(f["total_planted_area"]),
+      approvedArea: d(p["approved_area"]),
+    );
+  }
+}
