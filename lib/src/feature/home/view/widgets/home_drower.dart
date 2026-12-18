@@ -99,21 +99,6 @@ class _HomeDrawerState extends ConsumerState<HomeDrawer> {
         open("${AppRouteNames.home}${AppRouteNames.nearbyPlantations}"),
       ),
       (
-        Icons.highlight_off_rounded,
-        "Rad etilgan",
-        open("${AppRouteNames.home}${AppRouteNames.recheckPage}"),
-      ),
-      (
-        Icons.timelapse_rounded,
-        "Körib çiqilmoqda",
-        open("${AppRouteNames.home}${AppRouteNames.pendingPage}"),
-      ),
-      (
-        Icons.verified_outlined,
-        "Tasdiqlangan",
-        open("${AppRouteNames.home}${AppRouteNames.approvedPage}"),
-      ),
-      (
         Icons.analytics_outlined,
         "Fermerlar statistikasi",
         open(
