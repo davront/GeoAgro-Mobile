@@ -11,6 +11,7 @@ import "package:package_info_plus/package_info_plus.dart";
 import "api_constants.dart";
 import "../../storage/app_storage.dart";
 import "../../utils/dio_error_utils.dart";
+import "../interceptors/client_info_interceptor.dart";
 import "../interceptors/connectivity_interceptor.dart";
 import "../interceptors/performance_interceptor.dart";
 import "../interceptors/token_interceptor.dart";
@@ -47,6 +48,7 @@ class ApiService {
     dio.httpClientAdapter =
         TokenInterceptor.instance.refreshDio.httpClientAdapter;
     dio.interceptors.addAll([
+      ClientInfoInterceptor(),
       TokenInterceptor.instance,
       ConnectivityInterceptor(),
       PerformanceInterceptor(),

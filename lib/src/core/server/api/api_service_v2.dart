@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
+import '../interceptors/client_info_interceptor.dart';
 import '../interceptors/token_interceptor.dart';
 import '../interceptors/secure_logger_interceptor.dart';
 import '../../constants/app_constants.dart';
@@ -36,6 +37,7 @@ class ApiServiceV2 {
     );
 
     _dio!.interceptors.addAll([
+      ClientInfoInterceptor(),
       TokenInterceptor.instance,
       SecureLoggerInterceptor(),
       if (kDebugMode)
