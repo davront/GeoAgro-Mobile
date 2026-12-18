@@ -168,3 +168,11 @@ double fruitAreaOf(
   }
   return null;
 }
+
+/// Схема посадки «4X2», «4x2», «4×2», «4*2» → поля (с запятой) или null.
+(String, String)? splitSchema(String? schema) {
+  final parts = (schema ?? '').split(RegExp(r'[xX×*]'));
+  if (parts.length != 2) return null;
+  String field(String v) => v.trim().replaceAll('.', ',');
+  return (field(parts[0]), field(parts[1]));
+}

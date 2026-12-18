@@ -232,13 +232,6 @@ class AppRepositoryImpl implements AppRepo {
       );
 
       return data;
-    } on DioException catch (e) {
-      _recordError(e);
-
-      // Обработка ошибки 403 (Forbidden)
-      if (e.response?.statusCode == 403) {
-        return "FORBIDDEN_403";
-      }
     } catch (e) {
       _recordError(e);
     }

@@ -68,9 +68,7 @@ class FarmerPlantationsVm extends ChangeNotifier {
           await _appRepositoryImpl.getFarmerPlantations(farmerId: farmerId);
       if (_isDisposed || gen != _generation) return null;
 
-      if (response == "FORBIDDEN_403") {
-        error = "Sizga ruxsat berilmagan";
-      } else if (response != null) {
+      if (response != null) {
         _applyPage(response, append: false);
       } else {
         error = AppRepositoryImpl.lastErrorMessage ?? "Maʼlumotlar yuklanmadi";

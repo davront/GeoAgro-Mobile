@@ -117,4 +117,13 @@ void main() {
       expect(docFileProblem(size: maxDocFileBytes, head: pdf), isNull);
     });
   });
+
+  test('splitSchema: все разделители, точка → запятая, мусор → null', () {
+    expect(splitSchema('4X2'), ('4', '2'));
+    expect(splitSchema('4x2'), ('4', '2'));
+    expect(splitSchema('3.5 × 1.5'), ('3,5', '1,5'));
+    expect(splitSchema('4*2'), ('4', '2'));
+    expect(splitSchema(null), isNull);
+    expect(splitSchema('42'), isNull);
+  });
 }
