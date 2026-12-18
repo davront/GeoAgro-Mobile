@@ -22,6 +22,11 @@ import '../../../fermers/view/pages/farmers_statistics_page.dart'
 import '../../../profile/view/pages/profile_settings_page.dart';
 import '../../../tasks/view/pages/tasks_page.dart' show TasksPage, tasksVM;
 import '../widgets/home_drower.dart';
+import '../widgets/home_status_tabs.dart';
+import 'approved_page.dart' show approvedPageVM;
+import 'pending_page.dart' show pendingPageVM;
+import 'recheck_page.dart' show rejectedPageVM;
+import 'status_plantations_page.dart' show StatusPlantationsList;
 import '../widgets/home_page_card_widget.dart';
 import '../widgets/plantation_list_or_grid_widget.dart';
 import '../../vm/home_page_vm.dart';
@@ -406,38 +411,67 @@ class _HomePageState extends ConsumerState<HomePage> {
           child: const HomeDrawer(),
         ),
         onDrawerChanged: (open) => setState(() => _drawerOpen = open),
-        body: Column(
-          children: [
-            SearchBarWidget(onSearchChanged: vm.search),
-            Expanded(
-              child: PlantationListStates(
-                isLoading: vm.isLoading,
-                errorMessage: vm.errorMessage,
-                onRetry: () => vm.getPlantationsModel(),
-                onRefresh: () async {
-                  await vm.getPlantationsModel();
-                  final error = vm.refreshError;
-                  if (error != null && mounted) {
-                    AppSnackBar.error(context, message: error);
-                  }
-                },
-                emptyMessage: vm.searchQuery != null
-                    ? searchEmptyMessage
-                    : "Hududingizda hali boğ, issiqxona yoki uzumzor yöq",
-                items: vm.plantationsList,
-                controller: _scrollController,
-                canLoadNext: vm.canLoadNext,
-                isFetchingMore: vm.isFetchingMore,
-                onLoadMore: () => vm.getPlantationsModel(isLoadMore: true),
-                itemBuilder: (plantation) => HomePageCardWidget(
-                  plantation: plantation,
-                  showEditButton: true,
-                  onChanged: () => vm.getPlantationsModel(),
+        // Свайп влево-вправо — списки по статусу. Меню из-под левого
+        // края открывается по-прежнему: его зона — узкая полоса у края.
+        body: HomeStatusTabs(tabs: [
+          (
+            "Hammasi",
+            Column(
+              children: [
+                SearchBarWidget(onSearchChanged: vm.search),
+                Expanded(
+                  child: PlantationListStates(
+                    isLoading: vm.isLoading,
+                    errorMessage: vm.errorMessage,
+                    onRetry: () => vm.getPlantationsModel(),
+                    onRefresh: () async {
+                      await vm.getPlantationsModel();
+                      final error = vm.refreshError;
+                      if (error != null && mounted) {
+                        AppSnackBar.error(context, message: error);
+                      }
+                    },
+                    emptyMessage: vm.searchQuery != null
+                        ? searchEmptyMessage
+                        : "Hududingizda hali boğ, issiqxona yoki uzumzor yöq",
+                    items: vm.plantationsList,
+                    controller: _scrollController,
+                    canLoadNext: vm.canLoadNext,
+                    isFetchingMore: vm.isFetchingMore,
+                    onLoadMore: () => vm.getPlantationsModel(isLoadMore: true),
+                    itemBuilder: (plantation) => HomePageCardWidget(
+                      plantation: plantation,
+                      showEditButton: true,
+                      onChanged: () => vm.getPlantationsModel(),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+          (
+            // «Körib çiqilmoqda» в четверти полосы ужимается мельче соседей.
+            "Tekşiruvda",
+            StatusPlantationsList(
+              emptyMessage: "Körib çiqilayotgan plantatsiyalar yöq",
+              provider: pendingPageVM,
+            ),
+          ),
+          (
+            AppStrings.approved,
+            StatusPlantationsList(
+              emptyMessage: "Tasdiqlangan plantatsiyalar yöq",
+              provider: approvedPageVM,
+            ),
+          ),
+          (
+            AppStrings.rejected,
+            StatusPlantationsList(
+              emptyMessage: "Rad etilgan plantatsiyalar yöq",
+              provider: rejectedPageVM,
+            ),
+          ),
+        ]),
       );
     });
   }
