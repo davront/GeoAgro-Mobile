@@ -1014,67 +1014,23 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
             ? responseData['id'] as int?
             : null;
 
-        // Досылаем GPS-точку отдельным JSON PATCH: create-endpoint принимает
-        // только multipart и теряет user_location. Best-effort — ошибка
-        // отправки точки не должна ломать основной флоу.
-        final loc = userLocation;
-        if (createdId != null && loc != null) {
-          unawaited(_appRepositoryImpl.sendUserLocation(
-            plantationId: createdId,
-            latitude: loc['latitude']!,
-            longitude: loc['longitude']!,
-          ));
-        }
-
-        // Если был введен комментарий, добавляем его после создания плантации
-        final rawCommentsText = commentsController.text.trim();
-        if (rawCommentsText.isNotEmpty) {
-          // Санитизация комментария для защиты от XSS
-          final commentsText =
-              SanitizationUtils.sanitizeComment(rawCommentsText);
-          try {
-            final plantationId = createdId;
-
-            if (plantationId != null) {
-              final commentResponse =
-                  await _appRepositoryImpl.addPlantationComment(
-                plantationId: plantationId,
-                body: commentsText,
-                isModeration:
-                    false, // Явно указываем, что это обычный комментарий при создании
-              );
-              p.log(
-                  "📥 DetailVM: Comment response status: ${commentResponse.statusCode}");
-              if (commentResponse.statusCode != 200 &&
-                  commentResponse.statusCode != 201) {
-                p.log(
-                    "⚠️ DetailVM: Failed to add comment (status: ${commentResponse.statusCode}), but plantation was created");
-              } else {
-                p.log("✅ DetailVM: Comment added successfully");
-                // Проверяем, не дублируется ли комментарий в moderation_comment
-                if (commentResponse.data is Map<String, dynamic>) {
-                  final responseData =
-                      commentResponse.data as Map<String, dynamic>;
-                  if (responseData.containsKey('moderation_comment')) {
-                    final modComments = responseData['moderation_comment'];
-                    if (modComments is List && modComments.isNotEmpty) {
-                      p.log(
-                          "⚠️ DetailVM: WARNING - Comment was duplicated in moderation_comment by server!");
-                      p.log(
-                          "⚠️ DetailVM: This is a server-side issue - server automatically syncs comments to moderation_comment");
-                    }
-                  }
-                }
-              }
-            } else {
-              p.log(
-                  "⚠️ DetailVM: Could not extract plantation ID from response to add comment. Response data: $responseData");
-            }
-          } catch (e, stackTrace) {
-            p.log("⚠️ DetailVM: Error adding comment: $e");
-            p.log("⚠️ DetailVM: Stack trace: $stackTrace");
-            // Не прерываем процесс, плантация уже создана
-          }
+        // GPS-точку (create-endpoint её теряет) и комментарий досылаем
+        // отдельными запросами. Плантация уже создана — успех не ждёт их;
+        // недосланное сервис очереди повторит сам.
+        final rawComment = commentsController.text.trim();
+        if (createdId != null &&
+            (userLocation != null || rawComment.isNotEmpty)) {
+          unawaited(ref.read(uploadQueueServiceProvider).sendFollowUpsOrEnqueue(
+                id: submitId,
+                plantationId: createdId,
+                farmerId: farmerId,
+                userLocation: userLocation,
+                comment: rawComment.isEmpty
+                    ? null
+                    : SanitizationUtils.sanitizeComment(rawComment),
+              ));
+        } else if (createdId == null) {
+          p.log("⚠️ DetailVM: no plantation id in response: $responseData");
         }
         await _clearDraft();
         return true;

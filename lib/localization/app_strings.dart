@@ -277,6 +277,8 @@ class AppStrings {
       "Internet yöq. Yozuvlar navbatda kutib turibdi.";
   static const String queueRetryStarted = "Qayta yuboriş boşlandi";
   static const String queueDeleted = "Navbatdan öçirildi";
+  static const String queueFollowUpPending =
+      "Plantatsiya yaratildi · joylaşuv/izoh navbatda";
 
   // ===== EMPTY STATES =====
   static const String emptyStateNoData = "Maʼlumot topilmadi";

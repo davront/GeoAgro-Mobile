@@ -271,6 +271,11 @@ class _QueueItemCard extends StatelessWidget {
                     ],
                   ],
                 ),
+                // Плантация уже на сервере — заново создавать её вручную не надо.
+                if (item.isFollowUpOnly && !done) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(AppStrings.queueFollowUpPending, style: meta),
+                ],
                 if (item.status == QueueItemStatus.uploading) ...[
                   const SizedBox(height: AppSpacing.sm),
                   ClipRRect(

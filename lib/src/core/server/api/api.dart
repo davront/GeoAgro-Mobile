@@ -146,7 +146,8 @@ class ApiService {
       // Let the interceptor handle 401 errors
       return ApiResponse(
           statusCode: e.response?.statusCode ?? 500,
-          data: e.response?.data ?? {"message": DioErrorUtils.message(e)});
+          data: e.response?.data ?? {"message": DioErrorUtils.message(e)},
+          error: e.response == null ? e : null);
     } catch (e) {
       return ApiResponse(statusCode: 500, data: {"message": "Kutilmagan xatolik yuz berdi."});
     }

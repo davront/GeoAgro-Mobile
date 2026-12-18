@@ -13,6 +13,8 @@ void main() {
     });
     expect(item.namedFiles, isEmpty);
     expect(item.comment, isNull);
+    expect(item.locationDone, isFalse);
+    expect(item.commentDone, isFalse);
   });
 
   test('named_files и comment переживают сохранение на диск', () {
