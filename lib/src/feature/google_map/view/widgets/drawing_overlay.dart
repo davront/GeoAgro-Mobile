@@ -345,10 +345,8 @@ class DrawingOverlay extends StatelessWidget {
                       cell(_figure(
                         context,
                         'Holat',
-                        plantation.getStatusName(),
-                        dot: plantation.isChecked
-                            ? MapColors.approved
-                            : MapColors.pending,
+                        plantation.status.$1,
+                        dot: MapColors.of(plantation.status.$2),
                       )),
                       if (kontur.trim().isNotEmpty)
                         cell(_figure(context, 'Kontur', kontur)),

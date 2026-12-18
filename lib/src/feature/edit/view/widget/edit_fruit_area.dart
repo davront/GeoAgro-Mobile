@@ -46,24 +46,15 @@ class EditFruitArea extends ConsumerWidget {
       items: [
         for (final detail in selectedDetails)
           [
-            (
-              "Meva turi",
-              _v(detail.fruitName ?? detail.fruit?.toString() ?? "")
-            ),
-            (
-              "Meva navi",
-              _v(detail.varietyName ?? detail.variety?.toString() ?? "")
-            ),
+            ("Meva turi", _v(detail.fruitName)),
+            ("Meva navi", _v(detail.varietyName)),
             if (detail.iqtisodiysamarasiz == true)
               (
                 "Iqtisodiy samarasiz maydon",
                 _ga(detail.economicInefficientArea)
               )
             else ...[
-              (
-                AppStrings.fieldRootstockType,
-                _v(detail.rootstockName ?? detail.rootstock?.toString() ?? "")
-              ),
+              (AppStrings.fieldRootstockType, _v(detail.rootstockName)),
               (
                 "Ekilgan sana",
                 _v(plantedDateLabel(detail.plantedDate, detail.plantedYear))

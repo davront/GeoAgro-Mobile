@@ -57,10 +57,8 @@ class FarmerData {
 
   factory FarmerData.fromJson(Map<String, dynamic> json) => FarmerData(
         id: _parseInt(json["farmer_id"]) ?? _parseInt(json["id"]),
-        inn: _parseInt(json["farmer_inn"]) ??
-            _parseInt(json["inn"]) ??
-            _parseInt(json["farmer_id"]) ??
-            _parseInt(json["id"]),
+        // Без подстановки ID: нет INN — null, в UI «—».
+        inn: _parseInt(json["farmer_inn"]) ?? _parseInt(json["inn"]),
         name: json["farmer_name"] ?? json["name"],
         totalPlantations: json["total_plantations"],
         approvedPlantations: json["approved_plantations"],

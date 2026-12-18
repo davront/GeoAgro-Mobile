@@ -115,6 +115,7 @@ class AppStrings {
   static const String approved = "Tasdiqlangan";
   static const String pending = "Körib çiqilmoqda";
   static const String rejected = "Rad etilgan";
+  static const String deletionRequested = "Öçiriş sörovi yuborilgan";
 
   // ===== PLANTATION FIELDS =====
   static const String fieldInn = "INN";

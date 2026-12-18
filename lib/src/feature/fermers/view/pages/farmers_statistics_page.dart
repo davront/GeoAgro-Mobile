@@ -584,10 +584,8 @@ class _FarmerTitleRow extends StatelessWidget {
                 style: AppTypography.headlineSmall(context)
                     .copyWith(color: c.textPrimary),
               ),
-              if (inn != null) ...[
-                SizedBox(height: 2.r),
-                FarmerInnLine(inn: inn.toString()),
-              ],
+              SizedBox(height: 2.r),
+              FarmerInnLine(inn: inn?.toString() ?? "—"),
               if (subtitle != null) ...[
                 SizedBox(height: 2.r),
                 Text(

@@ -35,21 +35,15 @@ class AddFruitArea extends StatelessWidget {
   }
 
   List<(String, String)> _rows(FruitArea detail) => [
-        ("Meva turi", _v(detail.fruitName ?? detail.fruit?.toString() ?? "")),
-        (
-          "Meva navi",
-          _v(detail.varietyName ?? detail.variety?.toString() ?? "")
-        ),
+        ("Meva turi", _v(detail.fruitName)),
+        ("Meva navi", _v(detail.varietyName)),
         if (detail.iqtisodiysamarasiz == true)
           (
             "Iqtisodiy samarasiz maydon",
             formatHectares(detail.economicInefficientArea ?? 0)
           )
         else ...[
-          (
-            AppStrings.fieldRootstockType,
-            _v(detail.rootstockName ?? detail.rootstock?.toString() ?? "")
-          ),
+          (AppStrings.fieldRootstockType, _v(detail.rootstockName)),
           (
             "Ekilgan sana",
             _v(plantedDateLabel(

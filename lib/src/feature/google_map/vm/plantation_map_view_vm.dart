@@ -4,6 +4,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import '../map_colors.dart';
+import '../../../core/utils/plantation_status.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/services/district_boundary_service.dart';
 import '../../../core/utils/geo_utils.dart';
@@ -362,12 +363,11 @@ class PlantationMapViewVm extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  Color _getPlantationColor(RelatedPlantation plantation) {
-    if (plantation.isChecked == true) return MapColors.approved;
-    if (plantation.isRejected == true) return MapColors.rejected;
-    // Если оба false - значит на модерации (Ko'rib chiqilmoqda)
-    return MapColors.pending;
-  }
+  Color _getPlantationColor(RelatedPlantation plantation) =>
+      MapColors.of(plantationStatus(
+        isRejected: plantation.isRejected == true,
+        isChecked: plantation.isChecked == true,
+      ).$2);
 
   void _centerMapOnCurrentPlantation() {
     if (currentPlantation == null || currentPlantation!.coordinates.isEmpty) {
