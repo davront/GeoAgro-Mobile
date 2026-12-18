@@ -198,7 +198,9 @@ class TaskDetailVm extends ChangeNotifier {
     );
     if (polygon.length < 3) return AppStrings.taskPlantationNoCoords;
 
-    final loc = await PlantationLocationGuard.currentUserLocation();
+    final located = await PlantationLocationGuard.locate();
+    final loc = located.point;
+    if (loc == null && located.problem != null) return located.problem;
     final nearError =
         await PlantationLocationGuard.checkNearPolygon(loc, polygon);
     if (nearError != null) return nearError;

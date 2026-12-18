@@ -10,25 +10,49 @@ import 'geo_utils.dart';
 class PlantationLocationGuard {
   const PlantationLocationGuard._();
 
-  /// Текущая точка. null — нет доступа, mock GPS или не удалось получить.
-  static Future<Map<String, double>?> currentUserLocation() async {
+  /// Текущая точка. null — нет доступа, GPS выключен, mock или таймаут.
+  static Future<Map<String, double>?> currentUserLocation() async =>
+      (await locate()).point;
+
+  /// Точка или причина, почему её нет. Просит разрешение, если не дано.
+  /// 15 с: на холодный GPS-фикс в поле 5 с не хватало (хотфикс 4.2.5).
+  static Future<LocationResult> locate() async {
     try {
-      final permission = await Geolocator.checkPermission();
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        return const LocationResult.problem(
+            "GPS öçirilgan. Joylaşuvni yoqing va qayta urinib köring",
+            serviceOff: true);
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
+        return const LocationResult.problem(
+            "Joylaşuvga ruxsat berilmagan. Ilova sozlamalarida ruxsat bering",
+            deniedForever: true);
+      }
       if (permission != LocationPermission.always &&
           permission != LocationPermission.whileInUse) {
-        return null;
+        return const LocationResult.problem(
+            "Joylaşuvga ruxsat bering va qayta urinib köring");
       }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 5),
+          timeLimit: Duration(seconds: 15),
         ),
       );
-      if (pos.isMocked) return null;
-      return {"latitude": pos.latitude, "longitude": pos.longitude};
+      // Mock location (Developer Options / fake GPS) — не настоящая точка.
+      if (pos.isMocked) {
+        return const LocationResult.problem(
+            "Soxta joylaşuv aniqlandi. Haqiqiy GPS bilan qayta urinib köring");
+      }
+      return LocationResult.point(
+          {"latitude": pos.latitude, "longitude": pos.longitude});
     } catch (e) {
       debugPrint('PlantationLocationGuard: location unavailable: $e');
-      return null;
+      return const LocationResult.problem(null);
     }
   }
 
@@ -43,8 +67,12 @@ class PlantationLocationGuard {
     if (contour.length < 3) {
       return "Plantatsiya çegarasi yöq — avval çegarani çizing";
     }
-    final loc = userLoc ?? (locate ? await currentUserLocation() : null);
-    return checkNearPolygon(loc, contour,
+    if (userLoc == null && locate) {
+      final r = await PlantationLocationGuard.locate();
+      if (r.point == null && r.problem != null) return r.problem;
+      userLoc = r.point;
+    }
+    return checkNearPolygon(userLoc, contour,
         tooFarMessage: "Plantatsiya yonida çiziş mumkin");
   }
 
@@ -108,4 +136,21 @@ class TaskSubmitGate {
         .map((p) => (p.$1!, p.$2!))
         .toList();
   }
+}
+
+/// Результат [PlantationLocationGuard.locate]: точка или причина её
+/// отсутствия ([problem] null — общая ошибка, например таймаут).
+class LocationResult {
+  const LocationResult.point(Map<String, double> this.point)
+      : problem = null,
+        serviceOff = false,
+        deniedForever = false;
+  const LocationResult.problem(this.problem,
+      {this.serviceOff = false, this.deniedForever = false})
+      : point = null;
+
+  final Map<String, double>? point;
+  final String? problem;
+  final bool serviceOff;
+  final bool deniedForever;
 }
