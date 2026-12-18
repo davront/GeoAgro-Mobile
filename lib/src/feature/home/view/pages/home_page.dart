@@ -14,6 +14,7 @@ import '../../../../core/version/version_check_service.dart';
 import '../../../../data/repository/app_repository_impl.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/search_bar_widget.dart';
+import '../../../../core/widgets/update_required_dialog.dart';
 import '../../../fermers/view/pages/fermers_page.dart'
     show FermersPage, fermerPageVM;
 import '../../../fermers/view/pages/farmers_statistics_page.dart'
@@ -85,7 +86,10 @@ class _HomePageState extends ConsumerState<HomePage> {
       // Тап по виджету: и запуск приложения, и клики, пока оно открыто.
       _widgetLaunches = HomeWidget.launches(HomeWidgetService.routeFor)
           .listen((r) {
-        if (mounted) context.push(r.$1, extra: r.$2);
+        // При обязательном обновлении экран лёг бы поверх диалога.
+        if (mounted && !UpdateRequiredDialog.isOpen) {
+          context.push(r.$1, extra: r.$2);
+        }
       }, onError: (_) {});
     });
     // Ушли из приложения — на домашнем экране свежие числа.

@@ -11,6 +11,7 @@ import '../../data/repository/app_repository_impl.dart';
 import '../routes/app_route_names.dart';
 import '../routes/router_config.dart';
 import '../storage/app_storage.dart';
+import '../widgets/update_required_dialog.dart';
 import '../setting/setup.dart' as app_setup;
 
 /// Сервис для работы с Firebase Cloud Messaging
@@ -306,6 +307,9 @@ class FcmService {
   }
 
   void _navigateToPlantation(int plantationId) {
+    // Обязательное обновление: экран открылся бы поверх диалога (или
+    // закрыл его при go) и дал работать в старой версии.
+    if (UpdateRequiredDialog.isOpen) return;
     final navContext = parentNavigatorKey.currentContext;
     if (navContext == null) {
       _pendingPlantationId = plantationId;
