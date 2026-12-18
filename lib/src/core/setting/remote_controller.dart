@@ -6,58 +6,6 @@ import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'setup.dart';
 import '../storage/app_storage.dart';
 
-// class RemoteController extends ChangeNotifier {
-//   bool _isBlocked;
-//   bool get isBlocked => _isBlocked;
-
-//   final FirebaseRemoteConfig _remoteConfig = FirebaseRemoteConfig.instance;
-
-//   RemoteController() : _isBlocked = isBloc {
-//     log("RemoteController initialized");
-//     _initializeRemoteConfig();
-//   }
-
-//   Future<void> _initializeRemoteConfig() async {
-//     try {
-//       await _remoteConfig.setConfigSettings(RemoteConfigSettings(
-//         fetchTimeout: const Duration(seconds: 15), // Serverga ulanish timeout
-//         minimumFetchInterval: const Duration(seconds: 5), // Yangilanish uchun interval
-//       ));
-
-//       // Set default values for Remote Config
-//       await _remoteConfig.setDefaults({'isBlocked': isBloc});
-//       log("Remote Config defaults set");
-
-//       // Fetch and activate values
-//       await fetchAndActivate();
-
-//       // Listen for Remote Config updates
-//       _remoteConfig.onConfigUpdated.listen((_) async {
-//         log("Remote Config updated");
-//         await fetchAndActivate();
-//       });
-//     } catch (e) {
-//       log("Error initializing Remote Config: $e");
-//     }
-//   }
-
-//   Future<void> fetchAndActivate() async {
-//     try {
-//       bool updated = await _remoteConfig.fetchAndActivate();
-//       log("Remote Config activated: $updated");
-
-//       // Update local state
-//       _isBlocked = _remoteConfig.getBool('isBlocked');
-//       await AppStorage.$writeBool(key: StorageKey.isBlocked, value: _isBlocked);
-//       log("IsBlocked updated: $_isBlocked");
-
-//       notifyListeners();
-//     } catch (e) {
-//       log("Error fetching Remote Config: $e");
-//     }
-//   }
-// }
-
 /// [Chat Version]
 class RemoteController extends ChangeNotifier {
   bool _isBlocked;
