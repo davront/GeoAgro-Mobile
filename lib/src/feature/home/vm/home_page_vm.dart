@@ -3,6 +3,7 @@ import 'dart:developer';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/dio_error_utils.dart';
 import '../../../data/model/plantation/plantations_list_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
@@ -168,118 +169,17 @@ class HomePageVm extends ChangeNotifier {
     _safeNotifyListeners();
 
     try {
-      final data =
+      final response =
           await _appRepositoryImpl.deletePlantation(id: id, reason: reason);
-
-      debugPrint("Delete response: '$data' (type: ${data.runtimeType})");
-
-      if (data == null) {
-        debugPrint("Delete failed: data is null");
+      if (response == null) {
+        debugPrint("Delete failed: no response");
         deletMessage = "Server bilan boğliq xatolik yuzaga keldi.";
         return false;
-      } else {
-        // Проверяем на ошибку 403 (Forbidden)
-        if (data == "FORBIDDEN_403") {
-          deletMessage = "Sizga ruxsat berilmagan";
-          return false;
-        }
-
-        try {
-          final jsonData = jsonDecode(data) as Map<String, dynamic>;
-          debugPrint("Delete JSON parsed: $jsonData");
-
-          // Проверяем на ошибку 403 в JSON ответе
-          if (jsonData.containsKey("detail") && jsonData["detail"] is String) {
-            final detail = jsonData["detail"] as String;
-            final detailLower = detail.toLowerCase();
-            if (detailLower.contains("forbidden") ||
-                detailLower.contains("ruxsat") ||
-                detailLower.contains("доступ") ||
-                detailLower.contains("permission") ||
-                detailLower.contains("403")) {
-              debugPrint("Delete 403 error detected in detail: $detail");
-              deletMessage = "Sizga ruxsat berilmagan";
-              return false;
-            }
-          }
-
-          if (jsonData.containsKey("error")) {
-            final errorMessage = jsonData["error"] is String
-                ? jsonData["error"] as String
-                : jsonData["error"].toString();
-            debugPrint("Delete error: $errorMessage");
-
-            final errorLower = errorMessage.toLowerCase();
-            if (errorLower.contains("forbidden") ||
-                errorLower.contains("ruxsat") ||
-                errorLower.contains("доступ") ||
-                errorLower.contains("permission") ||
-                errorLower.contains("403")) {
-              debugPrint("Delete 403 error detected in error field");
-              deletMessage = "Sizga ruxsat berilmagan";
-              return false;
-            }
-
-            if (errorMessage.contains("аллақачон юборилган") ||
-                errorMessage.contains("аллақачон ўчирилган") ||
-                errorMessage.contains("уже отправлена") ||
-                errorMessage.contains("уже удалена")) {
-              deletMessage = "Bu plantatsiya allaqaçon öçirişga yuborilgan";
-            } else {
-              // Сырой текст сервера — только в лог.
-              deletMessage = "Öçirişda xatolik yuz berdi";
-            }
-            return false;
-          }
-
-          if (jsonData.containsKey("detail")) {
-            final detailMessage = jsonData["detail"] is String
-                ? jsonData["detail"] as String
-                : jsonData["detail"].toString();
-            debugPrint("Delete detail message: $detailMessage");
-
-            if (detailMessage.contains("ўчирилди") ||
-                detailMessage.contains("ўчириш") ||
-                detailMessage.contains("модерацияга") ||
-                detailMessage.contains("юборилди") ||
-                detailMessage.contains("удален") ||
-                detailMessage.contains("удаление") ||
-                detailMessage.contains("модерацию") ||
-                detailMessage.contains("отправлен")) {
-              debugPrint("Delete successful: detail message indicates success");
-              deletMessage = "Öçiriş sörovi moderatsiyaga yuborildi";
-              plantationsList.removeWhere((plantation) => plantation.id == id);
-              return true;
-            } else {
-              debugPrint("Delete failed: detail message indicates failure");
-              deletMessage = "Öçirişda xatolik yuz berdi";
-              return false;
-            }
-          } else {
-            debugPrint("Delete failed: no detail field in response");
-            deletMessage = "Öçirişda xatolik yuz berdi";
-            return false;
-          }
-        } catch (jsonError) {
-          // Если не удалось распарсить JSON, проверяем строку на наличие ключевых слов ошибки 403
-          final dataStr = data.toString().toLowerCase();
-          if (dataStr.contains("forbidden") ||
-              dataStr.contains("ruxsat") ||
-              dataStr.contains("доступ") ||
-              dataStr.contains("403")) {
-            debugPrint("Delete 403 error detected in raw data");
-            deletMessage = "Sizga ruxsat berilmagan";
-            return false;
-          }
-          if (data.toString().toLowerCase().contains("success")) {
-            deletMessage = "Plantatsiya muvaffaqiyatli öçirildi";
-            plantationsList.removeWhere((plantation) => plantation.id == id);
-            return true;
-          }
-          deletMessage = "Öçirişda xatolik yuz berdi";
-          return false;
-        }
       }
+      final (:ok, :message) = deleteOutcome(response.statusCode, response.data);
+      deletMessage = message;
+      if (ok) plantationsList.removeWhere((plantation) => plantation.id == id);
+      return ok;
     } catch (e) {
       deletMessage = "Internet bilan boğliq muammo yuzaga keldi.";
       return false;
@@ -288,4 +188,83 @@ class HomePageVm extends ChangeNotifier {
       _safeNotifyListeners();
     }
   }
+
+  static const _forbidden = "Sizga ruxsat berilmagan";
+  static const _deleteFailed = "Öçirişda xatolik yuz berdi";
+
+  /// Итог запроса на удаление по статусу и телу ответа. Сначала код/статус
+  /// (docs/backend-requests/2026-12-18-error-codes.md), затем — пока бэк
+  /// кодов не шлёт — прежний поиск слов в тексте.
+  @visibleForTesting
+  static ({bool ok, String message}) deleteOutcome(int status, dynamic data) {
+    final code = ApiErrorParser.code(data);
+    if (status == 403 || code == 'forbidden') {
+      return (ok: false, message: _forbidden);
+    }
+    if (code == 'already_requested') {
+      return (ok: false, message: _alreadyRequested);
+    }
+    if (status == 202) return (ok: true, message: _sentToModeration);
+
+    bool isForbidden(String text) {
+      final lower = text.toLowerCase();
+      return lower.contains("forbidden") ||
+          lower.contains("ruxsat") ||
+          lower.contains("доступ") ||
+          lower.contains("permission") ||
+          lower.contains("403");
+    }
+
+    if (data is! Map) {
+      // Не JSON-объект: строка/список/пусто ("permission" тут не искали).
+      final raw = jsonEncode(data).toLowerCase();
+      if (raw.contains("forbidden") ||
+          raw.contains("ruxsat") ||
+          raw.contains("доступ") ||
+          raw.contains("403")) {
+        return (ok: false, message: _forbidden);
+      }
+      if (raw.contains("success")) {
+        return (ok: true, message: "Plantatsiya muvaffaqiyatli öçirildi");
+      }
+      return (ok: false, message: _deleteFailed);
+    }
+
+    // Не-строковый detail репозиторий тоже проверял (через toString).
+    final detail = data["detail"]?.toString();
+    if (detail != null && isForbidden(detail)) {
+      return (ok: false, message: _forbidden);
+    }
+    if (data.containsKey("error")) {
+      final error = data["error"];
+      final text = error is String ? error : error.toString();
+      if (isForbidden(text)) return (ok: false, message: _forbidden);
+      if (text.contains("аллақачон юборилган") ||
+          text.contains("аллақачон ўчирилган") ||
+          text.contains("уже отправлена") ||
+          text.contains("уже удалена")) {
+        return (ok: false, message: _alreadyRequested);
+      }
+      // Сырой текст сервера — только в лог.
+      return (ok: false, message: _deleteFailed);
+    }
+    if (data.containsKey("detail")) {
+      final text = detail ?? "null";
+      if (text.contains("ўчирилди") ||
+          text.contains("ўчириш") ||
+          text.contains("модерацияга") ||
+          text.contains("юборилди") ||
+          text.contains("удален") ||
+          text.contains("удаление") ||
+          text.contains("модерацию") ||
+          text.contains("отправлен")) {
+        return (ok: true, message: _sentToModeration);
+      }
+    }
+    return (ok: false, message: _deleteFailed);
+  }
+
+  static const _alreadyRequested =
+      "Bu plantatsiya allaqaçon öçirişga yuborilgan";
+  static const _sentToModeration = "Öçiriş sörovi moderatsiyaga yuborildi";
 }

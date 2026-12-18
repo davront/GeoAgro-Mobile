@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/server/api/orginfo_service.dart';
 import '../../../core/tools/uzbek_phone_formatter.dart';
+import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/network_utils.dart';
 import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/validation_utils.dart';
@@ -271,18 +272,12 @@ mixin FarmerFormVm on ChangeNotifier {
     final data = response.data;
     if (response.statusCode == 400) {
       var any = false;
-      if (data is Map) {
-        for (final MapEntry(:key, :value) in data.entries) {
-          final c = _byApiKey('$key');
-          final text = value is List && value.isNotEmpty
-              ? '${value.first}'
-              : value is String
-                  ? value
-                  : '';
-          if (c == null || text.isEmpty) continue;
-          _errors[c] = c == inn && innTaken != null ? innTaken : text;
-          any = true;
-        }
+      for (final MapEntry(:key, value: text)
+          in ApiErrorParser.fieldErrors(data).entries) {
+        final c = _byApiKey(key);
+        if (c == null) continue;
+        _errors[c] = c == inn && innTaken != null ? innTaken : text;
+        any = true;
       }
       notifyListeners();
       if (any) return "Iltimos, belgilangan maydonlarni tekşiring";

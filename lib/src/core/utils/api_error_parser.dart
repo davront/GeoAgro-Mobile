@@ -1,13 +1,15 @@
 import 'dart:convert';
 
-/// Единый парсер сообщений об ошибках от Django REST бэкенда — раньше
-/// эта логика была скопипащена в detail_vm.dart (create) и дважды в
-/// edit_vm.dart, каждая копия
-/// покрывала чуть разный набор форматов и ни одна не понимала Django
-/// form-style `{"__all__": [...]}` (реальный формат, пришедший с бэка
-/// при ошибке "Для данного типа нет подтипов").
+/// Единый парсер тела ошибки от Django REST бэкенда. Раньше свои копии
+/// были в detail_vm, edit_vm, task_detail_vm, dio_error_utils,
+/// token_interceptor, upload_queue_service, farmer_form_vm — каждая
+/// понимала свой неполный набор форматов.
 ///
 /// Известные форматы ответа с ошибкой:
+/// - `{"code": "...", "detail": "текст", "fields": {"поле": [...]}}` —
+///   целевой формат (docs/backend-requests/2026-12-18-error-codes.md);
+///   `code` читается первым
+/// - `{"detail": "текст"}` — DRF/simplejwt
 /// - `{"error": "текст"}` — плоский
 /// - `{"error": {"non_field_errors": [...]}}` — вложенный DRF
 /// - `{"error": "{\"non_field_errors\": [...]}"}` — вложенный DRF,
@@ -17,82 +19,177 @@ import 'dart:convert';
 /// - `{"message": "текст"}`
 /// - `{"subsidies": [...]}` — специфичная для create-формы ошибка
 /// - `{"field_name": ["ошибка"]}` — построчная ошибка конкретного поля
-/// - просто строка (plain text, не JSON)
+/// - `["текст"]` — DRF ValidationError со списком
+/// - просто строка (plain text, не JSON); HTML-страница — не текст
 class ApiErrorParser {
   ApiErrorParser._();
 
   static const String fallbackMessage = "Xatolik yuz berdi";
 
-  /// Разбирает `response.data` (уже распарсенный Dio JSON, либо сырая
-  /// строка) и возвращает первое человекочитаемое сообщение об ошибке,
-  /// либо [fallbackMessage] если формат не распознан.
-  static String parse(dynamic data, {String? fallback}) {
-    final resolvedFallback = fallback ?? fallbackMessage;
-
-    dynamic value = data;
-    if (value is String) {
-      final decoded = _tryDecode(value);
-      if (decoded == null) {
-        // Не JSON — сама строка и есть сообщение, если это не HTML-страница.
-        final text = value.trim();
-        return text.isEmpty || text.startsWith('<') ? resolvedFallback : text;
-      }
-      value = decoded;
-    }
-
-    if (value is Map) {
-      final map = value.map((k, v) => MapEntry(k.toString(), v));
-      final message = _fromMap(map);
-      if (message != null) return message;
-    }
-
-    return resolvedFallback;
-  }
-
-  /// Ключи, не являющиеся именем поля модели — общие/служебные обёртки
-  /// ошибки. Используется, чтобы отличить `{"plantation_type": [...]}`
-  /// (реальное поле формы) от `{"error": ...}`/`{"message": ...}`.
-  static const _nonFieldKeys = {
+  /// Ключи, не являющиеся именем поля модели — общие/служебные обёртки.
+  static const _serviceKeys = {
+    'code',
+    'detail',
+    'fields',
     'error',
     'message',
     'non_field_errors',
     '__all__',
-    'subsidies',
   };
 
-  /// Пытается извлечь имя поля модели, к которому относится ошибка
-  /// (DRF field-level ValidationError вида `{"plantation_type": [...]}`),
-  /// для подсветки конкретного инпута на форме. Возвращает null, если
-  /// ошибка не привязана к конкретному полю (non_field_errors/__all__/
-  /// error/message — общая ошибка формы).
+  /// Машинный код ошибки (`update_required`, `forbidden`, …) или null —
+  /// бэк пока его не присылает, поэтому решения по коду всегда с
+  /// запасным вариантом по статусу/тексту.
+  static String? code(dynamic data) {
+    final value = _asMap(data)?['code'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  /// Порядок общих ключей, когда в теле их несколько. Каждое место
+  /// сохраняет свой прежний порядок, чтобы тексты на экране не поменялись.
+  /// detail в [legacyOrder] последний: старый парсер форм брал его только
+  /// в общем цикле по полям.
+  static const legacyOrder = [
+    'subsidies',
+    'message',
+    '__all__',
+    'non_field_errors',
+    'error',
+    'detail',
+  ];
+  static const detailFirst = [
+    'detail',
+    'message',
+    'error',
+    '__all__',
+    'non_field_errors',
+  ];
+  static const messageFirst = [
+    'message',
+    'detail',
+    'error',
+    '__all__',
+    'non_field_errors',
+  ];
+
+  /// Первое человекочитаемое сообщение, либо [fallback]/[fallbackMessage].
+  static String parse(dynamic data, {String? fallback}) =>
+      message(data) ?? fallback ?? fallbackMessage;
+
+  /// Как [parse], но null, если формат не распознан.
+  static String? message(dynamic data, {List<String> order = legacyOrder}) =>
+      _message(data, order, withFields: true);
+
+  /// Общее сообщение без ошибок отдельных полей — для мест, где ошибки
+  /// полей показывают по-своему (см. [fieldErrors]) или где они могут
+  /// повторять ввод пользователя.
+  static String? generalMessage(dynamic data,
+          {List<String> order = legacyOrder}) =>
+      _message(data, order, withFields: false);
+
+  /// Ошибки по полям: имя поля → первый текст, в порядке ответа.
+  /// `fields` целевого формата, иначе вложенные в `error`, иначе
+  /// верхнеуровневые ключи кроме служебных.
+  static Map<String, String> fieldErrors(dynamic data) {
+    final map = _asMap(data);
+    if (map == null) return const {};
+    final fields = _asMap(map['fields']);
+    if (fields != null) return _textsOf(fields, const {});
+    final nested = _asMap(map['error']);
+    if (nested != null) {
+      final inner = fieldErrors(nested);
+      if (inner.isNotEmpty) return inner;
+    }
+    return _textsOf(map, _serviceKeys);
+  }
+
+  /// Имя поля модели, к которому относится ошибка — для подсветки инпута.
+  /// null, если ошибка общая. В старом формате верхнеуровневый
+  /// `subsidies` не поле: у create-формы для него отдельный текст.
   static String? parseFieldName(dynamic data) {
-    dynamic value = data;
-    if (value is String) {
-      value = _tryDecode(value);
+    final legacy = _asMap(_asMap(data)?['fields']) == null;
+    for (final key in fieldErrors(data).keys) {
+      if (legacy && key == 'subsidies') continue;
+      return key;
     }
-    if (value is! Map) return null;
-
-    final map = value.map((k, v) => MapEntry(k.toString(), v));
-
-    // error может оборачивать вложенный field-level объект.
-    final errorValue = map['error'];
-    if (errorValue is String) {
-      final decoded = _tryDecode(errorValue);
-      if (decoded is Map) {
-        return parseFieldName(decoded);
-      }
-    } else if (errorValue is Map) {
-      return parseFieldName(errorValue);
-    }
-
-    for (final key in map.keys) {
-      if (_nonFieldKeys.contains(key)) continue;
-      final v = map[key];
-      if (v is String && v.isNotEmpty) return key;
-      if (v is List && v.isNotEmpty) return key;
-    }
-
     return null;
+  }
+
+  static String? _message(dynamic data, List<String> order,
+      {required bool withFields}) {
+    if (data is String) {
+      final decoded = _tryDecode(data);
+      if (decoded != null) {
+        return _message(decoded, order, withFields: withFields);
+      }
+      // Не JSON — сама строка и есть сообщение, если это не HTML-страница.
+      final text = data.trim();
+      return text.isEmpty || text.startsWith('<') ? null : text;
+    }
+    if (data is List) return _text(data);
+    final map = _asMap(data);
+    if (map == null) return null;
+
+    if (map['code'] is String) {
+      final detail = _text(map['detail']);
+      if (detail != null) return detail;
+    }
+    for (final key in order) {
+      final text = key == 'error' ? _fromError(map['error']) : _text(map[key]);
+      if (text != null) return text;
+    }
+    if (!withFields) return null;
+    final fields = fieldErrors(map);
+    return fields.isEmpty ? null : fields.values.first;
+  }
+
+  /// error может быть текстом, объектом или JSON-строкой с вложенной
+  /// структурой (сериализация задвоена на бэке).
+  static String? _fromError(dynamic error) {
+    final nested = _asMap(error);
+    if (nested != null) {
+      final text = message(nested);
+      if (text != null) return text;
+    }
+    return _text(error);
+  }
+
+  static Map<String, String> _textsOf(
+      Map<String, dynamic> map, Set<String> skip) {
+    final out = <String, String>{};
+    for (final MapEntry(:key, :value) in map.entries) {
+      if (skip.contains(key)) continue;
+      final text = _text(value);
+      if (text != null) out[key] = text;
+    }
+    return out;
+  }
+
+  /// Текст из строки или первого элемента списка (DRF ErrorDetail может
+  /// прийти как `{"string": "..."}`). Прочие элементы списка — null.
+  static String? _text(dynamic value) {
+    if (value is List) {
+      if (value.isEmpty) return null;
+      // Только строка или ErrorDetail — не сырой `{area: [required]}`.
+      final first = value.first;
+      return _text(first is Map
+          ? first['string']
+          : first is String
+              ? first
+              : null);
+    }
+    if (value is String) {
+      final text = value.trim();
+      return text.isEmpty ? null : text;
+    }
+    return null;
+  }
+
+  /// Map с ключами-строками; JSON-строка с объектом тоже подходит.
+  static Map<String, dynamic>? _asMap(dynamic value) {
+    if (value is String) value = _tryDecode(value);
+    if (value is! Map) return null;
+    return value.map((k, v) => MapEntry(k.toString(), v));
   }
 
   static dynamic _tryDecode(String raw) {
@@ -101,76 +198,5 @@ class ApiErrorParser {
     } catch (_) {
       return null;
     }
-  }
-
-  static String? _fromMap(Map<String, dynamic> map) {
-    // Специфичная для create-плантации ошибка подписей — приоритет,
-    // т.к. несёт более конкретный текст, чем generic non_field_errors.
-    if (map['subsidies'] != null) {
-      final fromList = _firstFromListOrString(map['subsidies']);
-      if (fromList != null) return fromList;
-    }
-
-    if (map['message'] is String && (map['message'] as String).isNotEmpty) {
-      return map['message'] as String;
-    }
-
-    // Django ModelForm-style: {"__all__": ["..."]}
-    if (map['__all__'] != null) {
-      final fromList = _firstFromListOrString(map['__all__']);
-      if (fromList != null) return fromList;
-    }
-
-    if (map['non_field_errors'] != null) {
-      final fromList = _firstFromListOrString(map['non_field_errors']);
-      if (fromList != null) return fromList;
-    }
-
-    if (map['error'] != null) {
-      final errorValue = map['error'];
-      if (errorValue is String) {
-        // error может быть JSON-строкой с вложенной структурой, либо
-        // просто текстом — если не парсится, используем как есть.
-        final decoded = _tryDecode(errorValue);
-        if (decoded is Map) {
-          final nested =
-              _fromMap(decoded.map((k, v) => MapEntry(k.toString(), v)));
-          if (nested != null) return nested;
-        }
-        return errorValue.isNotEmpty ? errorValue : null;
-      }
-      if (errorValue is Map) {
-        final nested =
-            _fromMap(errorValue.map((k, v) => MapEntry(k.toString(), v)));
-        if (nested != null) return nested;
-      }
-    }
-
-    // Построчная ошибка конкретного поля — берём первое непустое поле
-    // с текстом или списком текстов (DRF field-level ValidationError).
-    for (final entry in map.entries) {
-      final v = entry.value;
-      if (v is String && v.isNotEmpty) return v;
-      if (v is List && v.isNotEmpty) {
-        final fromList = _firstFromListOrString(v);
-        if (fromList != null) return fromList;
-      }
-    }
-
-    return null;
-  }
-
-  static String? _firstFromListOrString(dynamic value) {
-    if (value is String) {
-      return value.isNotEmpty ? value : null;
-    }
-    if (value is List && value.isNotEmpty) {
-      final first = value.first;
-      if (first is Map && first['string'] is String) {
-        return first['string'] as String;
-      }
-      return first.toString();
-    }
-    return null;
   }
 }

@@ -9,6 +9,7 @@ import "package:package_info_plus/package_info_plus.dart";
 
 import "../api/api_constants.dart";
 import "../../storage/app_storage.dart";
+import "../../utils/api_error_parser.dart";
 import "../../routes/router_config.dart";
 import "../../routes/app_route_names.dart";
 import "../../services/analytics_service.dart";
@@ -18,6 +19,8 @@ import "../../setting/setup.dart";
 import "../../widgets/update_required_dialog.dart";
 import "../../../feature/home/view/widgets/home_drower.dart"
     show clearUserImageCache, invalidateUserProviders;
+
+enum TokenSignal { none, update, logout }
 
 class TokenInterceptor extends Interceptor {
   TokenInterceptor._();
@@ -125,71 +128,45 @@ class TokenInterceptor extends Interceptor {
     // validateStatus пропускает сюда 4xx (кроме 401): «пароль изменён»
     // приходит так. В 2xx фразу не ищем — текст фермера/задачи с «login
     // again» не должен разлогинивать и стирать черновики.
-    final responseData = response.data;
-    if (responseData != null && (response.statusCode ?? 0) >= 400) {
-      String? errorMessage;
-
-      if (responseData is Map<String, dynamic>) {
-        errorMessage = responseData['detail']?.toString() ??
-            responseData['message']?.toString() ??
-            responseData['error']?.toString();
-      } else if (responseData is String) {
-        errorMessage = responseData;
-      }
-
-      // Check if message indicates auth error (e.g., "Пароль был изменён")
-      if (errorMessage != null) {
-        final lower = errorMessage.toLowerCase();
-        // Сигнал обязательного обновления (400 «Мобил иловани янгилаш
-        // керак») из-за validateStatus приходит сюда, а не в onError.
-        if (response.statusCode == 400 &&
-            (lower.contains('янгилаш керак') ||
-                lower.contains('мобил иловани янгилаш') ||
-                lower.contains('update required') ||
-                lower.contains('version mismatch'))) {
-          log("Version mismatch detected (400): $errorMessage");
-          final ctx = parentNavigatorKey.currentContext;
-          if (ctx != null) {
-            _showUpdateDialog(ctx);
-          } else {
-            log("Warning: parentNavigatorKey.currentContext is null, cannot show update dialog");
-          }
-          // Завершаем запрос ошибкой, иначе его Future виснет навсегда.
-          handler.reject(
-            DioException(
-              requestOptions: response.requestOptions,
-              response: response,
-              type: DioExceptionType.badResponse,
-              error: 'Update required',
-            ),
-          );
-          return;
+    switch (decide(response.statusCode, response.data)) {
+      case TokenSignal.update:
+        log("Update required: ${response.statusCode}");
+        final ctx = parentNavigatorKey.currentContext;
+        if (ctx != null) {
+          _showUpdateDialog(ctx);
+        } else {
+          log("Warning: parentNavigatorKey.currentContext is null, cannot show update dialog");
         }
-        if (lower.contains('пароль был изменён') ||
-            lower.contains('password was changed') ||
-            lower.contains('войдите заново') ||
-            lower.contains('войти заново') ||
-            lower.contains('login again') ||
-            lower.contains('please login')) {
-          log("Auth error message detected in response. Redirecting to login...");
-          await _clearSessionAndRedirectToLogin(
-              "Redirected to login page from response");
-          // Обязательно завершаем handler — иначе Future исходного запроса
-          // никогда не резолвится/реджектится, и любой await на нём (в т.ч.
-          // getUserInfo() внутри setup() на cold start) виснет навсегда,
-          // App.run() не вызывается — чёрный экран без единой ошибки в
-          // логах, пока юзер не убьёт процесс вручную.
-          handler.reject(
-            DioException(
-              requestOptions: response.requestOptions,
-              response: response,
-              type: DioExceptionType.badResponse,
-              error: 'Session expired',
-            ),
-          );
-          return;
-        }
-      }
+        // Завершаем запрос ошибкой, иначе его Future виснет навсегда.
+        handler.reject(
+          DioException(
+            requestOptions: response.requestOptions,
+            response: response,
+            type: DioExceptionType.badResponse,
+            error: 'Update required',
+          ),
+        );
+        return;
+      case TokenSignal.logout:
+        log("Auth error message detected in response. Redirecting to login...");
+        await _clearSessionAndRedirectToLogin(
+            "Redirected to login page from response");
+        // Обязательно завершаем handler — иначе Future исходного запроса
+        // никогда не резолвится/реджектится, и любой await на нём (в т.ч.
+        // getUserInfo() внутри setup() на cold start) виснет навсегда,
+        // App.run() не вызывается — чёрный экран без единой ошибки в
+        // логах, пока юзер не убьёт процесс вручную.
+        handler.reject(
+          DioException(
+            requestOptions: response.requestOptions,
+            response: response,
+            type: DioExceptionType.badResponse,
+            error: 'Session expired',
+          ),
+        );
+        return;
+      case TokenSignal.none:
+        break;
     }
 
     super.onResponse(response, handler);
@@ -242,70 +219,8 @@ class TokenInterceptor extends Interceptor {
       }
     }
 
-    final responseData = err.response?.data;
-    final statusCode = err.response?.statusCode;
-
-    // Check if it's an authentication error (401 or specific error messages)
-    bool isAuthError = false;
-    bool shouldRedirectToLogin = false;
-
-    // Helper function to check if message indicates auth error.
-    // Only matches phrases that explicitly point at re-login; avoids the
-    // word "token" alone because backend success messages mention it
-    // (e.g. "Device token ro'yxatga olindi").
-    bool isAuthErrorMessage(String message) {
-      final lower = message.toLowerCase();
-      return lower.contains('пароль был изменён') ||
-          lower.contains('password was changed') ||
-          lower.contains('войдите заново') ||
-          lower.contains('войти заново') ||
-          lower.contains('login again') ||
-          lower.contains('please login') ||
-          lower.contains('please sign in') ||
-          lower.contains('token is invalid') ||
-          lower.contains('invalid token') ||
-          lower.contains('token expired') ||
-          lower.contains('token has expired') ||
-          lower.contains('token not valid');
-    }
-
-    // Check for 401 status code
-    if (statusCode == 401) {
-      isAuthError = true;
-      shouldRedirectToLogin = true;
-      log("401 error detected in TokenInterceptor - token expired or invalid");
-    }
-
-    // Check response data for auth-related messages (even if status code is not 401)
-    if (responseData != null) {
-      String? errorMessage;
-
-      if (responseData is Map<String, dynamic>) {
-        // Check various fields for error messages
-        errorMessage = responseData['detail']?.toString() ??
-            responseData['message']?.toString() ??
-            responseData['error']?.toString();
-
-        // Also check for token error codes
-        if (responseData['code'] == 'token_not_valid' ||
-            responseData['code'] == 'token_expired') {
-          isAuthError = true;
-          shouldRedirectToLogin = true;
-        }
-      } else if (responseData is String) {
-        errorMessage = responseData;
-      }
-
-      // Check if error message indicates auth error
-      if (errorMessage != null && isAuthErrorMessage(errorMessage)) {
-        isAuthError = true;
-        shouldRedirectToLogin = true;
-        log("Auth error detected from message: $errorMessage");
-      }
-    }
-
-    // If it's an auth error, redirect to login
-    if (shouldRedirectToLogin || isAuthError) {
+    if (decide(err.response?.statusCode, err.response?.data, fromError: true) ==
+        TokenSignal.logout) {
       log("Authentication error detected. Clearing tokens and redirecting to login...");
       await _clearSessionAndRedirectToLogin("Redirected to login page");
       // Обязательно завершаем handler тем же исключением — без этого
@@ -317,6 +232,80 @@ class TokenInterceptor extends Interceptor {
 
     super.onError(err, handler);
   }
+
+  /// Что делать с ответом: показать диалог обновления, разлогинить или
+  /// ничего. Сначала код/статус (docs/backend-requests/2026-12-18-error-codes.md),
+  /// фразы в тексте — запасной путь, пока бэк кодов не шлёт.
+  /// [fromError] — путь onError (после попытки refresh на 401); иначе
+  /// onResponse, куда validateStatus пропускает 4xx кроме 401.
+  @visibleForTesting
+  static TokenSignal decide(int? status, dynamic data,
+      {bool fromError = false}) {
+    final code = ApiErrorParser.code(data);
+    final lower = (_errorText(data) ?? '').toLowerCase();
+    bool has(List<String> phrases) => phrases.any(lower.contains);
+
+    if (fromError) {
+      // Only matches phrases that explicitly point at re-login; avoids the
+      // word "token" alone because backend success messages mention it
+      // (e.g. "Device token ro'yxatga olindi").
+      return status == 401 ||
+              code == 'token_not_valid' ||
+              code == 'token_expired' ||
+              code == 'password_changed' ||
+              has(const [
+                ..._reloginPhrases,
+                'please sign in',
+                'token is invalid',
+                'invalid token',
+                'token expired',
+                'token has expired',
+                'token not valid',
+              ])
+          ? TokenSignal.logout
+          : TokenSignal.none;
+    }
+
+    // В 2xx фразу не ищем — текст фермера/задачи с «login again» не должен
+    // разлогинивать и стирать черновики.
+    if ((status ?? 0) < 400) return TokenSignal.none;
+    // Обязательное обновление (сейчас 400 «Мобил иловани янгилаш керак»)
+    // из-за validateStatus приходит сюда, а не в onError.
+    if (status == 426 ||
+        code == 'update_required' ||
+        (status == 400 &&
+            has(const [
+              'янгилаш керак',
+              'мобил иловани янгилаш',
+              'update required',
+              'version mismatch',
+            ]))) {
+      return TokenSignal.update;
+    }
+    // token_not_valid тут не смотрим: не-401 с ним (напр. 403 из-за порядка
+    // auth-классов DRF) разлогинил бы без refresh и стёр очередь.
+    if (code == 'password_changed' || has(_reloginPhrases)) {
+      return TokenSignal.logout;
+    }
+    return TokenSignal.none;
+  }
+
+  static const _reloginPhrases = [
+    'пароль был изменён',
+    'password was changed',
+    'войдите заново',
+    'войти заново',
+    'login again',
+    'please login',
+  ];
+
+  /// Текст для поиска фраз: общие detail/message/error (без ошибок полей —
+  /// они могут повторять ввод пользователя), иначе сырая строка (HTML
+  /// парсер отбрасывает, а фразу в ней искали и раньше).
+  static String? _errorText(dynamic data) =>
+      ApiErrorParser.generalMessage(data,
+          order: const ['detail', 'message', 'error']) ??
+      (data is String ? data : null);
 
   /// Очищает токен/сессию и переводит на логин. Общая точка для обоих
   /// путей auth-ошибки (успешный ответ с "пароль изменён" и error-ответ

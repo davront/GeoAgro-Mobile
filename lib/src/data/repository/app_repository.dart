@@ -9,7 +9,7 @@ abstract class AppRepo {
 
   Future<String?> getPlantationsList({int? page, String? search});
 
-  Future<String?> deletePlantation({required int id, String? reason});
+  Future<ApiResponse?> deletePlantation({required int id, String? reason});
 
   Future<String?> getPlantationDetail({required int id});
 
