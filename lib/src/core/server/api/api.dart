@@ -382,56 +382,40 @@ class ApiService {
   }
 
   /// [Delete Method]
+  /// Итог DELETE: "success", "not_found" (404 — для фото «уже нет» = цель)
+  /// или текст ошибки от сервера. JSON-тело Dio отдаёт уже разобранным
+  /// (Map): раньше его `toString()` разбирали как JSON, разбор падал, и
+  /// удачное удаление с ответом 200 считалось ошибкой.
+  @visibleForTesting
+  static String deleteResult(int? status, dynamic data) {
+    if (status == 404) return "not_found";
+    final text = data == null
+        ? null
+        : data is String
+            ? data
+            : jsonEncode(data);
+    if (status == null || status < 200 || status >= 300) {
+      return text ?? "error";
+    }
+    if (data is Map && data.containsKey("error")) return text!;
+    if (data is String) {
+      final lower = data.toLowerCase();
+      if (lower.contains("error") ||
+          lower.contains("no plantation") ||
+          lower.contains("matches") ||
+          lower.contains("query")) {
+        return data;
+      }
+    }
+    return "success";
+  }
+
   static Future<String?> delete(String api,
       [Map<String, dynamic>? params]) async {
     try {
       final response =
           await (await initDio()).delete<dynamic>(api, queryParameters: params);
-      // DELETE может вернуть 204 (No Content) или 200 с телом ответа
-      if (response.statusCode == 204) {
-        return "success";
-      }
-
-      // Если статус 200, проверяем содержимое ответа на наличие ошибок
-      if (response.statusCode == 200) {
-        final responseData = response.data;
-        if (responseData == null) {
-          return "success";
-        }
-
-        // Проверяем, не является ли ответ ошибкой
-        try {
-          final dataStr = responseData.toString();
-          // Пытаемся распарсить как JSON
-          if (dataStr.trim().startsWith('{') && dataStr.trim().endsWith('}')) {
-            final jsonData = jsonDecode(dataStr) as Map<String, dynamic>;
-            if (jsonData.containsKey("error")) {
-              // Это ошибка, возвращаем как есть для обработки в репозитории
-              return dataStr;
-            }
-          }
-          // Если не JSON или нет ошибки, проверяем строку
-          final dataLower = dataStr.toLowerCase();
-          if (dataLower.contains("error") ||
-              dataLower.contains("{error") ||
-              dataLower.contains("no plantation") ||
-              dataLower.contains("matches") ||
-              dataLower.contains("query")) {
-            // Это ошибка, возвращаем как есть
-            return dataStr;
-          }
-          // Нет ошибки, возвращаем success
-          return "success";
-        } catch (_) {
-          // Если не удалось проверить, возвращаем как есть
-          return responseData.toString();
-        }
-      }
-
-      // Отдельно от ошибки: для идемпотентных удалений (фото) «уже нет» = цель.
-      if (response.statusCode == 404) return "not_found";
-
-      return response.data?.toString() ?? "success";
+      return deleteResult(response.statusCode, response.data);
     } on TimeoutException catch (_) {
       l.e("The connection has timed out, Please try again!");
       rethrow;

@@ -1712,7 +1712,9 @@ class EditVM extends ChangeNotifier
               plantationId: id, imageId: imageId);
           // 404 «Изображение не найдено»: фото к этому моменту уже удалено
           // на бэке — не пугаем «rasm öçirilmadi».
-          return result == "success" || result == "not_found";
+          final ok = result == "success" || result == "not_found";
+          if (!ok) debugPrint('[edit] photo delete failed: $result');
+          return ok;
         },
         onUploading: (k) {
           _uploadingIndex = images.length + k;
