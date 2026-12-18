@@ -11,6 +11,7 @@
 |---|---|
 | `X-Client-Platform` | `android` \| `ios` (строчными) |
 | `X-App-Version` | версия из pubspec, например `4.3.0` (до 20 символов) |
+| `X-App-Build` | номер сборки из pubspec, например `430` (бэк пока не читает — см. `docs/backend-requests/2026-12-18-activity-versions.md`) |
 
 В мобилке: `lib/src/core/server/interceptors/client_info_interceptor.dart`, подключён к
 `ApiService`, `ApiServiceV2` и `refreshDio` в `TokenInterceptor`.
