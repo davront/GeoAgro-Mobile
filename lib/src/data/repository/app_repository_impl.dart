@@ -12,7 +12,6 @@ import "../model/response/api_response.dart";
 import "../../core/server/api/api_constants.dart";
 import "../model/farmer/create_fermer_model.dart";
 import '../../core/storage/app_storage.dart';
-import '../../core/server/api/api_service_v2.dart';
 import '../../core/setting/setup.dart' show accessToken;
 
 class AppRepositoryImpl implements AppRepo {
@@ -402,11 +401,12 @@ class AppRepositoryImpl implements AppRepo {
   Future<ApiResponse> postCreatePlantationWithImages(
       {required Map<String, dynamic> body,
       required List<String> image,
-      Map<String, String>? namedFiles}) async {
+      Map<String, String>? namedFiles,
+      String? idempotencyKey}) async {
     try {
       final response = await ApiService.multipart(
           ApiConst.apiCreatePlantation, body, image,
-          namedFiles: namedFiles);
+          namedFiles: namedFiles, idempotencyKey: idempotencyKey);
       return response;
     } on DioException catch (e) {
       // Ответ сервера отдаём как ApiResponse; обрыв сети и таймаут —
@@ -461,12 +461,34 @@ class AppRepositoryImpl implements AppRepo {
   Future<ApiResponse> editPlantation(
       {required int id, required Map<String, dynamic> body}) async {
     try {
-      // Use V2 service to keep error bodies (e.g., 400 with validation message)
-      final response = await ApiServiceV2.patch(
+      // 30 с, как было в ApiServiceV2: общие 2 мин слишком долго держат
+      // экран сохранения.
+      final response = await ApiService.patch(
         ApiConst.apiUpdatePlantation(id),
-        data: body,
+        body,
+        options: Options(
+          sendTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 30),
+        ),
       );
-      return response;
+      return ApiResponse(
+          statusCode: response?.statusCode ?? 500, data: response?.data);
+    } on DioException catch (e) {
+      // Как в create: ответ сервера (с телом ошибки валидации) отдаём как
+      // ApiResponse, обрыв сети и таймаут — исключением, чтобы реальный
+      // 5xx не путался с офлайном.
+      final res = e.response;
+      if (res == null) rethrow;
+      final code = res.statusCode ?? 500;
+      return ApiResponse(
+        statusCode: code,
+        // Сырое 5xx-тело (HTML/трейс) не отдаём — оно доходит до QueueScreen.
+        data: code >= 500
+            ? {"message": "Serverda xatolik yuz berdi."}
+            : res.data ?? {"message": DioErrorUtils.message(e)},
+      );
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       log("Error: $e");
       return ApiResponse(
@@ -479,10 +501,11 @@ class AppRepositoryImpl implements AppRepo {
   // ===== Images per-endpoint operations =====
   @override
   Future<ApiResponse> postPlantationImage(
-      {required int id, required String filePath}) async {
+      {required int id, required String filePath, String? idempotencyKey}) async {
     try {
-      final response =
-          await ApiService.postFile(ApiConst.apiUpdateImage(id), filePath);
+      final response = await ApiService.postFile(
+          ApiConst.apiUpdateImage(id), filePath,
+          idempotencyKey: idempotencyKey);
       return response;
     } catch (e) {
       return ApiResponse(statusCode: 500, data: {"message": DioErrorUtils.messageFromAny(e)});

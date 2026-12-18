@@ -154,7 +154,7 @@ class ApiService {
 
   static Future<ApiResponse> multipart(
       String api, Map<String, dynamic> body, List<String> filePaths,
-      {Map<String, String>? namedFiles}) async {
+      {Map<String, String>? namedFiles, String? idempotencyKey}) async {
     try {
       final formData = FormData();
 
@@ -247,7 +247,10 @@ class ApiService {
           //   'Content-Type': 'multipart/form-data',
           // },
 
-          headers: await ApiService.getHeaders(isUpload: true),
+          headers: {
+            ...await ApiService.getHeaders(isUpload: true),
+            if (idempotencyKey != null) "Idempotency-Key": idempotencyKey,
+          },
         ),
       );
 
@@ -316,7 +319,10 @@ class ApiService {
     }
   }
 
-  static Future<ApiResponse> postFile(String api, String filePath) async {
+  /// [idempotencyKey] — один и тот же на повторах одной загрузки, чтобы
+  /// бэкенд мог отбросить дубль.
+  static Future<ApiResponse> postFile(String api, String filePath,
+      {String? idempotencyKey}) async {
     try {
       final mimeType = lookupMimeType(filePath) ?? 'image/jpeg';
       final type = mimeType.split('/');
@@ -332,7 +338,10 @@ class ApiService {
         api,
         data: formData,
         options: Options(
-          headers: await ApiService.getHeaders(isUpload: true),
+          headers: {
+            ...await ApiService.getHeaders(isUpload: true),
+            if (idempotencyKey != null) "Idempotency-Key": idempotencyKey,
+          },
         ),
       );
 
@@ -396,17 +405,20 @@ class ApiService {
     }
   }
 
-  static Future<Response?> patch(String api, Map<String, dynamic> data) async {
+  static Future<Response?> patch(String api, Map<String, dynamic> data,
+      {Options? options}) async {
     try {
-      final response = await (await initDio()).patch<dynamic>(api, data: data);
+      final response = await (await initDio())
+          .patch<dynamic>(api, data: data, options: options);
       // Возвращаем ответ независимо от статус кода для обработки ошибок
       return response;
     } on TimeoutException catch (_) {
       l.e("The connection has timed out, Please try again!");
       rethrow;
     } on DioException catch (e) {
-      // Let the interceptor handle 401 errors
-      l.e(e.response.toString());
+      // Let the interceptor handle 401 errors. Тело ответа не логируем —
+      // в нём могут быть данные плантации.
+      l.e("PATCH failed: ${e.type} ${e.response?.statusCode}");
       rethrow;
     } on Object catch (_) {
       rethrow;

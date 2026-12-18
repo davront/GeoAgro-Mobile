@@ -13,6 +13,7 @@ import '../../data/repository/app_repository_impl.dart';
 import '../setting/setup.dart' as app_setup;
 import '../storage/upload_queue_store.dart';
 import '../utils/dio_error_utils.dart';
+import '../utils/network_error_utils.dart' as net;
 import '../utils/network_utils.dart';
 
 /// App-scoped очередь офлайн-загрузок create/edit плантации. Хранит
@@ -98,7 +99,10 @@ class UploadQueueService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [id] — ключ идемпотентности онлайн-попытки (см. DetailVM), чтобы
+  /// повтор из очереди ушёл с тем же ключом.
   Future<QueueItem> enqueueCreate({
+    String? id,
     required int farmerId,
     String? displayLabel,
     required Map<String, dynamic> requestBody,
@@ -111,7 +115,7 @@ class UploadQueueService extends ChangeNotifier {
     final images = await _copyImagesToStableDir(imagePaths);
     final namedFiles = await _copyNamedFilesToStableDir(namedFilePaths);
     final item = QueueItem(
-      id: _uuid.v4(),
+      id: id ?? _uuid.v4(),
       type: QueueItemType.createPlantation,
       farmerId: farmerId,
       displayLabel: displayLabel,
@@ -326,13 +330,18 @@ class UploadQueueService extends ChangeNotifier {
     } catch (e) {
       developer.log('UploadQueueService: send failed: $e');
       _markFailed(item, DioErrorUtils.messageFromAny(e));
-      if (isNetworkError(e)) item.status = QueueItemStatus.queued;
+      // Правку повторять безопасно (PATCH) — ей хватает широкой проверки;
+      // создание — только если запрос точно не дошёл, иначе дубль.
+      final offline = item.type == QueueItemType.editPlantation
+          ? net.isNetworkError(e)
+          : isNetworkError(e);
+      if (offline) item.status = QueueItemStatus.queued;
     }
     // clearAll() во время отправки: запись уже удалена, не возвращаем её.
     if (!_items.contains(item)) return;
-    // Правку и фото репозиторий при обрыве сети отдаёт как 500 — если сети
-    // нет, это не отказ сервера: оставляем в очереди до её возвращения.
-    // Создание сюда не попадает: обрыв сети оно бросает исключением.
+    // Фото репозиторий при обрыве сети отдаёт как 500 — если сети нет,
+    // это не отказ сервера: оставляем правку в очереди до её возвращения.
+    // Создание сюда не попадает: его повтор дал бы дубль.
     if (item.type == QueueItemType.editPlantation &&
         item.status == QueueItemStatus.failed &&
         !await NetworkUtils.hasInternetConnection()) {
@@ -347,6 +356,8 @@ class UploadQueueService extends ChangeNotifier {
       body: item.requestBody,
       image: item.images.map((i) => i.localPath).toList(),
       namedFiles: item.namedFiles.isEmpty ? null : item.namedFiles,
+      // id записи стабилен между повторами — бэкенд по нему отбросит дубль.
+      idempotencyKey: item.id,
     );
     if (!_isSuccess(response)) {
       _markFailed(item, _extractError(response));
@@ -399,10 +410,13 @@ class UploadQueueService extends ChangeNotifier {
     }
 
     var allUploaded = true;
-    for (final img in item.images.where((i) => !i.uploaded)) {
+    for (final (index, img) in item.images.indexed) {
+      if (img.uploaded) continue;
       final resp = await _repo.postPlantationImage(
         id: item.plantationId!,
         filePath: img.localPath,
+        // Индекс в сохранённом списке не меняется между повторами.
+        idempotencyKey: '${item.id}-img-$index',
       );
       if (_isSuccess(resp)) {
         img.uploaded = true;
@@ -424,8 +438,8 @@ class UploadQueueService extends ChangeNotifier {
   /// только на этапе connect) — запрос точно не дошёл, повторится сам.
   /// Таймаут ответа и обрыв посреди запроса (unknown + SocketException)
   /// сюда не входят: сервер мог уже создать плантацию, автоповтор дал бы
-  /// дубль — такой случай решает пользователь.
-  @visibleForTesting
+  /// дубль — такой случай решает пользователь. Тем же правилом DetailVM
+  /// решает, класть ли упавшее создание в очередь.
   static bool isNetworkError(Object e) =>
       e is DioException &&
       e.response == null &&

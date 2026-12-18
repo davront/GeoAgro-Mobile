@@ -41,14 +41,15 @@ abstract class AppRepo {
   Future<ApiResponse> postCreatePlantationWithImages(
       {required Map<String, dynamic> body,
       required List<String> image,
-      Map<String, String>? namedFiles});
+      Map<String, String>? namedFiles,
+      String? idempotencyKey});
 
   Future<ApiResponse> editPlantation(
       {required int id, required Map<String, dynamic> body});
 
   // Images per-endpoint operations
   Future<ApiResponse> postPlantationImage(
-      {required int id, required String filePath});
+      {required int id, required String filePath, String? idempotencyKey});
   Future<String?> deletePlantationImage(
       {required int plantationId, required int imageId});
 
