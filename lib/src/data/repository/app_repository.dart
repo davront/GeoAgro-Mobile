@@ -66,6 +66,8 @@ abstract class AppRepo {
 
   Future<String?> getRegionDistrictsStatistics(int regionId);
 
+  Future<String?> getStatistics({String? status});
+
   // ==== Device tokens (FCM) ====
   Future<String?> registerDeviceToken({
     required String token,

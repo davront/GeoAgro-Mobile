@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:agro_employee_public/src/core/utils/validation_utils.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -127,6 +128,10 @@ class _TaskCommentSheetState extends State<_TaskCommentSheet> {
           // сверить с моделью Task.comment.
           maxLength: 1000,
           maxLengthEnforcement: MaxLengthEnforcement.enforced,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(
+                ValidationUtils.commentCharsetFormatter),
+          ],
           textCapitalization: TextCapitalization.sentences,
           keyboardType: TextInputType.multiline,
           textInputAction: TextInputAction.newline,

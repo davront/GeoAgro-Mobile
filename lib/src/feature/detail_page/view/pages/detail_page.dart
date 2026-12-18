@@ -480,6 +480,10 @@ class DetailPageState extends ConsumerState<DetailPage>
                           label: "Şartnoma raqami",
                           maxLength: 50,
                           textCapitalization: TextCapitalization.characters,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                                ValidationUtils.nameCharsetFormatter)
+                          ],
                         ),
                         const FormFieldLabel("Şartnoma sanasi"),
                         CreatedTime(
@@ -518,6 +522,10 @@ class DetailPageState extends ConsumerState<DetailPage>
                           label: "Qaror raqami",
                           maxLength: 50,
                           textCapitalization: TextCapitalization.characters,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                                ValidationUtils.nameCharsetFormatter)
+                          ],
                         ),
                         const FormFieldLabel("Qaror sanasi"),
                         CreatedTime(

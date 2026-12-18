@@ -39,6 +39,12 @@ class FarmersStatisticsVm extends ChangeNotifier {
   /// приходит страницами по 20, поэтому `statistics.length` — только
   /// загруженная часть.
   int? totalCount;
+
+  /// Точные итоги для плиток. Есть только у своего района без месяца:
+  /// `/api/statistics/` других фильтров не понимает. null — плитки
+  /// суммируют загруженную часть списка («≥»).
+  StatisticsTotals? totals;
+
   bool hasMore = false;
   bool isLoadingMore = false;
 
@@ -186,12 +192,18 @@ class FarmersStatisticsVm extends ChangeNotifier {
 
     try {
       AppRepositoryImpl.lastErrorMessage = null;
+      final totalsFuture = districtId != null &&
+              !isRegionFiltered &&
+              plantedMonth == null
+          ? _fetchTotals()
+          : Future<StatisticsTotals?>.value();
       final data = await _appRepositoryImpl.getFarmersStatistics(
         districtId: districtId,
         regionId: regionId,
         status: selectedStatus.param,
         plantedMonth: plantedMonth,
       );
+      final newTotals = await totalsFuture;
 
       if (_isDisposed || gen != _generation) return null;
 
@@ -204,6 +216,7 @@ class FarmersStatisticsVm extends ChangeNotifier {
           statistics = page.items;
           totalCount = page.count;
           hasMore = page.hasMore;
+          totals = newTotals;
         } catch (jsonError) {
           log("FarmersStatisticsVM: parse: $jsonError");
           error = "Maʼlumotlarni qayta işlaşda xatolik yuz berdi.";
@@ -219,6 +232,18 @@ class FarmersStatisticsVm extends ChangeNotifier {
     }
     _safeNotifyListeners();
     return silent ? error : null;
+  }
+
+  Future<StatisticsTotals?> _fetchTotals() async {
+    try {
+      final data =
+          await _appRepositoryImpl.getStatistics(status: selectedStatus.param);
+      if (data == null) return null;
+      return StatisticsTotals.fromJson(jsonDecode(data));
+    } catch (e) {
+      log("FarmersStatisticsVM: totals: $e");
+      return null;
+    }
   }
 
   /// Подгружает следующую страницу списка (вызывается при прокрутке к

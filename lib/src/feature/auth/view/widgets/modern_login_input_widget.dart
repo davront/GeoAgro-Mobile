@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
@@ -55,6 +56,8 @@ class _ModernLoginInputWidgetState extends State<ModernLoginInputWidget> {
         autocorrect: false,
         enableSuggestions: false,
         autofillHints: widget.autofillHints,
+        // 150 — предел username в Django; пароль тоже не длиннее.
+        inputFormatters: [LengthLimitingTextInputFormatter(150)],
         textInputAction: widget.textInputAction ?? TextInputAction.next,
         onFieldSubmitted: (_) => widget.onSubmitted?.call(),
         validator: widget.validator,

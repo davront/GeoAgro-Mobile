@@ -1043,6 +1043,12 @@ class EditDocumentsSection extends StatelessWidget {
             hintText: "Raqamni kiriting",
             label: "$title raqami",
             errorText: edit.errorFor('${prefix}_number'),
+            maxLength: 50,
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(
+                  ValidationUtils.nameCharsetFormatter)
+            ],
           ),
           FormFieldLabel("$title sanasi"),
           CreatedTime(

@@ -1,5 +1,6 @@
 import 'package:agro_employee_public/src/feature/edit/vm/edit_vm.dart';
 import 'package:flutter/material.dart';
+import 'package:agro_employee_public/src/core/utils/validation_utils.dart';
 import '../../../detail_page/view/widgets/form_style.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -128,6 +129,10 @@ class _EditSubsidyBottomShitState extends ConsumerState<EditSubsidyBottomShit> {
                     errorText: _errorFor('contract'),
                     maxLength: 50,
                     textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                          ValidationUtils.nameCharsetFormatter)
+                    ],
                   ),
                   CustomTextFieldWithLabel(
                     key: _key('amount'),
