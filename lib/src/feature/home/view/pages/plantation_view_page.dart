@@ -23,6 +23,7 @@ import '../../../../core/routes/app_route_names.dart';
 import '../../../../data/model/plantation/edit_plantation.dart';
 import '../../../../data/model/plantation/comment_model.dart';
 import '../../../../data/repository/app_repository_impl.dart';
+import '../../../../core/utils/plantation_status.dart';
 import 'package:agro_employee_public/src/feature/google_map/vm/plantation_map_view_vm.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/utils/date_utils.dart' show plantedDateLabel;
@@ -763,7 +764,10 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   }) {
     final sections = <_DetailSection>[];
     // Отклонённая: секция — «Moderatsiya», её комментарии — сразу под ней.
-    final isRejected = plantation.isRejected == true;
+    // Те же источники, что у чипа (_resolveStatus). Запрос на удаление
+    // не считаем отказом: «Rad etgan» к нему не относится.
+    final isRejected = plantation.isRejected == true ||
+        mapVm.currentPlantation?.isRejected == true;
     final moderationColor = isRejected
         ? context.colors.statusRejectedText
         : context.colors.statusApprovedText;
@@ -1154,18 +1158,13 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
     // если ХОТЯ БЫ ОДИН источник подтверждает статус, используем его.
     // Это решает проблему, когда detail API возвращает is_checked: false,
     // а list/map API корректно возвращает is_checked: true.
-    final bool isDeleting = editPlantation?.isDeleting == true;
-    final bool isRejected = (editPlantation?.isRejected == true) ||
-        (relatedPlantation?.isRejected == true);
-    final bool isChecked = (editPlantation?.isChecked == true) ||
-        (relatedPlantation?.isChecked == true);
-
-    if (isDeleting) {
-      return ("Öçiriş sörovi yuborilgan", AppStatus.rejected);
-    }
-    if (isRejected) return (AppStrings.rejected, AppStatus.rejected);
-    if (isChecked) return (AppStrings.approved, AppStatus.approved);
-    return (AppStrings.pending, AppStatus.pending);
+    return plantationStatus(
+      isDeleting: editPlantation?.isDeleting == true,
+      isRejected: (editPlantation?.isRejected == true) ||
+          (relatedPlantation?.isRejected == true),
+      isChecked: (editPlantation?.isChecked == true) ||
+          (relatedPlantation?.isChecked == true),
+    );
   }
 
   Widget _buildMapCard({

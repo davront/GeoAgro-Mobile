@@ -9,10 +9,13 @@ import '../../../../core/setting/setup.dart';
 import '../../../../core/utils/date_utils.dart' as app_date;
 import '../../../../data/model/plantation/plantations_list_model.dart';
 import 'package:agro_employee_public/design_system/components/banners.dart';
+import 'package:agro_employee_public/design_system/components/controls.dart'
+    show AppStatus;
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/radii.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
+import '../../../../core/utils/plantation_status.dart';
 import '../pages/home_page.dart';
 import 'delete_confirmation_dialog.dart';
 import 'edit_mode_sheet.dart';
@@ -225,17 +228,21 @@ class HomePageCardWidget extends StatelessWidget {
             .copyWith(fontWeight: FontWeight.w600),
       );
 
-  /// isRejected → «Rad etilgan», isChecked → «Tasdiqlangan», иначе
-  /// «Ko'rib chiqilmoqda» — те же подписи, что у разделов в боковом меню.
+  /// Подпись — общий [plantationStatus] (is_deleting список не отдаёт).
   /// Цвета — текстовые варианты, как в AppStatusChip: точка держит 3:1.
   (String, Color) _status(AdaptiveColors c) {
-    if (plantation.isRejected == true) {
-      return ("Rad etilgan", c.statusRejectedText);
-    }
-    if (plantation.isChecked == true) {
-      return ("Tasdiqlangan", c.statusApprovedText);
-    }
-    return ("Körib çiqilmoqda", c.statusPendingText);
+    final (label, status) = plantationStatus(
+      isRejected: plantation.isRejected == true,
+      isChecked: plantation.isChecked == true,
+    );
+    return (
+      label,
+      switch (status) {
+        AppStatus.approved => c.statusApprovedText,
+        AppStatus.rejected => c.statusRejectedText,
+        _ => c.statusPendingText,
+      },
+    );
   }
 
   Widget _moderationNote({

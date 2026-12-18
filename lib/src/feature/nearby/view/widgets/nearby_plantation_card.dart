@@ -8,27 +8,20 @@ import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import '../../../../../localization/app_strings.dart';
 import '../../../../core/utils/area_format.dart';
 import '../../../../data/model/plantation/nearby_plantation_model.dart';
+import '../../../../core/utils/plantation_status.dart';
 import '../../../google_map/map_colors.dart';
 import '../../../tasks/view/widgets/section_ui.dart' show tabular;
 
-String nearbyStatusLabel(String status) => switch (status) {
-      NearbyStatus.approved => AppStrings.statusApproved,
-      NearbyStatus.rejected => AppStrings.statusRejected,
-      _ => AppStrings.statusPending,
-    };
+/// `status` с сервера → общий [plantationStatus] (подпись + AppStatus).
+(String, AppStatus) nearbyStatus(String status) => plantationStatus(
+      isRejected: status == NearbyStatus.rejected,
+      isChecked: status == NearbyStatus.approved,
+    );
+
+String nearbyStatusLabel(String status) => nearbyStatus(status).$1;
 
 /// Цвет контура — тот же, что у статусов на остальных картах.
-Color nearbyMapColor(String status) => switch (status) {
-      NearbyStatus.approved => MapColors.approved,
-      NearbyStatus.rejected => MapColors.rejected,
-      _ => MapColors.pending,
-    };
-
-AppStatus _appStatus(String status) => switch (status) {
-      NearbyStatus.approved => AppStatus.approved,
-      NearbyStatus.rejected => AppStatus.rejected,
-      _ => AppStatus.pending,
-    };
+Color nearbyMapColor(String status) => MapColors.of(nearbyStatus(status).$2);
 
 String _distanceLabel(double meters) {
   if (meters == 0) return AppStrings.nearbyInside;
@@ -55,6 +48,7 @@ class NearbyPlantationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final p = plantation;
+    final (statusLabel, status) = nearbyStatus(p.status);
     final titleStyle =
         AppTypography.headlineSmall(context).copyWith(color: c.textPrimary);
     final secondary = AppTypography.secondary(context)
@@ -123,10 +117,7 @@ class NearbyPlantationCard extends StatelessWidget {
                     spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.xs,
                     children: [
-                      AppStatusChip(
-                        label: nearbyStatusLabel(p.status),
-                        status: _appStatus(p.status),
-                      ),
+                      AppStatusChip(label: statusLabel, status: status),
                       if (p.isMine)
                         const AppStatusChip(
                           label: AppStrings.nearbyMine,

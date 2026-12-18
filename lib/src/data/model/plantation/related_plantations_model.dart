@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:agro_employee_public/src/core/utils/plantation_status.dart';
+
 RelatedPlantationsModel relatedPlantationsModelFromJson(String str) =>
     RelatedPlantationsModel.fromJson(json.decode(str));
 
@@ -101,27 +103,10 @@ class RelatedPlantation {
         "total_area": totalArea,
       };
 
-  // Получить цвет статуса для отображения на карте
-  int getStatusColor() {
-    if (isRejected == true) {
-      return 0xFFFF3B30; // Красный - отклонено
-    } else if (isChecked) {
-      return 0xFF28a745; // Зеленый - проверено
-    } else {
-      return 0xFFffc107; // Желтый - ожидает проверки
-    }
-  }
-
   // Получить название статуса
-  String getStatusName() {
-    if (isRejected == true) {
-      return 'Rad etilgan';
-    } else if (isChecked) {
-      return 'Tasdiqlangan';
-    } else {
-      return 'Körib çiqilmoqda';
-    }
-  }
+  String getStatusName() =>
+      plantationStatus(isRejected: isRejected == true, isChecked: isChecked)
+          .$1;
 }
 
 class PlantationCoordinate {

@@ -20,6 +20,8 @@ import '../../../data/repository/app_repository_impl.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../core/services/district_boundary_service.dart';
 
+import 'package:agro_employee_public/design_system/components/controls.dart'
+    show AppStatus;
 import '../map_colors.dart';
 import '../map_geometry.dart';
 import '../sub_area_request.dart';
@@ -549,6 +551,7 @@ class CreateMapPageVm extends ChangeNotifier {
             FormeMapCoordinate(latitude: lat, longitude: lng),
         ],
         isChecked: p.status == NearbyStatus.approved,
+        isRejected: p.status == NearbyStatus.rejected,
         totalArea: p.chegaraArea,
         farmerName: p.farmerName,
         konturNumber: const [],
@@ -578,8 +581,7 @@ class CreateMapPageVm extends ChangeNotifier {
           }
 
           // Те же цвета, что в plantation_map_view_vm и в легендах.
-          final color =
-              plantation.isChecked ? MapColors.approved : MapColors.pending;
+          final color = MapColors.of(plantation.status.$2);
 
           // Добавляем полигон
           nearbyPolygons.add(
@@ -615,10 +617,12 @@ class CreateMapPageVm extends ChangeNotifier {
 
     final centroid = _calculatePolygonCentroid(coordinates);
     final markerId = MarkerId('plantation_info_${plantation.id}');
-    final statusLabel = plantation.getStatusName();
-    final markerColor = plantation.isChecked
-        ? BitmapDescriptor.hueGreen
-        : BitmapDescriptor.hueOrange;
+    final (statusLabel, status) = plantation.status;
+    final markerColor = switch (status) {
+      AppStatus.approved => BitmapDescriptor.hueGreen,
+      AppStatus.rejected => BitmapDescriptor.hueRed,
+      _ => BitmapDescriptor.hueOrange,
+    };
 
     markers.add(
       Marker(

@@ -450,9 +450,9 @@ class _MapView extends StatelessWidget {
     return null;
   }
 
-  double _hueFor(String status) => switch (status) {
-        NearbyStatus.approved => BitmapDescriptor.hueGreen,
-        NearbyStatus.rejected => BitmapDescriptor.hueRed,
+  double _hueFor(String status) => switch (nearbyStatus(status).$2) {
+        AppStatus.approved => BitmapDescriptor.hueGreen,
+        AppStatus.rejected => BitmapDescriptor.hueRed,
         _ => BitmapDescriptor.hueOrange,
       };
 }

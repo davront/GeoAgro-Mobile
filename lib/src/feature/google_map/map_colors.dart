@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:agro_employee_public/design_system/components/controls.dart'
+    show AppStatus;
 import 'package:agro_employee_public/design_system/tokens/colors.dart';
 
 /// Контуры поверх спутника (карта всегда тёмная): яркие тона тёмной темы,
@@ -10,6 +12,13 @@ class MapColors {
   static const Color approved = AppColors.tintDark;
   static const Color pending = AppColors.statusPendingDark;
   static const Color rejected = AppColors.statusRejectedDark;
+
+  /// Цвет контура по статусу из [plantationStatus].
+  static Color of(AppStatus status) => switch (status) {
+        AppStatus.approved => approved,
+        AppStatus.rejected => rejected,
+        _ => pending,
+      };
 
   /// Контур, который рисует пользователь.
   static const Color drawing = AppColors.infoDark;

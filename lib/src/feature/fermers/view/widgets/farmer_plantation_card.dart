@@ -4,8 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/utils/date_utils.dart' as app_date;
 
 import '../../../../data/model/farmer/farmer_plantation_model.dart';
-import '../../vm/farmers_statistics_vm.dart'
-    show PlantationStatus, PlantationStatusX;
+import '../../../../core/utils/plantation_status.dart';
 import 'package:agro_employee_public/design_system/components/controls.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
@@ -26,17 +25,15 @@ class FarmerPlantationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final p = plantation;
-    final rejected = !p.isChecked && p.isRejected == true;
-    final (status, statusLabel) = p.isChecked
-        ? (AppStatus.approved, PlantationStatus.approved.labelUz)
-        : rejected
-            ? (AppStatus.rejected, PlantationStatus.rejected.labelUz)
-            : (AppStatus.pending, PlantationStatus.pending.labelUz);
-    final moderatedLabel = p.isChecked
-        ? "Tasdiqlangan"
-        : rejected
-            ? "Rad etilgan"
-            : "Körib çiqilgan";
+    final (statusLabel, status) = plantationStatus(
+      isRejected: p.isRejected == true,
+      isChecked: p.isChecked,
+    );
+    final moderatedLabel = switch (status) {
+      AppStatus.approved => "Tasdiqlangan",
+      AppStatus.rejected => "Rad etilgan",
+      _ => "Körib çiqilgan",
+    };
 
     final secondary =
         AppTypography.secondary(context).copyWith(color: c.textSecondary);
