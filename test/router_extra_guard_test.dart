@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:agro_employee_public/src/core/routes/router_config.dart';
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart';
 import 'package:agro_employee_public/src/core/setting/setup.dart' as setup;
+import 'package:agro_employee_public/src/feature/google_map/contour_edit_request.dart';
 import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
 
 /// Маршруты, которые строят экран из extra, без него уводят на главную
@@ -52,6 +53,15 @@ void main() {
               contourHa: 0,
             )),
         subArea);
+
+    // Перерисовка контура при правке — только с запросом.
+    const contour = '/contourEdit';
+    expect(await resolve(contour, null), '/');
+    expect(await resolve(contour, 7), '/');
+    expect(
+        await resolve(contour,
+            const ContourEditRequest(plantationId: 7, contour: [])),
+        contour);
 
     // Форма после контура и выбора фермера.
     const detail = '/nearbyPlantations/detailPage';

@@ -107,40 +107,16 @@ class ContourDrawingLayerState extends ConsumerState<ContourDrawingLayer>
   Future<void> next() async {
     final vm = ref.read(mapPageVM);
     if (_navigating) return;
-    if (vm.drawingPoints.length < 3) {
-      _showError("Kamida 3 ta nuqta qöying");
-      return;
-    }
-    // Валидация координат с учетом limit_km (включает проверку currentLocation)
-    final validationError =
-        vm.validateCoordinatesWithLimit(vm.drawingPoints, vm.currentLocation);
-    if (validationError != null) {
-      _showError(validationError);
-      return;
-    }
-    if (vm.hasSelfIntersection()) {
-      _showError("Çegara öz-özini kesib ötmoqda");
-      return;
-    }
-    // Свежие соседи вокруг контура — все плантации, не только свой район.
     _navigating = true;
-    final bool nearbyChecked;
+    final String? error;
     try {
-      nearbyChecked = await vm.loadNearbyAroundDrawing();
+      error = await vm.validateContour();
     } finally {
       _navigating = false;
     }
     if (!mounted) return;
-    // Без проверки соседей контур не пропускаем: нарисовать поверх чужой
-    // плантации нельзя ни онлайн, ни офлайн.
-    if (!nearbyChecked) {
-      _showError(
-          "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi. Internetni tekşirib, qayta urinib köring");
-      return;
-    }
-    if (vm.checkPolygonOverlap()) {
-      _showError(
-          "Plantatsiya boşqa plantatsiyalar ustiga çizilgan. Iltimos, boşqa joy tanlang");
+    if (error != null) {
+      _showError(error);
       return;
     }
 

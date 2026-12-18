@@ -35,6 +35,7 @@ import '../../../detail_page/view/widgets/switch_card_widget.dart';
 import '../../../detail_page/view/widgets/form_style.dart';
 import '../../../home/view/pages/home_page.dart' show homePageVM;
 import '../widget/edit_dialogs.dart';
+import '../widget/edit_contour_section.dart';
 import '../widget/edit_fruit_area.dart';
 import '../widget/edit_fruit_button.dart';
 import '../../vm/edit_input_rules.dart';
@@ -62,6 +63,7 @@ class _EditPageState extends ConsumerState<EditPage>
   final Map<String, GlobalKey> _fieldKeys = {
     for (final f in const [
       'garden_established_year',
+      'coordinates',
       'plantation_type',
       'type_choice',
       'subtype',
@@ -828,35 +830,24 @@ class _EditPageState extends ConsumerState<EditPage>
                   ],
                 ),
                 // Минимум фото проверяется только при создании.
+                EditContourSection(
+                    edit: edit, sectionKey: _fieldKeys['coordinates']),
                 FormSection(title: "Boğning rasmlari", children: [
                   Consumer(
                     builder: (context, ref, child) {
-                      final existingCount = edit.existingImages.length;
                       final required = edit.calculateMinimumPhotosRequired(ref);
                       final base = required > 4 ? required : 4;
-                      // Count how many slots [0..upper) actually hold a photo
-                      // (existing or freshly uploaded). Always render one
-                      // extra empty slot beyond the last filled one so the
-                      // user can always add more — no hard cap at 4.
-                      int filled = 0;
-                      final upper = existingCount > base ? existingCount : base;
-                      for (int i = 0; i < upper; i++) {
-                        final hasExisting = i < existingCount;
-                        final hasUploaded = edit.getImageFile(i) != null;
-                        if (hasExisting || hasUploaded) filled++;
-                      }
-                      final itemCount = [
-                        base,
-                        existingCount,
-                        filled + 1,
-                      ].reduce((a, b) => a > b ? a : b);
+                      // Серверные, потом ещё не отправленные; за ними всегда
+                      // один пустой слот — потолка в 4 фото нет.
+                      final filled =
+                          edit.existingImages.length + edit.newPhotoCount;
+                      final itemCount = filled + 1 > base ? filled + 1 : base;
                       return EditImageUploadListWidget(
                         existingImages: edit.existingImages,
                         showImagePicker: edit.showImagePicker,
                         getImageFile: edit.getImageFile,
                         removeExistingImage: edit.removeExistingImage,
                         isUploadingAt: edit.isUploadingAt,
-                        isPendingOffline: edit.isPendingOffline,
                         itemCount: itemCount,
                       );
                     },

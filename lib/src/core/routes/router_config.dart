@@ -25,6 +25,8 @@ import '../../feature/google_map/view/pages/plantation_map_view_page.dart';
 import '../../feature/nearby/view/pages/nearby_page.dart';
 import '../../feature/google_map/sub_area_request.dart';
 import '../../feature/google_map/view/pages/create_map_page.dart';
+import '../../feature/google_map/contour_edit_request.dart';
+import '../../feature/google_map/view/pages/contour_edit_page.dart';
 import '../../feature/fermers/view/pages/farmers_statistics_page.dart';
 import '../../feature/profile/view/pages/devices_page.dart';
 import '../../feature/queue/view/pages/queue_screen.dart';
@@ -209,6 +211,16 @@ final class RouterConfigService {
               context,
               state,
               CreateMapPage(subArea: state.extra as SubAreaRequest),
+            ),
+          ),
+          GoRoute(
+            path: AppRouteNames.contourEdit,
+            redirect: (context, state) =>
+                state.extra is ContourEditRequest ? null : AppRouteNames.home,
+            pageBuilder: (context, state) => customEachTransitionAnimation(
+              context,
+              state,
+              ContourEditPage(request: state.extra as ContourEditRequest),
             ),
           ),
           GoRoute(

@@ -239,7 +239,7 @@ class CreateMapPageVm extends ChangeNotifier {
   /// Где открывается карта: участок — центр контура (без GPS), контур —
   /// пользователь или вся страна.
   CameraPosition get initialCamera {
-    final contour = subArea?.contour ?? const <LatLng>[];
+    final contour = subArea?.contour ?? contourInitial ?? const <LatLng>[];
     if (contour.isEmpty) {
       return CameraPosition(target: currentLocation ?? uzbLatLng, zoom: 10);
     }
@@ -264,9 +264,25 @@ class CreateMapPageVm extends ChangeNotifier {
   /// Есть что терять при выходе: точки, а в режиме участка — только если
   /// они отличаются от прежнего рисунка («Qayta çiziş» без правок).
   bool get hasUnsavedPoints {
-    final initial = subArea?.initial;
+    final initial = subArea?.initial ?? contourInitial;
     if (initial == null) return drawingPoints.isNotEmpty;
     return !listEquals(drawingPoints, initial);
+  }
+
+  /// Перерисовка контура при правке: id плантации (она не сосед самой себе)
+  /// и прежний контур — с него начинают. null — новая плантация.
+  int? editingPlantationId;
+  List<LatLng>? contourInitial;
+
+  void configureContourEdit(
+      {required int plantationId, required List<LatLng> contour}) {
+    editingPlantationId = plantationId;
+    contourInitial = List.unmodifiable(contour);
+    drawingPoints = List<LatLng>.of(contour);
+    segmentDistances = [
+      for (var i = 1; i < drawingPoints.length; i++)
+        calculateDistance(drawingPoints[i - 1], drawingPoints[i]),
+    ];
   }
 
   /// Граница плантации и уже нарисованные участки — фон для режима участка.
@@ -368,6 +384,13 @@ class CreateMapPageVm extends ChangeNotifier {
 
     // Загружаем границы области пользователя
     loadRegionBoundaries();
+
+    // Правка контура: прежние точки на карте, камера — на плантации.
+    final initial = contourInitial;
+    if (initial != null) {
+      _updateDrawingElements();
+      _fitContour(initial);
+    }
 
     _safeNotifyListeners();
   }
@@ -497,7 +520,7 @@ class CreateMapPageVm extends ChangeNotifier {
   @visibleForTesting
   void mergeNearby(Iterable<NearbyPlantation> results, double sideMeters) {
     for (final p in results) {
-      if (p.coordinates.length < 3) continue;
+      if (p.coordinates.length < 3 || p.id == editingPlantationId) continue;
       final known = _knownSide[p.id];
       if (known != null && known < sideMeters) continue;
       _knownPlantations[p.id] = _fromNearby(p);
@@ -1119,6 +1142,27 @@ class CreateMapPageVm extends ChangeNotifier {
     return false;
   }
 
+  /// Проверки контура перед «Keyingi» / «Tayyor»: расстояние, самопересечение,
+  /// свежие соседи вокруг и наложение на них. null — можно дальше.
+  Future<String?> validateContour() async {
+    if (drawingPoints.length < 3) return "Kamida 3 ta nuqta qöying";
+    final limitError =
+        validateCoordinatesWithLimit(drawingPoints, currentLocation);
+    if (limitError != null) return limitError;
+    if (hasSelfIntersection()) return "Çegara öz-özini kesib ötmoqda";
+    // Без проверки соседей контур не пропускаем: нарисовать поверх чужой
+    // плантации нельзя ни онлайн, ни офлайн.
+    if (!await loadNearbyAroundDrawing()) {
+      return "Qöşni plantatsiyalar yuklanmadi, kesişiş tekşirilmadi. "
+          "Internetni tekşirib, qayta urinib köring";
+    }
+    if (checkPolygonOverlap()) {
+      return "Plantatsiya boşqa plantatsiyalar ustiga çizilgan. "
+          "Iltimos, boşqa joy tanlang";
+    }
+    return null;
+  }
+
   /// Загрузить лимит координат из storage
   Future<void> loadLimitKm() async {
     final storedLimitKm = await AppStorage.$readDouble(key: StorageKey.limitKm);
@@ -1226,7 +1270,11 @@ class CreateMapPageVm extends ChangeNotifier {
       }
 
       // Пока ждали GPS, экран могли закрыть — контроллер уже мёртв.
-      if (!_isDisposed && mapController != null && currentLocation != null) {
+      // При правке контура камера остаётся на плантации.
+      if (!_isDisposed &&
+          mapController != null &&
+          currentLocation != null &&
+          contourInitial == null) {
         mapController!
             .animateCamera(CameraUpdate.newCameraPosition(
               CameraPosition(target: currentLocation!, zoom: 18),
