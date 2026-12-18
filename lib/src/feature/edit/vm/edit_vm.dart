@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:agro_employee_public/src/data/model/plantation/edit_plantation.dart';
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart'
     show Coordinate;
@@ -36,6 +35,7 @@ import '../../../data/model/fruits/fruit_verity_modell.dart';
 import '../../../core/utils/date_utils.dart'
     show plantedDateForApi;
 import '../../../core/utils/geo_utils.dart';
+import '../../../core/utils/plantation_location_guard.dart';
 import '../../../core/utils/thousands_separator_input_formatter.dart';
 import '../../../core/storage/app_storage.dart';
 import '../../../core/storage/draft_store.dart';
@@ -1424,50 +1424,11 @@ class EditVM extends ChangeNotifier
   /// Текущая GPS-точка для user_location. null — нет разрешения или не
   /// удалось получить за отведённое время (причина — в [_locationProblem]).
   Future<Map<String, double>?> _currentUserLocation() async {
-    _locationProblem = null;
-    locationDeniedForever = false;
-    locationServiceOff = false;
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        locationServiceOff = true;
-        _locationProblem =
-            "GPS öçirilgan. Joylaşuvni yoqing va qayta urinib köring";
-        return null;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.deniedForever) {
-        locationDeniedForever = true;
-        _locationProblem = "Joylaşuvga ruxsat berilmagan. Ilova "
-            "sozlamalarida ruxsat bering";
-        return null;
-      }
-      if (permission != LocationPermission.always &&
-          permission != LocationPermission.whileInUse) {
-        _locationProblem = "Joylaşuvga ruxsat bering va qayta urinib köring";
-        return null;
-      }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          // 5с на холодный GPS-фикс в поле не хватало (как в хотфиксе 4.2.5).
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
-      // Mock location (Developer Options / fake GPS ilova) — soxta
-      // koordinata, limit_km tekshiruvi uni haqiqiy deb qabul qilmasin.
-      if (pos.isMocked) {
-        _locationProblem = "Soxta joylaşuv aniqlandi. Haqiqiy GPS bilan "
-            "qayta urinib köring";
-        return null;
-      }
-      return {"latitude": pos.latitude, "longitude": pos.longitude};
-    } catch (e) {
-      debugPrint('EditVM: user_location unavailable: $e');
-      return null;
-    }
+    final r = await PlantationLocationGuard.locate();
+    _locationProblem = r.problem;
+    locationDeniedForever = r.deniedForever;
+    locationServiceOff = r.serviceOff;
+    return r.point;
   }
 
   /// Проверяет, что редактирующий физически находится внутри полигона
