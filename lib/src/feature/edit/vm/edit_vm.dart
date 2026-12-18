@@ -2338,11 +2338,10 @@ class EditVM extends ChangeNotifier
       _selectedDate2 = plantedDateFromApi(fa.plantedDate, fa.plantedYear);
       cultivatedArea.text = _displayNumber(fa.area);
       tonnaController.text = _displayNumber(fa.weight);
-      // Схема приходит как "4X2", "4x2" или "4×2".
-      final parts = (fa.schema ?? '').split(RegExp(r'[xX×*]'));
-      if (parts.length == 2) {
-        sxema1.text = parts[0].trim().replaceAll('.', ',');
-        sxema2.text = parts[1].trim().replaceAll('.', ',');
+      final parts = splitSchema(fa.schema);
+      if (parts != null) {
+        sxema1.text = parts.$1;
+        sxema2.text = parts.$2;
       }
       ref.read(switchFenced.notifier).state = fa.fenced ?? false;
     }

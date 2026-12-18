@@ -110,7 +110,9 @@ class DetailVM extends ChangeNotifier
   String _norm(String v) => v.replaceAll(',', '.');
 
   /// Число обратно в поле — с запятой, как его показывает decimalFormatter.
-  String _fieldNum(num? v) => formatNumber(v).replaceAll('.', ',');
+  /// Пусто → пустое поле (как в правке), а не «0».
+  String _fieldNum(num? v) =>
+      v == null ? '' : formatNumber(v).replaceAll('.', ',');
 
   /// Число из поля для API: «5.» → «5», «,5» → «0.5», пусто → «0».
   String _apiNum(TextEditingController c) => formatNumber(_num(c) ?? 0);
@@ -1514,10 +1516,10 @@ class DetailVM extends ChangeNotifier
           fa.plantedDate, int.tryParse(fa.plantedYear ?? ''));
       cultivatedArea.text = _fieldNum(fa.area);
       if (fa.weight != null) tonnaController.text = _fieldNum(fa.weight);
-      final parts = (fa.schema ?? '').split('X');
-      if (parts.length == 2) {
-        sxema1.text = parts[0].replaceAll('.', ',');
-        sxema2.text = parts[1].replaceAll('.', ',');
+      final parts = splitSchema(fa.schema);
+      if (parts != null) {
+        sxema1.text = parts.$1;
+        sxema2.text = parts.$2;
       }
     }
     notifyListeners();
