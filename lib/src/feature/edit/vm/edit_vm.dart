@@ -708,8 +708,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     final body = <String, dynamic>{};
 
     // garden_established_year
-    final currentYear =
-        _selectedDate?.year ?? originalPlantationModel.gardenEstablishedYear;
+    final currentYear = gardenYear;
     if (_intChanged(
         currentYear, originalPlantationModel.gardenEstablishedYear)) {
       body["garden_established_year"] = currentYear;
@@ -764,8 +763,10 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       body["land_type"] = _selectedYerTuriMap;
     }
 
-    // fertility_score
-    body["fertility_score"] = unumdorlikValue;
+    // fertility_score. 0 — на сервере пусто и слайдер не трогали (setter
+    // держит 1–100): ключ не шлём, иначе повтор тела из офлайн-очереди
+    // затёр бы правку с веба.
+    if (unumdorlikValue != 0) body["fertility_score"] = unumdorlikValue;
 
     // not_usable_area — include only if actually changed (treat 1.0 == 1)
     final parsedNotUsable = _num(notUsableArea);
@@ -1269,11 +1270,17 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (_num(notUsableArea) == null) {
       return ('not_usable_area', AppStrings.errorNotUsableAreaInvalid);
     }
+    if (_num(notUsableArea)! < 0) {
+      return ('not_usable_area', "Maydon manfiy bölişi mumkin emas");
+    }
     if (emptyArea.text.trim().isEmpty) {
       return ('empty_area', "Oçiq maydonni kiriting (bölmasa 0)");
     }
     if (_num(emptyArea) == null) {
       return ('empty_area', AppStrings.errorEmptyAreaInvalid);
+    }
+    if (_num(emptyArea)! < 0) {
+      return ('empty_area', "Maydon manfiy bölişi mumkin emas");
     }
     final subAreasError = validateAllSubAreas();
     if (subAreasError != null) return subAreasError;
@@ -1349,6 +1356,22 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (selectedDetails.isEmpty) {
       return ('fruit_areas', "Kamida bitta meva maydonini qöşing");
     }
+    final garden = gardenYear;
+    if (_fruitBeforeGarden(garden) != null) {
+      return (
+        'fruit_areas',
+        "Meva ekilgan sana boğ barpo etilgan yildan ($garden) oldin bölişi mumkin emas"
+      );
+    }
+    // Минимум фото — как в create: оставшиеся серверные + новые.
+    final minPhotos = calculateMinimumPhotosRequired(ref);
+    final photos = images.length + _newPhotos.length;
+    if (photos < minPhotos) {
+      return (
+        'images',
+        'Kamida $minPhotos ta rasm yuklang ($photos/$minPhotos)'
+      );
+    }
 
     // 11) Проверка разницы между площадью полигона (chegaraArea) и общей площадью плантации (не более 15%)
     final polygonArea =
@@ -1377,6 +1400,15 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   (String, String)? _validateSubsidies(WidgetRef ref) {
     if (ref.read(switchSubsidiya) && selectedEditSubsidy.isEmpty) {
       return ('subsidies', "Kamida bitta subsidiya qöşing");
+    }
+    // Год сада могли поменять после добавления субсидий (как в create).
+    final garden = gardenYear;
+    if (ref.read(switchSubsidiya) &&
+        selectedEditSubsidy.any((s) => yearBeforeGarden(s.year, garden))) {
+      return (
+        'subsidies',
+        "Subsidiya yili boğ barpo etilgan yildan ($garden) oldin bölişi mumkin emas"
+      );
     }
     return null;
   }
@@ -1424,6 +1456,17 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   /// проверки (тип земли, площадь, состав насаждений, фото, polygon%) сюда
   /// намеренно не входят — этих полей просто нет в дереве remote-экрана.
   (String, String)? _validateRemoteFields(WidgetRef ref) {
+    // Мевы здесь не правятся — ошибка на годе сада, который сдвинули.
+    final garden = gardenYear;
+    final planted = garden == originalPlantationModel.gardenEstablishedYear
+        ? null
+        : _fruitBeforeGarden(garden);
+    if (planted != null) {
+      return (
+        'garden_established_year',
+        "Boğ barpo etilgan yil meva ekilgan yildan ($planted) keyin bölişi mumkin emas"
+      );
+    }
     return _validateDealResolutionGroups() ??
         (konturNumbers.isEmpty
             ? ('kontur_number', "Kamida bitta kontur raqamini qöşing")
@@ -1432,16 +1475,28 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         _validateSubsidies(ref);
   }
 
-  int calculateMinimumPhotosRequired(WidgetRef ref) {
-    int minPhotos = 1;
-    minPhotos += selectedDetails.length;
-    if (_selectedYerTuriMap == 1) minPhotos += 1;
-    if ((_num(emptyArea) ?? 0.0) > 0) minPhotos += 1;
-    if (ref.read(switchTomchi)) minPhotos += 1;
-    if (ref.read(switchTrellis)) minPhotos += 1;
-    if (ref.read(switchReservoirs)) minPhotos += 1;
-    return minPhotos;
-  }
+  int calculateMinimumPhotosRequired(WidgetRef ref) => minPhotosRequired(
+        fruits: selectedDetails.length,
+        lalmi: _selectedYerTuriMap == 1,
+        emptyArea: _num(emptyArea) ?? 0.0,
+        drip: ref.read(switchTomchi),
+        trellis: ref.read(switchTrellis),
+        reservoir: ref.read(switchReservoirs),
+      );
+
+  /// Самый ранний год посадки раньше года сада; null — таких нет.
+  /// Iqtisodiy samarasiz не сверяем: их planted_year заполняет бэк, create
+  /// их тоже не проверяет.
+  int? _fruitBeforeGarden(int? garden) => selectedDetails
+      .where((d) =>
+          d.iqtisodiysamarasiz != true &&
+          yearBeforeGarden(d.plantedYear, garden))
+      .map((d) => d.plantedYear!)
+      .fold<int?>(null, (m, y) => m == null || y < m ? y : m);
+
+  /// Год сада: выбранный в форме, иначе серверный.
+  int? get gardenYear =>
+      _selectedDate?.year ?? originalPlantationModel.gardenEstablishedYear;
 
   /// Почему не удалось получить GPS-точку — текст ошибки сохранения.
   String? _locationProblem;
@@ -1817,6 +1872,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
 
   void removeSubsidy(int index) {
     selectedEditSubsidy.removeAt(index);
+    if (erroredField == 'subsidies') _clearErroredField();
     notifyListeners();
   }
 
@@ -1919,6 +1975,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       if (k < _newPhotos.length) replaces = _newPhotos.removeAt(k).replaces;
     }
     _newPhotos.add((file: file, replaces: replaces));
+    if (erroredField == 'images') _clearErroredField();
     notifyListeners();
   }
 
@@ -2009,21 +2066,8 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     }
     final path = picked?.path;
     if (path == null) return null;
-    if (!path.toLowerCase().endsWith('.pdf')) return "Faqat PDF fayl tanlang";
-    // Размер и сигнатура — сразу: многомегабайтный скан или переименованный
-    // файл иначе всплыли бы только после сохранения.
-    try {
-      final file = File(path);
-      final size = await file.length();
-      final head = size > maxDocFileBytes
-          ? const <int>[]
-          : await file.openRead(0, 5).expand((b) => b).toList();
-      final problem = docFileProblem(size: size, head: head);
-      if (problem != null) return problem;
-    } catch (e) {
-      debugPrint('[edit] pickDocFile read failed: $e');
-      return "Faylni öqib bölmadi";
-    }
+    final problem = await checkDocFile(path);
+    if (problem != null) return problem;
     if (isDeal) {
       dealFilePath = path;
     } else {
@@ -2463,6 +2507,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (index < selectedDetails.length) {
       selectedDetails.removeAt(index);
     }
+    if (erroredField == 'fruit_areas') _clearErroredField();
     notifyListeners();
   }
 
@@ -2670,7 +2715,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   }
 
   void setUnumdorlikValue(double value) {
-    unumdorlikValue = value;
+    unumdorlikValue = value.roundToDouble().clamp(1, 100);
     notifyListeners();
   }
 
@@ -2682,10 +2727,10 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     for (var i = 0; i < selectedDetails.length; i++) {
       if (i == editingDetailIndex) continue;
       final fa = selectedDetails[i];
-      total += (fa.iqtisodiysamarasiz == true
-              ? fa.economicInefficientArea
-              : fa.area) ??
-          0.0;
+      total += fruitAreaOf(
+          iqtisodiysamarasiz: fa.iqtisodiysamarasiz,
+          area: fa.area,
+          economicInefficientArea: fa.economicInefficientArea);
     }
     total += _num(ref.read(switchIqtisodiy)
             ? economicInefficientAreaController

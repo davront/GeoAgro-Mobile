@@ -33,6 +33,7 @@ import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/utils.dart';
 import '../../../../design_system/components/banners.dart';
 import '../../google_map/sub_area_request.dart';
+import '../../edit/vm/edit_input_rules.dart';
 import 'sub_area_form.dart';
 
 final detailVM = ChangeNotifierProvider.autoDispose<DetailVM>((ref) {
@@ -110,10 +111,6 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   /// Число из поля для API: «5.» → «5», «,5» → «0.5», пусто → «0».
   String _apiNum(TextEditingController c) => formatNumber(_num(c) ?? 0);
 
-  /// Контур: только латиница и цифры, «125a» и «125A» — один номер.
-  static String normalizeKontur(String v) =>
-      v.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '').toUpperCase();
-
   /// Ключ поля бэка → ключ поля формы (для подсветки и скролла).
   static const _apiToForm = {
     'garden_established_year': 'date',
@@ -187,14 +184,9 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     }
     final path = picked?.path;
     if (path == null) return null;
-    if (!path.toLowerCase().endsWith('.pdf')) {
-      return "Faqat PDF fayl tanlang";
-    }
-    // Сотни МБ ушли бы в multipart или в офлайн-очередь.
-    final size = await File(path).length().catchError((_) => 0);
-    if (size > 10 * 1024 * 1024) {
-      return "Fayl hajmi 10 MB dan oşmasligi kerak";
-    }
+    // Расширение, 10 MB и сигнатура «%PDF-» — как в edit.
+    final problem = await checkDocFile(path);
+    if (problem != null) return problem;
     if (isDeal) {
       dealFilePath = path;
     } else {
@@ -1347,10 +1339,10 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
       _fail('subsidy', "Kamida bitta subsidiya qöşing");
     }
     // Без года сада сверять не с чем — ошибка уже у поля 'date'.
-    final gardenYear = _selectedDate?.year ?? 0;
+    final gardenYear = _selectedDate?.year;
     if (isSubsidiya &&
         selectedSubsidy.any(
-            (s) => (int.tryParse(s.year ?? '') ?? gardenYear) < gardenYear)) {
+            (s) => yearBeforeGarden(int.tryParse(s.year ?? ''), gardenYear))) {
       _fail('subsidy',
           "Subsidiya yili boğ barpo etilgan yildan ($gardenYear) oldin bölişi mumkin emas");
     }
@@ -1398,7 +1390,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     if (selectedDetails.isEmpty) {
       _fail('fruit', "Kamida bitta meva maydonini qöşing");
     } else if (selectedDetails.any((d) =>
-        (int.tryParse(d.plantedYear ?? '') ?? gardenYear) < gardenYear)) {
+        yearBeforeGarden(int.tryParse(d.plantedYear ?? ''), gardenYear))) {
       _fail('fruit',
           "Meva ekilgan sana boğ barpo etilgan yildan ($gardenYear) oldin bölişi mumkin emas");
     }
@@ -1755,46 +1747,15 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   /// - Base: 1 photo for any plantation
   /// - +1 photo for each added fruit
   /// - +1 photo if land type is Lalmi (unirrigated/yaroqsiz)
-  int calculateMinimumPhotosRequired([WidgetRef? ref]) {
-    int minPhotos = 1; // Base photo for plantation
-
-    // Add 1 photo for each fruit
-    minPhotos += selectedDetails.length;
-
-    // Add 1 photo if land type is Lalmi (1 = yaroqsiz/unirrigated)
-    if (selectedYerType == 1) {
-      minPhotos += 1;
-    }
-
-    // Add 1 photo if ochiq maydon (empty field) is greater than 0
-    // If value is 0, no photo required. If value >= 0.1, photo is required
-    final emptyAreaValue = double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0;
-    if (emptyAreaValue > 0) {
-      minPhotos += 1;
-    }
-
-    // Add 1 photo if tomchilab sug'orish (drip irrigation) is enabled
-    if (ref != null) {
-      final isTomchiEnabled = ref.read(switchTomchi);
-      if (isTomchiEnabled) {
-        minPhotos += 1;
-      }
-
-      // Add 1 photo if shpaller (trellis) is enabled
-      final isShpaller = ref.read(switchTrellis);
-      if (isShpaller) {
-        minPhotos += 1;
-      }
-
-      // Add 1 photo if suv havzasi (reservoir) is enabled
-      final isReservoir = ref.read(switchReservoir);
-      if (isReservoir) {
-        minPhotos += 1;
-      }
-    }
-
-    return minPhotos;
-  }
+  int calculateMinimumPhotosRequired([WidgetRef? ref]) => minPhotosRequired(
+        fruits: selectedDetails.length,
+        lalmi: selectedYerType == 1,
+        emptyArea: double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0,
+        // Без ref свитчи не прочитать — как раньше, не считаем.
+        drip: ref?.read(switchTomchi) ?? false,
+        trellis: ref?.read(switchTrellis) ?? false,
+        reservoir: ref?.read(switchReservoir) ?? false,
+      );
 
   /// Возвращает описание того, что нужно сфотографировать для указанного индекса фото
   String getPhotoDescription(int index, [WidgetRef? ref]) {
@@ -2426,38 +2387,24 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
         if (!includePending || i != editingDetailIndex) selectedDetails[i],
     ];
 
-    // economic_inefficient_area (сумма всех экономически неэффективных площадей)
-    double economicInefficient = 0.0;
-    for (final fruitArea in details) {
-      if (fruitArea.iqtisodiysamarasiz == true) {
-        economicInefficient += fruitArea.economicInefficientArea ?? 0.0;
-      }
+    // Меву без флага iqtisodiy считаем обычной — общее правило с edit.
+    double fruits = 0.0;
+    for (final fa in details) {
+      fruits += fruitAreaOf(
+          iqtisodiysamarasiz: fa.iqtisodiysamarasiz,
+          area: fa.area,
+          economicInefficientArea: fa.economicInefficientArea);
     }
 
-    // planted_area (сумма всех обычных площадей)
-    double planted = 0.0;
-    for (final fruitArea in details) {
-      if (fruitArea.iqtisodiysamarasiz == false) {
-        planted += fruitArea.area ?? 0.0;
-      }
-    }
-
-    if (!includePending) {
-      return empty + notUsable + economicInefficient + planted;
-    }
+    if (!includePending) return empty + notUsable + fruits;
 
     // Добавляем текущий фрукт, если он заполняется
-    final isIqtisodiy = ref.read(switchIqtisodiy);
-    if (isIqtisodiy) {
-      economicInefficient += double.tryParse(
-              economicInefficientAreaController.text.replaceAll(',', '.')) ??
-          0.0;
-    } else {
-      planted +=
-          double.tryParse(cultivatedArea.text.replaceAll(',', '.')) ?? 0.0;
-    }
+    final pending = ref.read(switchIqtisodiy)
+        ? economicInefficientAreaController
+        : cultivatedArea;
+    fruits += double.tryParse(pending.text.replaceAll(',', '.')) ?? 0.0;
 
-    return empty + notUsable + economicInefficient + planted;
+    return empty + notUsable + fruits;
   }
 
   void setUnumdorlikValue(double value) {

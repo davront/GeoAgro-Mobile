@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/services.dart';
 
 /// Площадь, объём, тонны, схема: цифры и один десятичный разделитель.
@@ -66,19 +69,75 @@ final konturInputFormatters = <TextInputFormatter>[
 ];
 const konturMaxLength = 20;
 
-String normalizeKontur(String v) => v.trim().toUpperCase();
+/// Общая для create и edit: лишние символы убираем, «125a» = «125A».
+String normalizeKontur(String v) =>
+    v.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '').toUpperCase();
 
 /// Лимит PDF договора/решения. ponytail: лимит угадан, сверить с бэком.
 const maxDocFileBytes = 10 * 1024 * 1024;
 
-/// Текст ошибки для выбранного PDF или null. [head] — первые байты файла:
-/// у настоящего PDF они начинаются с «%PDF-».
+/// Сколько первых байт читаем в поисках «%PDF-»: спецификация допускает
+/// мусор перед заголовком в пределах первых 1024 байт.
+const pdfHeaderWindow = 1024;
+
+/// Текст ошибки для выбранного PDF или null. [head] — первые байты файла
+/// (до [pdfHeaderWindow]): «%PDF-» должен найтись среди них.
 String? docFileProblem({required int size, required List<int> head}) {
   if (size > maxDocFileBytes) return "Fayl hajmi 10 MB dan oşmasligi kerak";
   const magic = [0x25, 0x50, 0x44, 0x46, 0x2D]; // %PDF-
-  if (head.length < magic.length) return "Faqat PDF fayl tanlang";
-  for (var i = 0; i < magic.length; i++) {
-    if (head[i] != magic[i]) return "Faqat PDF fayl tanlang";
+  final end = head.length < pdfHeaderWindow ? head.length : pdfHeaderWindow;
+  for (var i = 0; i + magic.length <= end; i++) {
+    var hit = true;
+    for (var j = 0; j < magic.length && hit; j++) {
+      hit = head[i + j] == magic[j];
+    }
+    if (hit) return null;
   }
-  return null;
+  return "Faqat PDF fayl tanlang";
 }
+
+/// Проверка выбранного PDF на диске (create и edit). Размер и сигнатура —
+/// сразу: многомегабайтный скан или переименованный файл иначе всплыли бы
+/// только после сохранения.
+Future<String?> checkDocFile(String path) async {
+  if (!path.toLowerCase().endsWith('.pdf')) return "Faqat PDF fayl tanlang";
+  try {
+    final file = File(path);
+    final size = await file.length();
+    final head = size > maxDocFileBytes
+        ? const <int>[]
+        : await file.openRead(0, pdfHeaderWindow).expand((b) => b).toList();
+    return docFileProblem(size: size, head: head);
+  } catch (e) {
+    if (kDebugMode) debugPrint('checkDocFile: read failed: $e');
+    return "Faylni öqib bölmadi";
+  }
+}
+
+/// Год (посадки, субсидии) раньше года сада. Без одного из годов
+/// сверять не с чем — не ошибка.
+bool yearBeforeGarden(int? year, int? gardenYear) =>
+    year != null && gardenYear != null && year < gardenYear;
+
+/// Минимум фото плантации (create и edit): основное + по одному на каждую
+/// меву, lalmi-землю, oçiq maydon > 0, tomçilab suğoriş, şpaller, suv havzasi.
+int minPhotosRequired({
+  required int fruits,
+  required bool lalmi,
+  required double emptyArea,
+  required bool drip,
+  required bool trellis,
+  required bool reservoir,
+}) =>
+    1 +
+    fruits +
+    [lalmi, emptyArea > 0, drip, trellis, reservoir].where((b) => b).length;
+
+/// Площадь мевы в «Umumiy maydon»: iqtisodiy samarasiz — её отдельная
+/// площадь, иначе обычная. null у флага — обычная мева: create так её и
+/// отправляет (`?? false`), а списки/шторки проверяют `== true`.
+double fruitAreaOf(
+        {bool? iqtisodiysamarasiz,
+        double? area,
+        double? economicInefficientArea}) =>
+    (iqtisodiysamarasiz == true ? economicInefficientArea : area) ?? 0.0;
