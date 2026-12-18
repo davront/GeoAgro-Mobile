@@ -9,6 +9,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:agro_employee_public/src/data/model/plantation/edit_plantation.dart';
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart'
     show Coordinate;
+import 'package:agro_employee_public/src/feature/detail_page/vm/fruit_catalog_form.dart';
+import 'package:agro_employee_public/src/feature/detail_page/vm/photo_source_form.dart';
+import 'package:agro_employee_public/src/feature/detail_page/vm/plantation_type_form.dart';
+import 'package:agro_employee_public/src/feature/detail_page/vm/reservoir_form.dart';
 import 'package:agro_employee_public/src/feature/detail_page/vm/sub_area_form.dart';
 import 'package:agro_employee_public/src/feature/google_map/sub_area_request.dart';
 import 'package:agro_employee_public/src/feature/google_map/map_geometry.dart'
@@ -21,6 +25,7 @@ import 'package:intl/intl.dart';
 import '../view/widget/edit_fruit_bottom_shit.dart';
 
 import '../../../core/setting/setup.dart';
+import '../../../core/setting/setup.dart' as setup show fruitList;
 import '../../../../design_system/components/banners.dart';
 import '../../../../localization/app_strings.dart';
 import '../../../data/model/response/api_response.dart';
@@ -84,7 +89,8 @@ bool _sameName(String? a, String? b) =>
 /// Итог отправки фото по «Saqlaş» ([EditVM.syncPhotos]).
 typedef PhotoSyncResult = ({int failedUploads, int lost, int failedDeletes});
 
-class EditVM extends ChangeNotifier with SubAreaForm {
+class EditVM extends ChangeNotifier
+    with SubAreaForm, ReservoirForm, PlantationTypeForm, FruitCatalogForm, PhotoSourceForm {
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
   String _norm(String v) => v.trim().replaceAll(',', '.');
@@ -121,106 +127,14 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   TextEditingController trellisTemirCount = TextEditingController();
   TextEditingController trellisBetonInstalledArea = TextEditingController();
   TextEditingController trellisBetonCount = TextEditingController();
-  // Списки для хранения нескольких резервуаров каждого типа
-  final List<TextEditingController> reservoirsBetonliVolumes = [];
-  final List<TextEditingController> reservoirsQoplamaliVolumes = [];
 
   // Старые контроллеры для обратной совместимости
+  @override
   late final TextEditingController reservoirsBetonliVolume =
       TextEditingController();
+  @override
   late final TextEditingController reservoirsQoplamaliVolume =
       TextEditingController();
-
-  // Инициализация: добавляем один контроллер по умолчанию
-  void initializeReservoirs() {
-    if (reservoirsBetonliVolumes.isEmpty) {
-      reservoirsBetonliVolumes.add(reservoirsBetonliVolume);
-    }
-    if (reservoirsQoplamaliVolumes.isEmpty) {
-      reservoirsQoplamaliVolumes.add(reservoirsQoplamaliVolume);
-    }
-  }
-
-  // Методы для управления списками резервуаров
-  void addBetonReservoir() {
-    reservoirsBetonliVolumes.add(TextEditingController());
-    notifyListeners();
-  }
-
-  void removeBetonReservoir(int index) {
-    // Всегда оставляем хотя бы один контроллер
-    if (index >= 0 &&
-        index < reservoirsBetonliVolumes.length &&
-        reservoirsBetonliVolumes.length > 1) {
-      final controller = reservoirsBetonliVolumes[index];
-      // Если это основной контроллер, заменяем его на следующий
-      if (controller == reservoirsBetonliVolume) {
-        if (reservoirsBetonliVolumes.length > 1) {
-          final nextController = reservoirsBetonliVolumes[1];
-          // Копируем значение из следующего контроллера
-          reservoirsBetonliVolume.text = nextController.text;
-          // Удаляем следующий контроллер вместо основного
-          nextController.dispose();
-          reservoirsBetonliVolumes.removeAt(1);
-        }
-      } else {
-        // Удаляем дополнительный контроллер
-        controller.dispose();
-        reservoirsBetonliVolumes.removeAt(index);
-      }
-      notifyListeners();
-    }
-  }
-
-  void addQoplamaliReservoir() {
-    reservoirsQoplamaliVolumes.add(TextEditingController());
-    notifyListeners();
-  }
-
-  void removeQoplamaliReservoir(int index) {
-    // Всегда оставляем хотя бы один контроллер
-    if (index >= 0 &&
-        index < reservoirsQoplamaliVolumes.length &&
-        reservoirsQoplamaliVolumes.length > 1) {
-      final controller = reservoirsQoplamaliVolumes[index];
-      // Если это основной контроллер, заменяем его на следующий
-      if (controller == reservoirsQoplamaliVolume) {
-        if (reservoirsQoplamaliVolumes.length > 1) {
-          final nextController = reservoirsQoplamaliVolumes[1];
-          // Копируем значение из следующего контроллера
-          reservoirsQoplamaliVolume.text = nextController.text;
-          // Удаляем следующий контроллер вместо основного
-          nextController.dispose();
-          reservoirsQoplamaliVolumes.removeAt(1);
-        }
-      } else {
-        // Удаляем дополнительный контроллер
-        controller.dispose();
-        reservoirsQoplamaliVolumes.removeAt(index);
-      }
-      notifyListeners();
-    }
-  }
-
-  /// Оставляет по одному пустому полю объёма каждого типа; остальные
-  /// контроллеры освобождает.
-  void resetReservoirs() {
-    for (final c in [
-      ...reservoirsBetonliVolumes,
-      ...reservoirsQoplamaliVolumes
-    ]) {
-      if (c != reservoirsBetonliVolume && c != reservoirsQoplamaliVolume) {
-        c.dispose();
-      }
-    }
-    reservoirsBetonliVolumes
-      ..clear()
-      ..add(reservoirsBetonliVolume..clear());
-    reservoirsQoplamaliVolumes
-      ..clear()
-      ..add(reservoirsQoplamaliVolume..clear());
-    notifyListeners();
-  }
 
   TextEditingController cultivatedArea = TextEditingController();
   TextEditingController sxema1 = TextEditingController();
@@ -262,11 +176,11 @@ class EditVM extends ChangeNotifier with SubAreaForm {
           for (final e in _draftSwitches.entries) e.key: ref.read(e.value),
         },
         "types": [
-          _selectedPlantationType,
-          _selectedBogType,
-          _selectedBogSubtype,
-          _selectedUzumType,
-          _selectedIssiqxonaType,
+          selectedPlantationType,
+          selectedBogType,
+          selectedBogSubtype,
+          selectedUzumType,
+          selectedIssiqxonaType,
           _selectedYerTuriMap,
         ],
         "fertility": unumdorlikValue,
@@ -428,11 +342,13 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       final types = remote ? null : d["types"];
       if (types is List && types.length == 6) {
         int? t(int i) => types[i] is int ? types[i] as int : null;
-        _selectedPlantationType = t(0);
-        _selectedBogType = t(1);
-        _selectedBogSubtype = t(2);
-        _selectedUzumType = t(3);
-        _selectedIssiqxonaType = t(4);
+        restoreTypeSelections(
+          plantationType: t(0),
+          bogType: t(1),
+          bogSubtype: t(2),
+          uzumType: t(3),
+          issiqxonaType: t(4),
+        );
         _selectedYerTuriMap = t(5);
       }
       final fertility = remote ? null : d["fertility"];
@@ -480,9 +396,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   // быстром двойном тапе на кнопку выбора фото, необрабатываемо через
   // обычный try/catch вокруг await (всплывает как fatal).
   bool _isPickerActive = false;
-  bool _isSpecialUser = false; // Флаг специального пользователя
-  bool get isSpecialUser =>
-      _isSpecialUser; // Геттер для проверки специального пользователя
   /// Новые фото: до «Saqlaş» только на телефоне, в слотах после серверных.
   /// ponytail: временные файлы image_picker, черновик их не хранит —
   /// убитое приложение фото теряет; копировать в UploadQueueStore, если
@@ -514,8 +427,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   /// ([isLoadingFruitDetails]) и не блокируют выбор мевы.
   bool isLoading2 = false;
   bool isLoadingFruitDetails = false;
-  String? fruitLoadError;
-  String? varietyLoadError;
 
   /// Ошибка загрузки формы — только она заменяет форму экраном ошибки.
   String? loadError;
@@ -549,11 +460,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   late EditPlantationModel plantationModel;
   bool isSaving = false;
   late EditPlantationModel originalPlantationModel;
-  FruitModel? selectedFruit;
-  FruitVarietyModel? selectedFruitVariety;
-  FruitRootstocksModel? selectedFruitRoot;
-  List<FruitVarietyModel> fruitVerityList = [];
-  List<FruitRootstocksModel> fruitRootList = [];
 
   // --- Missing state fields ---
   DateTime? _selectedDate;
@@ -570,17 +476,17 @@ class EditVM extends ChangeNotifier with SubAreaForm {
   // -------- Helpers: change detection for minimal PATCH --------
 
   Map<String, dynamic>? _currentTypesMap() {
-    if (_selectedPlantationType == null) return null;
+    if (selectedPlantationType == null) return null;
     final map = <String, dynamic>{
-      "plantation_type": _selectedPlantationType,
+      "plantation_type": selectedPlantationType,
     };
-    if (_selectedPlantationType == 1) {
-      map["type_choice"] = _selectedBogType;
-      map["subtype"] = _selectedBogSubtype;
-    } else if (_selectedPlantationType == 2) {
-      map["type_choice"] = _selectedUzumType;
-    } else if (_selectedPlantationType == 3) {
-      map["type_choice"] = _selectedIssiqxonaType;
+    if (selectedPlantationType == 1) {
+      map["type_choice"] = selectedBogType;
+      map["subtype"] = selectedBogSubtype;
+    } else if (selectedPlantationType == 2) {
+      map["type_choice"] = selectedUzumType;
+    } else if (selectedPlantationType == 3) {
+      map["type_choice"] = selectedIssiqxonaType;
     }
     return map;
   }
@@ -913,10 +819,7 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         // «Bekor qilish» остатки черновика попадут в базовый снимок.
         commentsController.clear();
         _selectedDate = null;
-        _selectedBogType = null;
-        _selectedBogSubtype = null;
-        _selectedUzumType = null;
-        _selectedIssiqxonaType = null;
+        resetTypeChoices();
 
         // Логируем для отладки
         debugPrint(
@@ -954,16 +857,17 @@ class EditVM extends ChangeNotifier with SubAreaForm {
           _selectedDate = DateTime(plantationModel.gardenEstablishedYear!);
         }
         // Prefill types
-        _selectedPlantationType = plantationModel.types?.plantationType ??
+        final planted = plantationModel.types?.plantationType ??
             plantationModel.plantationType;
-        if (_selectedPlantationType == 1) {
-          _selectedBogType = plantationModel.types?.typeChoice;
-          _selectedBogSubtype = plantationModel.types?.subtype;
-        } else if (_selectedPlantationType == 2) {
-          _selectedUzumType = plantationModel.types?.typeChoice;
-        } else if (_selectedPlantationType == 3) {
-          _selectedIssiqxonaType = plantationModel.types?.typeChoice;
-        }
+        final choice = plantationModel.types?.typeChoice;
+        restoreTypeSelections(
+          plantationType: planted,
+          bogType: planted == 1 ? choice : selectedBogType,
+          bogSubtype:
+              planted == 1 ? plantationModel.types?.subtype : selectedBogSubtype,
+          uzumType: planted == 2 ? choice : selectedUzumType,
+          issiqxonaType: planted == 3 ? choice : selectedIssiqxonaType,
+        );
         // Prefill land type
         _selectedYerTuriMap = plantationModel.landType;
 
@@ -1236,26 +1140,17 @@ class EditVM extends ChangeNotifier with SubAreaForm {
       return ('garden_established_year', "Boğ barpo etilgan yilni tanlang");
     }
     // 2) Plantatsiya turi
-    if (_selectedPlantationType == null) {
+    if (selectedPlantationType == null) {
       return ('plantation_type', "Plantatsiya turini tanlang");
     }
-    // 2.1) Majburiy quyi turlar
-    if (_selectedPlantationType == 1) {
-      if (_selectedBogType == null) {
-        return ('type_choice', "Boğ turini tanlang");
-      }
-      if (_selectedBogType == 1 && _selectedBogSubtype == null) {
-        return ('subtype', "Intensiv boğ turini tanlang");
-      }
-    } else if (_selectedPlantationType == 2) {
-      if (_selectedUzumType == null) {
-        return ('type_choice', "Uzumzor turini tanlang");
-      }
-    } else if (_selectedPlantationType == 3) {
-      if (_selectedIssiqxonaType == null) {
-        return ('type_choice', "Issiqxona turini tanlang");
-      }
-    }
+    final typeProblem = typeChoiceProblem(
+      plantationType: selectedPlantationType,
+      bogType: selectedBogType,
+      bogSubtype: selectedBogSubtype,
+      uzumType: selectedUzumType,
+      issiqxonaType: selectedIssiqxonaType,
+    );
+    if (typeProblem != null) return typeProblem;
     // 4) Yer turi
     if (_selectedYerTuriMap == null) {
       return ('land_type', "Yer turini tanlang");
@@ -1876,12 +1771,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     notifyListeners();
   }
 
-  /// Загрузить информацию о пользователе (isSpecialUser) из storage
-  Future<void> loadUserInfo() async {
-    _isSpecialUser =
-        await AppStorage.$readBool(key: StorageKey.isSpecialUser) ?? false;
-  }
-
   /// Выбор фото для слота. [replaceIndex] — «Boşqa rasmga almaştiriş»:
   /// прежнее фото помечается на удаление. До «Saqlaş» фото только на
   /// телефоне: выход без сохранения ничего на сервере не меняет.
@@ -1891,31 +1780,8 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     if (!context.mounted) return;
 
     // Галерея — только для специальных пользователей; остальным сразу камера.
-    final ImageSource? source = !_isSpecialUser
-        ? ImageSource.camera
-        : await showModalBottomSheet<ImageSource>(
-            context: context,
-            showDragHandle: true,
-            builder: (context) {
-              return SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.camera_alt_outlined),
-                      title: const Text('Kamera'),
-                      onTap: () => Navigator.pop(context, ImageSource.camera),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.photo_library_outlined),
-                      title: const Text('Galereya'),
-                      onTap: () => Navigator.pop(context, ImageSource.gallery),
-                    ),
-                  ],
-                ),
-              );
-            },
-          );
+    final ImageSource? source = await chooseImageSource(context,
+        cameraLabel: 'Kamera', galleryLabel: 'Galereya');
     if (source == null || !context.mounted) return;
 
     final result = await _pickPhoto(source, replaceIndex);
@@ -2135,67 +2001,24 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     }
   }
 
-  static const _noReference =
-      "Röyxat yuklanmadi. Internetni tekşirib, qayta urinib köring";
+  @override
+  AppRepositoryImpl get fruitRepository => _appRepositoryImpl;
 
-  Future<void> getFruit() async {
-    isLoading2 = true;
-    fruitLoadError = null;
-    notifyListeners();
-    try {
-      final data = await _appRepositoryImpl.getFruits();
-      if (data != null) fruitList = fruitModelFromJson(data);
-    } catch (e) {
-      debugPrint('[edit] getFruit failed: $e');
-    } finally {
-      if (fruitList.isEmpty) fruitLoadError = _noReference;
-      isLoading2 = false;
-      notifyListeners();
-    }
-  }
+  @override
+  List<FruitModel> get fruitList => setup.fruitList;
 
-  /// Навы и пайвандтаги выбранной мевы. Ответ для мевы, которую уже
-  /// сменили, отбрасывается — иначе списки A перезаписали бы списки B.
-  Future<void> loadFruitDetails(FruitModel fruit) async {
-    fruitVerityList = [];
-    fruitRootList = [];
-    isLoadingFruitDetails = true;
-    varietyLoadError = null;
-    notifyListeners();
-    List<FruitVarietyModel>? varieties;
-    List<FruitRootstocksModel> roots = [];
-    try {
-      final results = await Future.wait([
-        _appRepositoryImpl.getFruitsVerity(verity: fruit.id.toString()),
-        _appRepositoryImpl.getFruitsRootstocks(rootstocks: fruit.name),
-      ]);
-      if (results[0] != null) {
-        varieties = fruitVarietyModelFromJson(results[0]!);
-      }
-      if (results[1] != null) {
-        roots = fruitRootstocksModelFromJson(results[1]!);
-      }
-    } catch (e) {
-      debugPrint('[edit] loadFruitDetails failed: $e');
-    }
-    if (selectedFruit != fruit) {
-      // Меву сбросили — спиннер снимаем здесь; сменили — снимет её загрузка.
-      if (selectedFruit == null) {
-        isLoadingFruitDetails = false;
-        notifyListeners();
-      }
-      return;
-    }
-    fruitVerityList = varieties ?? [];
-    fruitRootList = roots;
-    if (varieties == null) {
-      varietyLoadError = _noReference;
-    } else if (varieties.isEmpty) {
-      varietyLoadError = "Bu meva uçun navlar topilmadi";
-    }
-    isLoadingFruitDetails = false;
-    notifyListeners();
-  }
+  @override
+  set fruitList(List<FruitModel> value) => setup.fruitList = value;
+
+  @override
+  void setFruitListLoading(bool value) => isLoading2 = value;
+
+  @override
+  void setFruitDetailsLoading(bool value) => isLoadingFruitDetails = value;
+
+  @override
+  void logFruitError(String where, Object error) =>
+      debugPrint('[edit] $where failed: $error');
 
   /// Резолвит fruit/variety/rootstock id для fruit_areas, полученных из
   /// GET с fruit/variety/rootstock как имя-строка (fruit==null после
@@ -2605,64 +2428,8 @@ class EditVM extends ChangeNotifier with SubAreaForm {
     ref.read(switchFenced.notifier).state = false;
   }
 
-  int? _selectedPlantationType;
-  int? get selectedPlantationType => _selectedPlantationType;
-  void setPlantationType(int? value) {
-    _selectedPlantationType = value;
-    _clearErroredField();
-    // Type-specific dropdowns (bog/uzum/issiqxona type + bog subtype) are
-    // each shown only for their matching plantationType — switching away
-    // must clear all of them, otherwise a stale selection from a
-    // previous type stays in the payload invisibly and the backend
-    // rejects it ("Для данного типа нет подтипов").
-    if (value != 1) {
-      _selectedBogType = null;
-      _selectedBogSubtype = null;
-    }
-    if (value != 2) {
-      _selectedUzumType = null;
-    }
-    if (value != 3) {
-      _selectedIssiqxonaType = null;
-    }
-    notifyListeners();
-  }
-
-  int? _selectedBogType;
-  int? get selectedBogType => _selectedBogType;
-  void setBogType(int? value) {
-    _selectedBogType = value;
-    _clearErroredField();
-    // Subtype-дропдаун виден только при bogType == 1 (intensiv).
-    if (value != 1) {
-      _selectedBogSubtype = null;
-    }
-    notifyListeners();
-  }
-
-  int? _selectedBogSubtype;
-  int? get selectedBogSubtype => _selectedBogSubtype;
-  void setBogSubtype(int? value) {
-    _selectedBogSubtype = value;
-    _clearErroredField();
-    notifyListeners();
-  }
-
-  int? _selectedUzumType;
-  int? get selectedUzumType => _selectedUzumType;
-  void setUzumType(int? value) {
-    _selectedUzumType = value;
-    _clearErroredField();
-    notifyListeners();
-  }
-
-  int? _selectedIssiqxonaType;
-  int? get selectedIssiqxonaType => _selectedIssiqxonaType;
-  void setIssiqxonaType(int? value) {
-    _selectedIssiqxonaType = value;
-    _clearErroredField();
-    notifyListeners();
-  }
+  @override
+  void clearTypeError(String field) => _clearErroredField();
 
   // Kontur operations
   /// Возвращает текст ошибки или null.
