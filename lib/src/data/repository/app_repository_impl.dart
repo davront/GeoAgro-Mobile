@@ -443,12 +443,13 @@ class AppRepositoryImpl implements AppRepo {
   ///
   /// The create endpoint is multipart and silently drops `user_location`,
   /// and `mobile-update` accepts only JSON — so the point is delivered as
-  /// a separate JSON PATCH after create/edit. Best-effort: a failure must
-  /// never block the main flow.
-  Future<bool> sendUserLocation({
+  /// a separate JSON PATCH after create. Возвращает HTTP-код; null — ответа
+  /// сервера не было (сеть), решение о повторе — за очередью.
+  Future<int?> sendUserLocation({
     required int plantationId,
     required double latitude,
     required double longitude,
+    String? idempotencyKey,
   }) async {
     try {
       final response = await ApiService.patch(
@@ -456,14 +457,19 @@ class AppRepositoryImpl implements AppRepo {
         {
           "user_location": {"latitude": latitude, "longitude": longitude},
         },
+        options: idempotencyKey == null
+            ? null
+            : Options(headers: {"Idempotency-Key": idempotencyKey}),
       );
-      final ok = response?.statusCode == 200 || response?.statusCode == 201;
       debugPrint(
           "sendUserLocation($plantationId): status=${response?.statusCode}");
-      return ok;
+      return response?.statusCode;
+    } on DioException catch (e) {
+      debugPrint("sendUserLocation($plantationId) error: ${e.type}");
+      return e.response?.statusCode;
     } catch (e) {
       debugPrint("sendUserLocation($plantationId) error: $e");
-      return false;
+      return null;
     }
   }
 

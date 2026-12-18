@@ -28,11 +28,14 @@ class UploadQueueService extends ChangeNotifier {
   UploadQueueService({
     required Connectivity connectivity,
     required AppRepositoryImpl repo,
+    @visibleForTesting UploadQueueStore? store,
   })  : _connectivity = connectivity,
-        _repo = repo;
+        _repo = repo,
+        _store = store ?? UploadQueueStore.instance;
 
   final Connectivity _connectivity;
   final AppRepositoryImpl _repo;
+  final UploadQueueStore _store;
   final _uuid = const Uuid();
 
   List<QueueItem> _items = [];
@@ -55,7 +58,7 @@ class UploadQueueService extends ChangeNotifier {
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
-    final raw = await UploadQueueStore.instance.readAll();
+    final raw = await _store.readAll();
     _items = raw
         .map((e) {
           try {
@@ -94,7 +97,7 @@ class UploadQueueService extends ChangeNotifier {
   }
 
   Future<void> _persistAndNotify() async {
-    await UploadQueueStore.instance
+    await _store
         .writeAll(_items.map((e) => e.toJson()).toList());
     notifyListeners();
   }
@@ -195,7 +198,7 @@ class UploadQueueService extends ChangeNotifier {
   }) async {
     if (paths.isEmpty) return const [];
     final result = <QueuedImage>[];
-    final queueDir = (await UploadQueueStore.instance.imagesDir()).path;
+    final queueDir = (await _store.imagesDir()).path;
     for (final path in paths) {
       // Форма уже скопировала фото в каталог очереди (edit_/create_) —
       // вторая копия только плодила бы файлы, которые никто не удалит.
@@ -208,7 +211,7 @@ class UploadQueueService extends ChangeNotifier {
       // моменту фактической отправки), поэтому такой элемент просто
       // пропускаем вместо того чтобы класть заведомо волатильный путь в
       // очередь.
-      final destPath = await UploadQueueStore.instance
+      final destPath = await _store
           .copyToStableDir(path, prefix: '${result.length}_');
       if (destPath == path) {
         developer.log('UploadQueueService: skipping image $path — copy failed');
@@ -226,7 +229,7 @@ class UploadQueueService extends ChangeNotifier {
       Map<String, String> files) async {
     final result = <String, String>{};
     for (final entry in files.entries) {
-      result[entry.key] = await UploadQueueStore.instance
+      result[entry.key] = await _store
           .copyToStableDir(entry.value, prefix: '${entry.key}_');
     }
     return result;
@@ -251,19 +254,29 @@ class UploadQueueService extends ChangeNotifier {
     try {
       // Следующую запись берём из живого списка на каждом шаге: добавленные
       // и перезапущенные во время отправки тоже уйдут в этом же проходе.
-      // Зацикливания нет: после _sendOne запись done/failed либо queued,
-      // а queued прерывает проход ниже.
+      // Зацикливания нет: после _sendOne запись done/failed либо queued;
+      // queued прерывает проход, а недосланная досылка пропускается до
+      // следующего прохода ([skipped]).
+      final skipped = <QueueItem>{};
       while (true) {
         final item = _items
             .where((i) =>
                 (i.status == QueueItemStatus.queued ||
                     i.status == QueueItemStatus.uploading) &&
-                !_isForeign(i))
+                !_isForeign(i) &&
+                !skipped.contains(i))
             .firstOrNull;
         if (item == null) break;
         await _sendOne(item);
+        if (item.status != QueueItemStatus.queued) continue;
+        // Досылке после создания могли ответить 5xx при живой сети — она
+        // не должна держать остальные записи.
+        if (item.isFollowUpOnly) {
+          skipped.add(item);
+          continue;
+        }
         // Сеть пропала — остальные тоже не уйдут, ждём её возвращения.
-        if (item.status == QueueItemStatus.queued) break;
+        break;
       }
     } finally {
       _isProcessing = false;
@@ -352,47 +365,134 @@ class UploadQueueService extends ChangeNotifier {
   }
 
   Future<void> _sendCreate(QueueItem item) async {
-    final response = await _repo.postCreatePlantationWithImages(
-      body: item.requestBody,
-      image: item.images.map((i) => i.localPath).toList(),
-      namedFiles: item.namedFiles.isEmpty ? null : item.namedFiles,
-      // id записи стабилен между повторами — бэкенд по нему отбросит дубль.
-      idempotencyKey: item.id,
-    );
-    if (!_isSuccess(response)) {
-      _markFailed(item, _extractError(response));
-      return;
-    }
-    item.status = QueueItemStatus.done;
-    item.lastError = null;
-
-    final createdId = _extractCreatedId(response);
-    if (createdId != null) {
-      item.plantationId = createdId;
-    }
-    final loc = item.userLocation;
-    if (createdId != null && loc != null) {
-      unawaited(_repo.sendUserLocation(
-        plantationId: createdId,
-        latitude: loc['latitude']!,
-        longitude: loc['longitude']!,
-      ));
-    }
-    // Комментарий — best-effort, как в онлайн-флоу: плантация уже
-    // создана, ошибка здесь не должна переводить задачу в failed (ретрай
-    // создал бы дубль плантации).
-    final comment = item.comment;
-    if (createdId != null && comment != null && comment.isNotEmpty) {
-      final resp = await _repo.addPlantationComment(
-        plantationId: createdId,
-        body: comment,
+    // plantationId уже есть — плантация создана, осталась только досылка.
+    if (item.plantationId == null) {
+      final response = await _repo.postCreatePlantationWithImages(
+        body: item.requestBody,
+        image: item.images.map((i) => i.localPath).toList(),
+        namedFiles: item.namedFiles.isEmpty ? null : item.namedFiles,
+        // id записи стабилен между повторами — бэкенд по нему отбросит дубль.
+        idempotencyKey: item.id,
       );
-      if (!_isSuccess(resp)) {
-        developer.log(
-            'UploadQueueService: comment for $createdId failed: ${resp.statusCode}');
+      if (!_isSuccess(response)) {
+        _markFailed(item, _extractError(response));
+        return;
+      }
+      // Сразу на диск, до всего остального: умрёт процесс после ответа —
+      // повтор не отправит создание второй раз.
+      item.plantationId = _extractCreatedId(response);
+      if (item.plantationId == null) item.status = QueueItemStatus.done;
+      // Лимит досылки считает только её проходы, не попытки создания.
+      item.attemptCount = 0;
+      if (_items.contains(item)) await _persistAndNotify();
+      await _deleteImages(item);
+      if (item.plantationId == null) {
+        item.lastError = null;
+        return;
       }
     }
-    await _deleteImages(item);
+    // Плантация уже создана: недосланное ждёт следующего прохода. После
+    // [maxFollowUpAttempts] — failed с кнопками повтора/удаления; повтор
+    // шлёт только досылку.
+    if (!await sendFollowUps(item)) {
+      item.status = QueueItemStatus.done;
+      item.lastError = null;
+    } else if (item.attemptCount >= maxFollowUpAttempts) {
+      _markFailed(item, _followUpError);
+    } else {
+      // queued с текстом — карточка покажет кнопку повтора.
+      item.status = QueueItemStatus.queued;
+      item.lastError = _followUpError;
+    }
+  }
+
+  static const maxFollowUpAttempts = 10;
+  static const _followUpError = "Joylaşuv yoki izoh yuborilmadi";
+
+  /// Досылка после создания: user_location (PATCH) и комментарий (POST).
+  /// Отмечает в [item] сделанное; true — что-то стоит повторить позже.
+  @visibleForTesting
+  Future<bool> sendFollowUps(QueueItem item) async {
+    final id = item.plantationId!;
+    var pending = false;
+
+    final loc = item.userLocation;
+    final lat = loc?['latitude'];
+    final lng = loc?['longitude'];
+    if (loc != null && (lat == null || lng == null)) {
+      item.locationDone = true;
+      developer.log('UploadQueueService: location for $id malformed: $loc');
+    } else if (lat != null && lng != null && !item.locationDone) {
+      final code = await _repo.sendUserLocation(
+        plantationId: id,
+        latitude: lat,
+        longitude: lng,
+        idempotencyKey: '${item.id}-loc',
+      );
+      // Повтор PATCH безопасен (максимум лишняя строка в истории точек):
+      // повторяем при сбое сети, 5xx, 408 и 429. Прочие 4xx не пройдут и
+      // при повторе.
+      if (code == null || code >= 500 || code == 408 || code == 429) {
+        pending = true;
+      } else {
+        item.locationDone = true;
+        if (code != 200 && code != 201) {
+          developer.log('UploadQueueService: location for $id dropped: $code');
+        }
+      }
+    }
+
+    final comment = item.comment;
+    if (comment != null && comment.isNotEmpty && !item.commentDone) {
+      final resp = await _repo.addPlantationComment(
+        plantationId: id,
+        body: comment,
+      );
+      final error = resp.error;
+      // Повтор POST создал бы второй комментарий — повторяем, только если
+      // запрос точно не дошёл до сервера.
+      if (!_isSuccess(resp) && error != null && isNetworkError(error)) {
+        pending = true;
+      } else {
+        item.commentDone = true;
+        if (!_isSuccess(resp)) {
+          developer.log(
+              'UploadQueueService: comment for $id dropped: ${resp.statusCode}');
+        }
+      }
+    }
+    return pending;
+  }
+
+  /// Онлайн-флоу DetailVM: плантация уже создана, досылаем сразу; что не
+  /// ушло — кладём в очередь (create-запись с plantationId) до успеха.
+  Future<void> sendFollowUpsOrEnqueue({
+    required String id,
+    required int plantationId,
+    required int farmerId,
+    Map<String, double>? userLocation,
+    String? comment,
+  }) async {
+    final item = QueueItem(
+      id: id,
+      type: QueueItemType.createPlantation,
+      plantationId: plantationId,
+      farmerId: farmerId,
+      requestBody: const {},
+      userLocation: userLocation,
+      comment: comment,
+      collectedAt: DateTime.now(),
+      userId: _currentUserId,
+    );
+    // Вызывается без await (DetailVM) — ошибка не должна уйти в зону.
+    try {
+      if (!await sendFollowUps(item)) return;
+      _items.add(item);
+      await _persistAndNotify();
+      unawaited(processQueue());
+    } catch (e) {
+      developer.log('UploadQueueService: follow-ups for $plantationId: $e');
+    }
   }
 
   Future<void> _sendEdit(QueueItem item) async {
@@ -502,7 +602,7 @@ class UploadQueueService extends ChangeNotifier {
   Future<void> _deleteImages(QueueItem item) async {
     // namedFiles при неудачном копировании хранят исходный путь
     // пользователя — удаляем только наши копии из каталога очереди.
-    final queueDir = (await UploadQueueStore.instance.imagesDir()).path;
+    final queueDir = (await _store.imagesDir()).path;
     final paths = [
       ...item.images.map((i) => i.localPath),
       ...item.namedFiles.values.where((p) => p.startsWith(queueDir)),

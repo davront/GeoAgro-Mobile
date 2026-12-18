@@ -49,10 +49,15 @@ class QueuedImage {
 /// geo-проверку) в момент постановки в очередь, на месте. `userLocation`
 /// хранится отдельно для create — эндпоинт создания игнорирует
 /// user_location в multipart body, точка досылается отдельным PATCH
-/// после успешного создания (см. detail_vm.dart sendUserLocation).
+/// после успешного создания (см. `UploadQueueService.sendFollowUps`).
 /// `namedFiles` (deal_file/resolution_file → стабильный путь) и
 /// `comment` — только для create: файлы уходят в тот же multipart, а
 /// комментарий досылается отдельным POST после создания, как в онлайн-флоу.
+///
+/// Create-запись с `plantationId` — плантация уже создана, осталась досылка:
+/// запись живёт в очереди, пока `locationDone`/`commentDone` не станут true
+/// (отправлено или брошено без шанса на успех). Так же досылку, упавшую в
+/// онлайн-флоу, DetailVM кладёт в очередь (см. `sendFollowUpsOrEnqueue`).
 class QueueItem {
   final String id;
   final QueueItemType type;
@@ -65,12 +70,18 @@ class QueueItem {
   final List<QueuedImage> images;
   final Map<String, String> namedFiles;
   final String? comment;
+  bool locationDone;
+  bool commentDone;
   final DateTime collectedAt;
   /// Автор записи; null — записи до появления поля. Чужие не отправляются.
   final int? userId;
   int attemptCount;
   String? lastError;
   DateTime? lastAttemptAt;
+
+  /// Плантация уже создана, осталась только досылка точки/комментария.
+  bool get isFollowUpOnly =>
+      type == QueueItemType.createPlantation && plantationId != null;
 
   QueueItem({
     required this.id,
@@ -84,6 +95,8 @@ class QueueItem {
     this.images = const [],
     this.namedFiles = const {},
     this.comment,
+    this.locationDone = false,
+    this.commentDone = false,
     required this.collectedAt,
     this.userId,
     this.attemptCount = 0,
@@ -112,6 +125,8 @@ class QueueItem {
             .toList(),
         namedFiles: Map<String, String>.from(json["named_files"] as Map? ?? {}),
         comment: json["comment"] as String?,
+        locationDone: json["location_done"] as bool? ?? false,
+        commentDone: json["comment_done"] as bool? ?? false,
         collectedAt: DateTime.parse(json["collected_at"] as String),
         userId: json["user_id"] as int?,
         attemptCount: json["attempt_count"] as int? ?? 0,
@@ -124,7 +139,11 @@ class QueueItem {
   Map<String, dynamic> toJson() => {
         "id": id,
         "type": type.name,
-        "status": status.name,
+        // uploading — только in-memory: после kill запись должна быть queued.
+        "status": (status == QueueItemStatus.uploading
+                ? QueueItemStatus.queued
+                : status)
+            .name,
         "plantation_id": plantationId,
         "farmer_id": farmerId,
         "display_label": displayLabel,
@@ -133,6 +152,8 @@ class QueueItem {
         "images": images.map((e) => e.toJson()).toList(),
         "named_files": namedFiles,
         "comment": comment,
+        "location_done": locationDone,
+        "comment_done": commentDone,
         "collected_at": collectedAt.toIso8601String(),
         "user_id": userId,
         "attempt_count": attemptCount,
