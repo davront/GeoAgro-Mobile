@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'comment_model.dart';
-import 'new_plantation_model.dart' show Coordinate;
+import 'new_plantation_model.dart' show Coordinate, FruitAreaFields;
 import 'plantations_list_model.dart';
 
 EditPlantationModel editPlantationModelFromJson(String str) =>
@@ -384,26 +384,41 @@ class EditPlantationModel {
       };
 }
 
-class FruitArea {
+class FruitArea implements FruitAreaFields {
+  @override
   int? fruit; // ID фрукта
+  @override
   int? variety; // ID сорта
+  @override
   int? rootstock; // ID подвоя
+  @override
   String? fruitName; // Название фрукта
+  @override
   String? varietyName; // Название сорта
+  @override
   String? rootstockName; // Название подвоя
+  @override
   int? plantedYear;
+  @override
   String? plantedDate; // YYYY-MM-DD
+  @override
   double? area;
+  @override
   String? schema;
+  @override
   double? weight;
+  @override
   bool? fenced;
   double? hundredweight;
   dynamic kochatSoni;
+  @override
   bool? iqtisodiysamarasiz;
+  @override
   double? economicInefficientArea;
 
   /// Нарисованный полигон зоны (GA-32); null — площадь только числом.
   /// Правка заменяет все зоны целиком: без него полигон на сервере пропадёт.
+  @override
   List<Coordinate>? coordinates;
 
   FruitArea({

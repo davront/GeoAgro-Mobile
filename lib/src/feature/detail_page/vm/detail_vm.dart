@@ -5,8 +5,6 @@ import 'dart:io';
 
 import 'package:agro_employee_public/src/core/setting/setup.dart';
 import 'package:agro_employee_public/src/data/model/fruits/fruit_model.dart';
-import 'package:agro_employee_public/src/data/model/fruits/fruit_rootstocks_model.dart';
-import 'package:agro_employee_public/src/data/model/fruits/fruit_verity_modell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
@@ -23,7 +21,7 @@ import '../../../core/storage/draft_store.dart';
 import '../../../core/storage/upload_queue_store.dart';
 import '../../../core/queue/upload_queue_provider.dart';
 import '../../../core/utils/date_utils.dart'
-    show plantedDateForApi, plantedDateFromApi;
+    show plantedDateForApi;
 import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/area_format.dart';
 import '../../../core/queue/upload_queue_service.dart';
@@ -34,6 +32,7 @@ import '../../../../design_system/components/banners.dart';
 import '../../google_map/sub_area_request.dart';
 import '../../edit/vm/edit_input_rules.dart';
 import 'sub_area_form.dart';
+import 'fruit_area_sheet_form.dart';
 import 'fruit_catalog_form.dart';
 import 'photo_source_form.dart';
 import 'plantation_type_form.dart';
@@ -44,7 +43,13 @@ final detailVM = ChangeNotifierProvider.autoDispose<DetailVM>((ref) {
 });
 
 class DetailVM extends ChangeNotifier
-    with SubAreaForm, ReservoirForm, PlantationTypeForm, FruitCatalogForm, PhotoSourceForm {
+    with
+        SubAreaForm,
+        ReservoirForm,
+        PlantationTypeForm,
+        FruitCatalogForm,
+        PhotoSourceForm,
+        FruitAreaSheetForm<FruitArea> {
   bool postLoading = false;
   final AppRepositoryImpl _appRepositoryImpl = AppRepositoryImpl();
 
@@ -108,11 +113,6 @@ class DetailVM extends ChangeNotifier
   }
 
   String _norm(String v) => v.replaceAll(',', '.');
-
-  /// Число обратно в поле — с запятой, как его показывает decimalFormatter.
-  /// Пусто → пустое поле (как в правке), а не «0».
-  String _fieldNum(num? v) =>
-      v == null ? '' : formatNumber(v).replaceAll('.', ',');
 
   /// Число из поля для API: «5.» → «5», «,5» → «0.5», пусто → «0».
   String _apiNum(TextEditingController c) => formatNumber(_num(c) ?? 0);
@@ -275,12 +275,8 @@ class DetailVM extends ChangeNotifier
   String? get _firstError =>
       erroredField == null ? null : _fieldErrors[erroredField];
 
-  TextEditingController cultivatedArea = TextEditingController();
-  TextEditingController sxema1 = TextEditingController();
-  TextEditingController sxema2 = TextEditingController();
   double unumdorlikValue = 50;
   DateTime? _selectedDate;
-  DateTime? _selectedDate2;
   DateTime? _selectedDate3;
   @override
   List<FruitModel> fruitList = [];
@@ -312,10 +308,7 @@ class DetailVM extends ChangeNotifier
   final switchInvestmentXorjiy = StateProvider<bool>((ref) => false);
   final switchInvestmentMahhalliy = StateProvider<bool>((ref) => false);
   final switchIqtisodiy = StateProvider<bool>((ref) => false);
-  TextEditingController economicInefficientAreaController =
-      TextEditingController();
   DateTime? get selectedDate => _selectedDate;
-  DateTime? get selectedDate2 => _selectedDate2;
   DateTime? get selectedDate3 => _selectedDate3;
   File? getImageFile(int cardId) => _imageFiles[cardId];
 
@@ -327,7 +320,6 @@ class DetailVM extends ChangeNotifier
 
   bool isLoading = false;
   bool isLoading2 = false;
-  List<FruitArea> selectedDetails = [];
   List<Subsidy> selectedSubsidy = [];
   List<String> konturNumbers = [];
   int farmerId = 0;
@@ -343,7 +335,6 @@ class DetailVM extends ChangeNotifier
   /// полигона), а не момент финального сабмита формы — тот может
   /// случиться много позже. Используется как collectedAt в QueueItem.
   DateTime? _collectedAt;
-  TextEditingController tonnaController = TextEditingController();
   TextEditingController commentsController = TextEditingController();
 
   /// Текст ошибки последней отправки (только ошибки сохранения).
@@ -663,20 +654,6 @@ class DetailVM extends ChangeNotifier
         SubAreaKind.empty => 'empty_area',
         SubAreaKind.notUsable => 'not_usable_area',
       };
-
-  @override
-  List<(double, List<Coordinate>?)> get subAreaZones => [
-        for (final d in selectedDetails)
-          (
-            d.iqtisodiysamarasiz == true
-                ? d.economicInefficientArea ?? 0
-                : d.area ?? 0,
-            d.coordinates,
-          ),
-      ];
-
-  @override
-  int? get subAreaEditingIndex => editingDetailIndex;
 
   @override
   String get subAreaZonesField => 'fruit';
@@ -1317,25 +1294,25 @@ class DetailVM extends ChangeNotifier
     return null;
   }
 
-  void addSelectedDetail(WidgetRef ref) {
-    final isIqtisodiy = ref.read(switchIqtisodiy);
-    p.log('[detail] addSelectedDetail: isIqtisodiy = $isIqtisodiy');
-    // print('[detail] addSelectedDetail: isIqtisodiy = $isIqtisodiy');
+  // ===== Шторка мевы =====
 
-    if (selectedFruit == null || selectedFruitVariety == null) {
-      // print('[detail] addSelectedDetail: selectedFruit or selectedFruitVariety is null');
-      return;
-    }
+  @override
+  StateProvider<bool> get sheetIqtisodiySwitch => switchIqtisodiy;
 
-    // Экономически неэффективная площадь
-    if (isIqtisodiy) {
-      // print('[detail] addSelectedDetail: Processing iqtisodiy mode');
-      final econ = double.tryParse(economicInefficientAreaController.text
-              .trim()
-              .replaceAll(',', '.')) ??
-          0.0;
+  @override
+  StateProvider<bool> get sheetFencedSwitch => switchFenced;
 
-      final fa = FruitArea(
+  @override
+  void clearSheetErrors() => _resetErrors('sheet_');
+
+  @override
+  void clearDetailsError() => _clearFieldError('fruit');
+
+  @override
+  FruitArea fruitAreaFromSheet(WidgetRef ref, bool iqtisodiy) {
+    final FruitArea fa;
+    if (iqtisodiy) {
+      fa = FruitArea(
         fruit: selectedFruit?.id,
         variety: selectedFruitVariety?.id,
         rootstock: null, // Всегда null для iqtisodiy=true (поле скрыто в UI)
@@ -1348,30 +1325,21 @@ class DetailVM extends ChangeNotifier
         weight: null,
         fenced: null,
         iqtisodiysamarasiz: true,
-        economicInefficientArea: econ,
+        economicInefficientArea: double.tryParse(economicInefficientAreaController
+                .text
+                .trim()
+                .replaceAll(',', '.')) ??
+            0.0,
       );
-      p.log('[detail] addSelectedDetail (iqtisodiy=true): ${fa.toJson()}');
-      _putDetail(fa);
-      resetFields(ref);
-      return;
-    }
-
-    // Обычная посадка
-    // print('[detail] addSelectedDetail: Processing normal mode');
-    if (selectedDate2 != null &&
-        cultivatedArea.text.isNotEmpty &&
-        sxema1.text.isNotEmpty &&
-        sxema2.text.isNotEmpty) {
-      // print('[detail] addSelectedDetail: Normal mode validation passed');
-      final year = selectedDate2!.year.toString();
-      final fa = FruitArea(
+    } else {
+      fa = FruitArea(
         fruit: selectedFruit?.id,
         variety: selectedFruitVariety?.id,
         rootstock: selectedFruitRoot?.id,
         fruitName: selectedFruit?.name,
         varietyName: selectedFruitVariety?.name,
         rootstockName: selectedFruitRoot?.name,
-        plantedYear: year,
+        plantedYear: selectedDate2!.year.toString(),
         plantedDate: plantedDateForApi(selectedDate2!),
         area:
             double.tryParse(cultivatedArea.text.trim().replaceAll(',', '.')) ??
@@ -1386,12 +1354,9 @@ class DetailVM extends ChangeNotifier
         iqtisodiysamarasiz: false,
         coordinates: sheetPolygon,
       );
-      p.log('[detail] addSelectedDetail (iqtisodiy=false): ${fa.toJson()}');
-      _putDetail(fa);
-      resetFields(ref);
-    } else {
-      // print('[detail] addSelectedDetail: Normal mode validation failed');
     }
+    p.log('[detail] addSelectedDetail (iqtisodiy=$iqtisodiy): ${fa.toJson()}');
+    return fa;
   }
 
   /// Проверка шторки мевы: ошибка — под полем (ключи `sheet_*`).
@@ -1410,9 +1375,9 @@ class DetailVM extends ChangeNotifier
     }
     if (isIqtisodiy) return _firstError;
     final garden = _selectedDate;
-    if (_selectedDate2 == null) {
+    if (selectedDate2 == null) {
       _fail('sheet_date', "Ekilgan sanani tanlang");
-    } else if (garden != null && _selectedDate2!.year < garden.year) {
+    } else if (garden != null && selectedDate2!.year < garden.year) {
       _fail('sheet_date',
           "Ekilgan sana boğ barpo etilgan yildan (${garden.year}) oldin bölişi mumkin emas");
     }
@@ -1480,86 +1445,6 @@ class DetailVM extends ChangeNotifier
     ref.read(switchEfficiency.notifier).state = false;
     _clearSheetError('sub_');
     notifyListeners();
-  }
-
-  /// Индекс мевали майдона, который правится в шторке; null — добавление.
-  int? editingDetailIndex;
-
-  /// Новая мева — в конец списка, правка — на месте (фото слота остаётся).
-  void _putDetail(FruitArea fa) {
-    final i = editingDetailIndex;
-    if (i == null || i >= selectedDetails.length) {
-      _insertDetail(selectedDetails.length, fa);
-      return;
-    }
-    selectedDetails[i] = fa;
-    notifyListeners();
-  }
-
-  /// Заполняет шторку мевали майдоном [index] для правки. Справочники
-  /// догружаются уже при открытой шторке; закрыли её или выбрали другую
-  /// меву — результат загрузки не подставляем.
-  Future<void> prefillDetail(int index, WidgetRef ref) async {
-    if (index < 0 || index >= selectedDetails.length) return;
-    final fa = selectedDetails[index];
-    _resetFieldsInternal();
-    editingDetailIndex = index;
-    resetSheetSubArea(fa.coordinates);
-    final iqtisodiy = fa.iqtisodiysamarasiz == true;
-    ref.read(switchIqtisodiy.notifier).state = iqtisodiy;
-    ref.read(switchFenced.notifier).state = !iqtisodiy && fa.fenced == true;
-    if (iqtisodiy) {
-      economicInefficientAreaController.text =
-          _fieldNum(fa.economicInefficientArea);
-    } else {
-      _selectedDate2 = plantedDateFromApi(
-          fa.plantedDate, int.tryParse(fa.plantedYear ?? ''));
-      cultivatedArea.text = _fieldNum(fa.area);
-      if (fa.weight != null) tonnaController.text = _fieldNum(fa.weight);
-      final parts = splitSchema(fa.schema);
-      if (parts != null) {
-        sxema1.text = parts.$1;
-        sxema2.text = parts.$2;
-      }
-    }
-    notifyListeners();
-
-    if (fruitList.isEmpty) await getFruit();
-    if (editingDetailIndex != index) return;
-    final fruit = fruitList.where((f) => f.id == fa.fruit).firstOrNull;
-    if (fruit == null) return;
-    selectedFruit = fruit;
-    await loadFruitDetails(fruit);
-    if (editingDetailIndex != index || selectedFruit != fruit) return;
-    selectedFruitVariety =
-        fruitVerityList.where((v) => v.id == fa.variety).firstOrNull;
-    selectedFruitRoot =
-        fruitRootList.where((r) => r.id == fa.rootstock).firstOrNull;
-    notifyListeners();
-  }
-
-  void _resetFieldsInternal() {
-    editingDetailIndex = null;
-    resetSheetSubArea(null);
-    // Ошибки шторки не переезжают в шторку другой зоны.
-    _fieldErrors.removeWhere((k, _) => k.startsWith('sheet_'));
-    selectedFruit = null;
-    selectedFruitVariety = null;
-    selectedFruitRoot = null;
-    _selectedDate2 = null;
-    cultivatedArea.clear();
-    sxema1.clear();
-    sxema2.clear();
-    tonnaController.clear();
-    economicInefficientAreaController.clear();
-    _clearSheetError('sheet_');
-    notifyListeners();
-  }
-
-  void resetFields(WidgetRef ref) {
-    _resetFieldsInternal();
-    ref.read(switchIqtisodiy.notifier).state = false;
-    ref.read(switchFenced.notifier).state = false;
   }
 
   /// Загрузить информацию о пользователе (isSpecialUser) из storage
@@ -1895,7 +1780,7 @@ class DetailVM extends ChangeNotifier
 
     unumdorlikValue = 50;
     _selectedDate = null;
-    _selectedDate2 = null;
+    selectedDate2 = null;
     _selectedDate3 = null;
     selectedFruit = null;
     selectedFruitVariety = null;
@@ -1985,7 +1870,8 @@ class DetailVM extends ChangeNotifier
     if (shift) notifyListeners();
   }
 
-  void _insertDetail(int index, FruitArea fa) {
+  @override
+  void insertDetail(int index, FruitArea fa) {
     _clearFieldError('fruit');
     _shiftImages(1 + index, 1);
     selectedDetails.insert(index, fa);
@@ -2000,7 +1886,7 @@ class DetailVM extends ChangeNotifier
     _shiftImages(2 + index, -1);
     notifyListeners();
     return () {
-      _insertDetail(index, fa);
+      insertDetail(index, fa);
       if (photo != null) _imageFiles[1 + index] = photo;
       notifyListeners();
     };
@@ -2062,37 +1948,9 @@ class DetailVM extends ChangeNotifier
         _imageFiles.isNotEmpty;
   }
 
-  void setFruitVariety(FruitVarietyModel? fruitVariety) {
-    selectedFruitVariety = fruitVariety;
-    _clearFieldError('sheet_variety');
-    notifyListeners();
-  }
-
-  void setFruitRoot(FruitRootstocksModel? fruitRoot) {
-    selectedFruitRoot = fruitRoot;
-    notifyListeners();
-  }
-
-  void setFruit(FruitModel? fruit) {
-    selectedFruit = fruit;
-    _clearFieldError('sheet_fruit');
-    notifyListeners();
-  }
-
   void setSelectedDate(DateTime date) {
     _selectedDate = date;
     _clearFieldError('date');
-    notifyListeners();
-  }
-
-  void setSelectedDate2(DateTime date) {
-    _selectedDate2 = date;
-    _clearFieldError('sheet_date');
-    notifyListeners();
-  }
-
-  void clearSelectedDate2() {
-    _selectedDate2 = null;
     notifyListeners();
   }
 
