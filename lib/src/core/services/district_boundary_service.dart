@@ -8,9 +8,6 @@ import '../../data/repository/app_repository_impl.dart';
 
 /// Сервис для загрузки и отображения границ района пользователя
 class DistrictBoundaryService {
-  static const String _regionsGeoJsonPath =
-      'assets/uzb-geojson/regions.geojson';
-
   /// Маппинг region_id -> название GeoJSON файла области
   static const Map<int, String> _regionToGeoJsonFile = {
     1: 'toshkent',
@@ -82,7 +79,7 @@ class DistrictBoundaryService {
 
   /// Загружает GeoJSON границы области по region_id (fallback метод)
   /// Возвращает список полигонов для отображения на карте
-  /// Разобранные границы по regionId: файл до 18 МБ, парсим один раз.
+  /// Разобранные границы по regionId: парсим один раз.
   static final Map<int, List<Polygon>> _cache = {};
 
   static Future<List<Polygon>> loadRegionBoundaries(int regionId) async {
@@ -99,7 +96,8 @@ class DistrictBoundaryService {
       // Загружаем GeoJSON файл из assets
       final geoJsonPath = 'assets/uzb-geojson/$geoJsonFileName.geojson';
       final String geoJsonString = await rootBundle.loadString(geoJsonPath);
-      // Файлы до 18 МБ: jsonDecode на UI-потоке давал ANR.
+      // Исходники были до 18 МБ (jsonDecode на UI-потоке давал ANR); теперь
+      // упрощены до ≤0,5 МБ, но парсинг всё равно вне UI-потока.
       final polygons = await compute(_decodeAndParse, geoJsonString);
       if (polygons.isNotEmpty) _cache[regionId] = polygons;
       return polygons;
@@ -185,103 +183,5 @@ class DistrictBoundaryService {
       debugPrint('❌ DistrictBoundaryService: Error creating polygon: $e');
       return null;
     }
-  }
-
-  /// Загружает границы области из regions.geojson по region_id
-  /// Использует regions.geojson для поиска конкретной области
-  static Future<List<Polygon>> loadRegionBoundariesFromRegionsFile(
-      int regionId) async {
-    try {
-      final String geoJsonString =
-          await rootBundle.loadString(_regionsGeoJsonPath);
-      final Map<String, dynamic> geoJson = jsonDecode(geoJsonString);
-
-      if (geoJson['type'] == 'FeatureCollection') {
-        final features = geoJson['features'] as List<dynamic>?;
-        if (features == null) return [];
-
-        // Ищем feature с нужным region_id
-        // В regions.geojson нужно найти feature по region_id
-        // Но в файле может не быть прямого region_id, используем маппинг по названию
-        final regionName = _getRegionNameById(regionId);
-        if (regionName == null) {
-          debugPrint('❌ DistrictBoundaryService: Unknown region_id: $regionId');
-          return [];
-        }
-
-        for (int i = 0; i < features.length; i++) {
-          final feature = features[i] as Map<String, dynamic>;
-          final properties = feature['properties'] as Map<String, dynamic>?;
-
-          if (properties != null) {
-            final name = properties['name']?.toString().toLowerCase() ?? '';
-            final id = properties['id']?.toString().toLowerCase() ?? '';
-
-            // Проверяем совпадение по названию или id
-            if (name.contains(regionName.toLowerCase()) ||
-                id.contains(regionName.toLowerCase())) {
-              final geometry = feature['geometry'] as Map<String, dynamic>?;
-              if (geometry != null) {
-                return _parseGeometryToPolygons(geometry, 'region_$regionId');
-              }
-            }
-          }
-        }
-      }
-
-      debugPrint(
-          '❌ DistrictBoundaryService: Region not found in regions.geojson');
-      return [];
-    } catch (e) {
-      debugPrint(
-          '❌ DistrictBoundaryService: Error loading from regions.geojson: $e');
-      return [];
-    }
-  }
-
-  /// Парсит geometry объект в полигоны
-  static List<Polygon> _parseGeometryToPolygons(
-      Map<String, dynamic> geometry, String baseId) {
-    final List<Polygon> polygons = [];
-    final geometryType = geometry['type'] as String?;
-    final coordinates = geometry['coordinates'] as dynamic;
-
-    if (geometryType == 'Polygon' && coordinates != null) {
-      final polygon = _createPolygonFromCoordinates(coordinates, '${baseId}_0');
-      if (polygon != null) {
-        polygons.add(polygon);
-      }
-    } else if (geometryType == 'MultiPolygon' && coordinates != null) {
-      final multiPolygon = coordinates as List<dynamic>;
-      for (int j = 0; j < multiPolygon.length; j++) {
-        final polygon =
-            _createPolygonFromCoordinates(multiPolygon[j], '${baseId}_$j');
-        if (polygon != null) {
-          polygons.add(polygon);
-        }
-      }
-    }
-
-    return polygons;
-  }
-
-  /// Получает название области по region_id
-  static String? _getRegionNameById(int regionId) {
-    const Map<int, String> regionNames = {
-      1: 'toshkent',
-      2: 'andijon',
-      3: 'buxoro',
-      4: 'fargona',
-      5: 'jizzax',
-      6: 'qashqadaryo',
-      7: 'navoiy',
-      8: 'namangan',
-      9: 'samarqand',
-      10: 'sirdaryo',
-      11: 'surxondaryo',
-      12: 'qoraqalpogiston',
-      13: 'xorazm',
-    };
-    return regionNames[regionId];
   }
 }
