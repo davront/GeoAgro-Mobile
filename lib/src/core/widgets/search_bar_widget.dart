@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/radii.dart';
@@ -65,6 +66,7 @@ class _SearchBarWidgetState extends State<SearchBarWidget> {
       child: TextField(
         controller: _controller,
         onChanged: _onChanged,
+        inputFormatters: [LengthLimitingTextInputFormatter(100)],
         textInputAction: TextInputAction.search,
         style: AppTypography.input(context).copyWith(color: c.textPrimary),
         cursorColor: c.accent,
