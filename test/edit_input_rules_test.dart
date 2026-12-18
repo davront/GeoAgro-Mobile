@@ -105,6 +105,13 @@ void main() {
       expect(docFileProblem(size: 3, head: [0x25, 0x50, 0x44]), isNotNull);
     });
 
+    test('«%PDF-» не с нулевого байта — в пределах 1024', () {
+      List<int> at(int offset) => [...List.filled(offset, 0x20), ...pdf];
+      expect(docFileProblem(size: 1000, head: at(3)), isNull);
+      expect(docFileProblem(size: 2000, head: at(1019)), isNull);
+      expect(docFileProblem(size: 2000, head: at(1020)), isNotNull);
+    });
+
     test('слишком большой', () {
       expect(docFileProblem(size: maxDocFileBytes + 1, head: pdf), isNotNull);
       expect(docFileProblem(size: maxDocFileBytes, head: pdf), isNull);

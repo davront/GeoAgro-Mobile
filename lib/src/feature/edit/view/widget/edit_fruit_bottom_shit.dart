@@ -80,6 +80,13 @@ class _EditFruitBottomShitState extends ConsumerState<EditFruitBottomShit> {
       return null;
     }
     if (vm.selectedDate2 == null) return ('date', "Ekilgan sanani tanlang");
+    final garden = vm.gardenYear;
+    if (yearBeforeGarden(vm.selectedDate2!.year, garden)) {
+      return (
+        'date',
+        "Ekilgan sana boğ barpo etilgan yildan ($garden) oldin bölişi mumkin emas"
+      );
+    }
     final area = num(vm.cultivatedArea);
     if (area == null || area < 0.1) {
       return ('area', "Maydonni kiriting (kamida 0,1 ga)");

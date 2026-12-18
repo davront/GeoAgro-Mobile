@@ -14,6 +14,7 @@ import '../../../detail_page/view/widgets/switch_card_widget.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import '../../../../core/utils/thousands_separator_input_formatter.dart';
+import '../../vm/edit_input_rules.dart';
 
 /// «Subsidiya qöşiş» в форме правки: перед открытием и после закрытия
 /// шторки (кнопкой или смахиванием) форма субсидии сбрасывается.
@@ -199,6 +200,14 @@ class _EditSubsidyBottomShitState extends ConsumerState<EditSubsidyBottomShit> {
   (String, String)? _validate(EditVM vm) {
     if (vm.subsidiyaYear.text.trim().isEmpty) {
       return ('year', "Subsidiya ajratilgan yilni tanlang");
+    }
+    // Та же сверка есть в validateFields: год сада могут поменять позже.
+    final garden = vm.gardenYear;
+    if (yearBeforeGarden(int.tryParse(vm.subsidiyaYear.text.trim()), garden)) {
+      return (
+        'year',
+        "Subsidiya yili boğ barpo etilgan yildan ($garden) oldin bölişi mumkin emas"
+      );
     }
     final contractNum = vm.subsidiyaContract.text.trim().toUpperCase();
     if (contractNum.isEmpty) {

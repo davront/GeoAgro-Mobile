@@ -91,6 +91,7 @@ class _EditPageState extends ConsumerState<EditPage>
       'reservoirs',
       'fruit_areas',
       'total_area',
+      'images',
     ])
       f: GlobalKey(),
   };
@@ -829,11 +830,12 @@ class _EditPageState extends ConsumerState<EditPage>
                     ),
                   ],
                 ),
-                // Минимум фото проверяется только при создании.
                 EditContourSection(
                     edit: edit, sectionKey: _fieldKeys['coordinates']),
+                // Минимум фото проверяется при сохранении, как в create.
                 FormSection(title: "Boğning rasmlari", children: [
                   Consumer(
+                    key: _fieldKeys['images'],
                     builder: (context, ref, child) {
                       final required = edit.calculateMinimumPhotosRequired(ref);
                       final base = required > 4 ? required : 4;
@@ -852,6 +854,7 @@ class _EditPageState extends ConsumerState<EditPage>
                       );
                     },
                   ),
+                  FormErrorText(edit.errorFor('images')),
                   const SizedBox(height: AppSpacing.ms),
                 ]),
                 // Отображение общей площади после загрузки изображений

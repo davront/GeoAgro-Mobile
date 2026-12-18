@@ -2,6 +2,8 @@ import 'package:agro_employee_public/src/data/model/fruits/fruit_model.dart';
 import 'package:agro_employee_public/src/data/model/fruits/fruit_verity_modell.dart';
 import 'package:agro_employee_public/src/data/model/plantation/new_plantation_model.dart';
 import 'package:agro_employee_public/src/feature/detail_page/vm/detail_vm.dart';
+import 'package:agro_employee_public/src/feature/edit/vm/edit_input_rules.dart'
+    show normalizeKontur;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +41,7 @@ void main() {
     tearDown(() => vm.dispose());
 
     test('контур: регистр и дубли', () {
-      expect(DetailVM.normalizeKontur(' 125a '), '125A');
+      expect(normalizeKontur(' 125a '), '125A');
       vm.konturInputController.text = '125a';
       vm.addKonturNumber();
       vm.konturInputController.text = '125A';
