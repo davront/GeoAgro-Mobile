@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
-import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/radii.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
@@ -123,79 +122,84 @@ class _PlantationListOrGridWidgetState
       i < 10 &&
       DateTime.now().difference(_shownAt) < const Duration(milliseconds: 600);
 
-  Widget _buildLoadMoreButton() {
+  /// Следующая страница грузится сама, когда до конца меньше ~экрана —
+  /// как в списках фермера и «рядом». После ошибки — только по кнопке,
+  /// иначе каждый скролл повторял бы упавший запрос.
+  // ponytail: страница (20) должна быть выше экрана; иначе прокрутки нет и
+  // догрузка не начнётся — тогда грузить и по ScrollMetricsNotification.
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth == 0 &&
+        n.metrics.extentAfter < 600 &&
+        widget.canLoadNext &&
+        !widget.isFetchingMore &&
+        widget.loadMoreError == null) {
+      widget.onLoadMore();
+    }
+    return false;
+  }
+
+  Widget _buildLoadMoreFooter() {
     final c = context.colors;
-    final labelStyle =
-        AppTypography.button(context).copyWith(color: c.onAccent);
+    final error = widget.loadMoreError;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-      child: Column(
-        children: [
-          if (widget.loadMoreError != null && !widget.isFetchingMore)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Text(
-                widget.loadMoreError!,
-                textAlign: TextAlign.center,
-                style:
-                    AppTypography.secondary(context).copyWith(color: c.error),
+      child: error == null || widget.isFetchingMore
+          ? Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  color: c.accent,
+                  strokeWidth: 2,
+                  semanticsLabel: AppStrings.loading,
+                ),
               ),
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    error,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.secondary(context)
+                        .copyWith(color: c.error),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: widget.onLoadMore,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.accentFill,
+                    foregroundColor: c.onAccent,
+                    minimumSize: const Size(0, AppSpacing.minTouchTarget),
+                    padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.ms, horizontal: AppSpacing.xl),
+                  ),
+                  child: Text(AppStrings.buttonTryAgain,
+                      style: AppTypography.button(context)
+                          .copyWith(color: c.onAccent)),
+                ),
+              ],
             ),
-          FilledButton(
-            onPressed: widget.isFetchingMore ? null : widget.onLoadMore,
-            style: FilledButton.styleFrom(
-              backgroundColor: c.accentFill,
-              foregroundColor: c.onAccent,
-              disabledBackgroundColor: c.accentFill,
-              disabledForegroundColor: c.onAccent,
-              minimumSize: const Size(0, AppSpacing.minTouchTarget),
-              padding: const EdgeInsets.symmetric(
-                  vertical: AppSpacing.ms, horizontal: AppSpacing.xl),
-            ),
-            child: AnimatedSwitcher(
-              duration: AppMotion.of(context, AppMotion.fast),
-              child: widget.isFetchingMore
-                  ? Row(
-                      key: const ValueKey('more_loading'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: c.onAccent,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(AppStrings.loading, style: labelStyle),
-                      ],
-                    )
-                  : Text(
-                      widget.loadMoreError != null
-                          ? AppStrings.buttonTryAgain
-                          : "Qolganlarini köriş",
-                      key:
-                          ValueKey('more_idle_${widget.loadMoreError != null}'),
-                      style: labelStyle),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
-    if (Responsive.isCompact(context)) {
-      return ListView.builder(
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: Responsive.isCompact(context) ? _list(items) : _grid(items),
+    );
+  }
+
+  Widget _list(List<Result> items) => ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: widget.controller,
         padding: listPadding(context),
         itemCount: items.length + (widget.canLoadNext ? 1 : 0),
         itemBuilder: (context, index) {
-          if (index == items.length) return _buildLoadMoreButton();
+          if (index == items.length) return _buildLoadMoreFooter();
           // Каждая плантация — своя карточка: в одном сплошном блоке строки
           // с несколькими строчками текста сливались.
           return StaggerIn(
@@ -214,37 +218,35 @@ class _PlantationListOrGridWidgetState
           );
         },
       );
-    }
 
-    return SingleChildScrollView(
-      controller: widget.controller,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: listPadding(context, top: 16),
-      child: Column(
-        children: [
-          MasonryGridView.count(
-            // Иначе safe area из MediaQuery ещё раз сверху и снизу.
-            padding: EdgeInsets.zero,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: Responsive.getGridColumns(context),
-            mainAxisSpacing: AppSpacing.md,
-            crossAxisSpacing: AppSpacing.md,
-            itemCount: items.length,
-            itemBuilder: (context, index) => StaggerIn(
-              index: index,
-              enabled: _stagger(index),
-              child: Material(
-                color: context.colors.surfaceVariant,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.circular(AppRadii.card),
-                child: widget.itemBuilder(items[index]),
+  Widget _grid(List<Result> items) => SingleChildScrollView(
+        controller: widget.controller,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: listPadding(context, top: 16),
+        child: Column(
+          children: [
+            MasonryGridView.count(
+              // Иначе safe area из MediaQuery ещё раз сверху и снизу.
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: Responsive.getGridColumns(context),
+              mainAxisSpacing: AppSpacing.md,
+              crossAxisSpacing: AppSpacing.md,
+              itemCount: items.length,
+              itemBuilder: (context, index) => StaggerIn(
+                index: index,
+                enabled: _stagger(index),
+                child: Material(
+                  color: context.colors.surfaceVariant,
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(AppRadii.card),
+                  child: widget.itemBuilder(items[index]),
+                ),
               ),
             ),
-          ),
-          if (widget.canLoadNext) _buildLoadMoreButton(),
-        ],
-      ),
-    );
-  }
+            if (widget.canLoadNext) _buildLoadMoreFooter(),
+          ],
+        ),
+      );
 }
