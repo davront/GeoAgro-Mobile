@@ -44,6 +44,7 @@ void main() {
 
     expect(adapter.headers?['X-Client-Platform'], 'android');
     expect(adapter.headers?['X-App-Version'], '4.3.0');
+    expect(adapter.headers?['X-App-Build'], '430');
   });
 
   test('подключён к основному клиенту API и к refresh-клиенту', () async {
