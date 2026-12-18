@@ -32,69 +32,6 @@ class NetworkUtils {
     }
   }
 
-  // Check if device is connected to WiFi
-  static Future<bool> isConnectedToWifi() async {
-    final connectivityResults = await Connectivity().checkConnectivity();
-    return connectivityResults.contains(ConnectivityResult.wifi);
-  }
-
-  // Check if device is connected to mobile data
-  static Future<bool> isConnectedToMobile() async {
-    final connectivityResults = await Connectivity().checkConnectivity();
-    return connectivityResults.contains(ConnectivityResult.mobile);
-  }
-
-  // Get connection type
-  static Future<String> getConnectionType() async {
-    final connectivityResults = await Connectivity().checkConnectivity();
-
-    if (connectivityResults.contains(ConnectivityResult.wifi)) {
-      return 'WiFi';
-    } else if (connectivityResults.contains(ConnectivityResult.mobile)) {
-      return 'Mobile';
-    } else if (connectivityResults.contains(ConnectivityResult.ethernet)) {
-      return 'Ethernet';
-    } else if (connectivityResults.contains(ConnectivityResult.bluetooth)) {
-      return 'Bluetooth';
-    } else if (connectivityResults.contains(ConnectivityResult.vpn)) {
-      return 'VPN';
-    } else if (connectivityResults.contains(ConnectivityResult.other)) {
-      return 'Other';
-    } else {
-      return 'None';
-    }
-  }
-
-  // Format file size
-  static String formatFileSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-  }
-
-  // Check if URL is valid
-  static bool isValidUrl(String url) {
-    try {
-      Uri.parse(url);
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  // Extract domain from URL
-  static String? extractDomain(String url) {
-    try {
-      final uri = Uri.parse(url);
-      return uri.host;
-    } catch (e) {
-      return null;
-    }
-  }
-
   /// Голые цифры номера без страны-кода — то, что бэк ожидает в
   /// phone_number (без +998, без форматирования). Принимает как
   /// "+998901234567", так и уже голые "901234567".

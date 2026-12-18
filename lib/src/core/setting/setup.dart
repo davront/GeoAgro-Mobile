@@ -11,7 +11,6 @@ import 'package:agro_employee_public/firebase_options.dart';
 import '../../data/model/fruits/fruit_model.dart';
 import '../storage/app_storage.dart';
 import '../../data/repository/app_repository_impl.dart';
-import '../../../localization/app_strings.dart' show AppLocalizedMaps;
 import '../../../design_system/theme/theme_provider.dart';
 
 String? accessToken;
@@ -122,33 +121,6 @@ Future<void> setup() async {
   // приложения, до логина. Теперь инициализация вызывается из
   // home_page.dart после успешной аутентификации.
 }
-
-// Legacy constants - now using AppLocalizedMaps
-// Keeping for backward compatibility during migration
-// Note: Using getter methods instead of const to maintain compatibility
-@Deprecated('Use AppLocalizedMaps.plantationTypes instead')
-Map<int, String> get plantatiopnType => AppLocalizedMaps.plantationTypes;
-
-@Deprecated('Use AppLocalizedMaps.issiqxonaTypes instead')
-Map<int, String> get issiqxonaType => AppLocalizedMaps.issiqxonaTypes;
-
-@Deprecated('Use AppLocalizedMaps.uzumTypes instead')
-Map<int, String> get uzumType => AppLocalizedMaps.uzumTypes;
-
-@Deprecated('Use AppLocalizedMaps.bogTypes instead')
-Map<int, String> get bogType => AppLocalizedMaps.bogTypes;
-
-@Deprecated('Use AppLocalizedMaps.bogSubtypes instead')
-Map<int, String> get bogSubtype => AppLocalizedMaps.bogSubtypes;
-
-@Deprecated('Use AppLocalizedMaps.yerTuri instead')
-Map<int, String> get yerTuri => AppLocalizedMaps.yerTuri;
-
-@Deprecated('Use AppLocalizedMaps.subsidyTypes instead')
-Map<int, String> get subsidyType => AppLocalizedMaps.subsidyTypes;
-
-@Deprecated('Use AppLocalizedMaps.regions instead')
-Map<int, String> get region => AppLocalizedMaps.regions;
 
 /// Обновляет userId/districtId/isSpecialUser/limitKm с бэка — их может
 /// поменять админ, поэтому на каждом холодном старте.

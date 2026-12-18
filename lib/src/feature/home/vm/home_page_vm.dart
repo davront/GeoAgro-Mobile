@@ -184,12 +184,6 @@ class HomePageVm extends ChangeNotifier {
           return false;
         }
 
-        if (data == "success") {
-          deletMessage = "Öçiriş sörovi moderatsiyaga yuborildi";
-          plantationsList.removeWhere((plantation) => plantation.id == id);
-          return true;
-        }
-
         try {
           final jsonData = jsonDecode(data) as Map<String, dynamic>;
           debugPrint("Delete JSON parsed: $jsonData");

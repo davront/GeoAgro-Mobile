@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 
 PlantationsListModel plantationsListModelFromJson(String str) => PlantationsListModel.fromJson(json.decode(str));
 
@@ -32,50 +31,6 @@ class PlantationsListModel {
         "results": results == null ? [] : List<dynamic>.from(results!.map((x) => x.toJson())),
       };
 }
-
-// class Result {
-//   final int? id;
-//   final int? gardenEstablishedYear;
-//   final String? districtName;
-//   final String? regionName;
-//   final double? totalArea;
-//   final bool? isDeleting;
-//   final bool? isChecked;
-//   final dynamic prevData;
-
-//   Result({
-//     this.id,
-//     this.gardenEstablishedYear,
-//     this.districtName,
-//     this.regionName,
-//     this.totalArea,
-//     this.isDeleting,
-//     this.isChecked,
-//     this.prevData,
-//   });
-
-//   factory Result.fromJson(Map<String, dynamic> json) => Result(
-//         id: json["id"],
-//         gardenEstablishedYear: json["garden_established_year"],
-//         districtName: json["district_name"],
-//         regionName: json["region_name"],
-//         totalArea: json["total_area"],
-//         isDeleting: json["is_deleting"],
-//         isChecked: json["is_checked"],
-//         prevData: json["prev_data"],
-//       );
-
-//   Map<String, dynamic> toJson() => {
-//         "id": id,
-//         "garden_established_year": gardenEstablishedYear,
-//         "district_name": districtName,
-//         "region_name": regionName,
-//         "total_area": totalArea,
-//         "is_deleting": isDeleting,
-//         "is_checked": isChecked,
-//         "prev_data": prevData,
-//       };
-// }
 
 class Result {
   int? id;
@@ -137,7 +92,6 @@ class Result {
       moderationComments = null;
     }
 
-    // Отладочная информация для is_rejected и is_checked
     final rawIsRejected = json["is_rejected"];
     final rawIsChecked = json["is_checked"];
     bool? isRejected;
@@ -169,11 +123,6 @@ class Result {
       isChecked = false;
     }
     
-    // Логируем для отладки
-    if (json["id"] != null) {
-      debugPrint('Result ${json["id"]}: is_checked=$rawIsChecked (parsed: $isChecked), is_rejected=$rawIsRejected (parsed: $isRejected)');
-    }
-
     return Result(
       id: json["id"],
       district: json["district"] == null ? null : District.fromJson(json["district"]),
