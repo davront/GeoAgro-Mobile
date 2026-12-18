@@ -406,7 +406,8 @@ class PlantationMapViewVm extends ChangeNotifier {
       northeast: LatLng(maxLat, maxLng),
     );
 
-    // Центрируем карту после небольшой задержки, чтобы карта успела инициализироваться
+    // Ждём раскладку нативной карты: onMapCreated приходит раньше неё, и
+    // newLatLngBounds при нулевом размере карты бросает исключение.
     Future.delayed(AppMotion.slow, () async {
       // Страницу могли закрыть за эти 400 мс — контроллер уже мёртв.
       if (_isDisposed) return;
