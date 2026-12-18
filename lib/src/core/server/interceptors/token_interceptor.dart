@@ -1,5 +1,6 @@
 import "dart:convert";
 import "dart:developer";
+import 'client_info_interceptor.dart';
 import "package:dio/dio.dart";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -30,11 +31,13 @@ class TokenInterceptor extends Interceptor {
   /// Dio без перехватчиков для /api/refresh/ и повтора запроса —
   /// иначе их ошибки снова попадут в этот onError. Его адаптер (пул
   /// соединений) общий с ApiService.
+  /// Перехватчик здесь один — заголовки клиента, он ошибок не трогает.
   final Dio refreshDio = Dio(BaseOptions(
     baseUrl: ApiConst.baseUrl,
     connectTimeout: ApiConst.connectionTimeout,
     receiveTimeout: ApiConst.receiveTimeout,
-  ));
+  ))
+    ..interceptors.add(ClientInfoInterceptor());
 
   /// Один refresh на все запросы, получившие 401 одновременно.
   Future<String?>? _refreshing;
