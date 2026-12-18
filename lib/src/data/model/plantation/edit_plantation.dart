@@ -6,6 +6,11 @@ import 'plantations_list_model.dart';
 EditPlantationModel editPlantationModelFromJson(String str) =>
     EditPlantationModel.fromJson(json.decode(str));
 
+/// Имя справочника из плоского ответа: только строка-не-число. ID (число
+/// или "5") — не имя: оставляем null. В правке имя находится по id только
+/// при открытии шторки строки; до этого в списке — «Nomaʼlum».
+String? refName(dynamic v) => v is String && int.tryParse(v) == null ? v : null;
+
 /// Safely parses a value to bool, handling bool, int (0/1), and String ("true"/"false").
 bool? _parseBool(dynamic value) {
   if (value == null) return null;
@@ -473,7 +478,7 @@ class FruitArea {
       fruitId = json["fruit"] is int
           ? json["fruit"]
           : int.tryParse(json["fruit"]?.toString() ?? "");
-      fruitName = json["fruit_name"] ?? json["fruit"]?.toString();
+      fruitName = json["fruit_name"] ?? refName(json["fruit"]);
     }
 
     // Обрабатываем поле variety
@@ -484,7 +489,7 @@ class FruitArea {
       varietyId = json["variety"] is int
           ? json["variety"]
           : int.tryParse(json["variety"]?.toString() ?? "");
-      varietyName = json["variety_name"] ?? json["variety"]?.toString();
+      varietyName = json["variety_name"] ?? refName(json["variety"]);
     }
 
     // Обрабатываем поле rootstock
@@ -495,7 +500,7 @@ class FruitArea {
       rootstockId = json["rootstock"] is int
           ? json["rootstock"]
           : int.tryParse(json["rootstock"]?.toString() ?? "");
-      rootstockName = json["rootstock_name"] ?? json["rootstock"]?.toString();
+      rootstockName = json["rootstock_name"] ?? refName(json["rootstock"]);
     }
 
     return FruitArea(

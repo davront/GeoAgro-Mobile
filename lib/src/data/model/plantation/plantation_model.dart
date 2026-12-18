@@ -4,9 +4,12 @@
 
 import 'dart:convert';
 
+import 'edit_plantation.dart' show refName;
+
 PlantationModel plantationModelFromJson(String str) => PlantationModel.fromJson(json.decode(str));
 
 String plantationModelToJson(PlantationModel data) => json.encode(data.toJson());
+
 
 class PlantationModel {
     int? id;
@@ -207,7 +210,7 @@ class FruitArea {
         fruitName = json["fruit"]["name"];
       } else {
         fruitId = json["fruit"] is int ? json["fruit"] : int.tryParse(json["fruit"]?.toString() ?? "");
-        fruitName = json["fruit_name"] ?? json["fruit"]?.toString();
+        fruitName = json["fruit_name"] ?? refName(json["fruit"]);
       }
 
       // Обрабатываем поле variety
@@ -216,7 +219,7 @@ class FruitArea {
         varietyName = json["variety"]["name"];
       } else {
         varietyId = json["variety"] is int ? json["variety"] : int.tryParse(json["variety"]?.toString() ?? "");
-        varietyName = json["variety_name"] ?? json["variety"]?.toString();
+        varietyName = json["variety_name"] ?? refName(json["variety"]);
       }
 
       // Обрабатываем поле rootstock
@@ -225,7 +228,7 @@ class FruitArea {
         rootstockName = json["rootstock"]["name"];
       } else {
         rootstockId = json["rootstock"] is int ? json["rootstock"] : int.tryParse(json["rootstock"]?.toString() ?? "");
-        rootstockName = json["rootstock_name"] ?? json["rootstock"]?.toString();
+        rootstockName = json["rootstock_name"] ?? refName(json["rootstock"]);
       }
 
       return FruitArea(
