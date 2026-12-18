@@ -3,9 +3,10 @@
 ## ✅ Реализовано
 
 Добавлена динамическая проверка минимального количества фотографий в зависимости от:
-- Типа плантации
 - Количества добавленных фруктов
 - Типа земли (орошаемая/неорошаемая)
+- Площади очиқ майдона (пустой площади)
+- Включённых тумблеров: томчилаб суғориш, шпалер, сув ҳавзаси
 
 ## 📐 Формула расчета
 
@@ -14,7 +15,13 @@
   1 (базовая для плантации)
   + количество_фруктов
   + (1 если ярокциз/lalmi, иначе 0)
+  + (1 если очиқ майдон > 0, иначе 0)
+  + (1 если включено томчилаб суғориш, иначе 0)
+  + (1 если включён шпалер, иначе 0)
+  + (1 если включён сув ҳавзаси, иначе 0)
 ```
+
+Примеры и таблица ниже — для случая, когда очиқ майдон = 0 и тумблеры выключены.
 
 ## 🎯 Примеры
 
@@ -61,6 +68,12 @@
 - Если `yerType == 1` (Лалми/неорошаемая) → +1 фото
 - Для других типов земли (Тоғолди, Адир, Сувли) → +0 фото
 
+### Фото очиқ майдона (+1 если > 0)
+- Если поле `emptyArea` больше 0 → +1 фото; 0 или пусто → +0
+
+### Фото томчилаб суғориш / шпалер / сув ҳавзаси (+1 за каждый)
+- `switchTomchi`, `switchTrellis`, `switchReservoir` — каждый включённый тумблер → +1 фото
+
 ## 🎨 Визуальные индикаторы
 
 ### Недостаточно фото ⚠️
@@ -89,14 +102,11 @@
 
 ## 🔍 Сообщение при валидации
 
-При попытке сохранить без достаточного количества фото:
+При попытке сохранить с пустым обязательным слотом называется первый
+незаполненный слот и счётчик заполненных обязательных слотов:
 
 ```
-Kamida 4 ta rasm yuklash kerak. Hozir: 2 ta.
-
-• Asosiy plantatsiya: 1 ta rasm
-• Mevalar (2 ta): 2 ta rasm
-• Lalmi (yaroqsiz) maydon: 1 ta rasm
+«Asosiy plantatsiya» rasmini yuklang (hozir: 2/4)
 ```
 
 ## 📝 Технические детали
@@ -109,47 +119,34 @@ Kamida 4 ta rasm yuklash kerak. Hozir: 2 ta.
 Рассчитывает минимальное количество фото.
 
 ```dart
-int calculateMinimumPhotosRequired() {
+int calculateMinimumPhotosRequired([WidgetRef? ref]) {
   int minPhotos = 1; // Base photo
   minPhotos += selectedDetails.length; // Fruits
   if (selectedYerType == 1) minPhotos += 1; // Lalmi
+  final emptyAreaValue = double.tryParse(_norm(emptyArea.text.trim())) ?? 0.0;
+  if (emptyAreaValue > 0) minPhotos += 1; // Ochiq maydon
+  if (ref != null) {
+    if (ref.read(switchTomchi)) minPhotos += 1; // Tomchilab sug'orish
+    if (ref.read(switchTrellis)) minPhotos += 1; // Shpaller
+    if (ref.read(switchReservoir)) minPhotos += 1; // Suv havzasi
+  }
   return minPhotos;
 }
 ```
 
-#### `getPhotoRequirementDetails()`
-Возвращает детальное описание требований.
+#### `requiredPhotoCount(ref)` / `firstMissingPhotoSlot(ref)`
+Обязательные слоты — индексы `0..min-1` в `_imageFiles`. `requiredPhotoCount`
+считает заполненные из них (дополнительные фото «Qöşimça rasm» не
+засчитываются), `firstMissingPhotoSlot` возвращает первый пустой или `null`.
+
+### Валидация в `validateFields(ref)`
 
 ```dart
-String getPhotoRequirementDetails() {
-  final details = <String>[];
-  details.add("• Asosiy plantatsiya: 1 ta rasm");
-  if (selectedDetails.isNotEmpty) {
-    details.add("• Mevalar (${selectedDetails.length} ta): ${selectedDetails.length} ta rasm");
-  }
-  if (selectedYerType == 1) {
-    details.add("• Lalmi (yaroqsiz) maydon: 1 ta rasm");
-  }
-  return details.join('\n');
-}
-```
-
-### Обновленная валидация в `validateFields()`
-
-**Было:**
-```dart
-if (uploadedImagesCount < 2) {
-  return 'Rasm yuklash majburiy, kamida 2 ta rasm yuklang';
-}
-```
-
-**Стало:**
-```dart
-final minPhotosRequired = calculateMinimumPhotosRequired();
-final uploadedImagesCount = _imageFiles.values.where((file) => file != null).length;
-
-if (uploadedImagesCount < minPhotosRequired) {
-  return 'Kamida $minPhotosRequired ta rasm yuklash kerak. Hozir: $uploadedImagesCount ta.\n${getPhotoRequirementDetails()}';
+// Заполнен каждый обязательный слот, а не только их число.
+if (firstMissingPhotoSlot(ref) case final slot?) {
+  final min = calculateMinimumPhotosRequired(ref);
+  _fail('photos',
+      '«${getPhotoDescription(slot, ref)}» rasmini yuklang (hozir: ${requiredPhotoCount(ref)}/$min)');
 }
 ```
 
