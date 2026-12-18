@@ -23,6 +23,7 @@ import '../view/widget/edit_fruit_bottom_shit.dart';
 import '../../../core/setting/setup.dart';
 import '../../../../design_system/components/banners.dart';
 import '../../../../localization/app_strings.dart';
+import '../../../data/model/response/api_response.dart';
 import '../../../data/model/fruits/fruit_model.dart';
 import '../../../data/model/fruits/fruit_rootstocks_model.dart';
 import '../../../data/model/fruits/fruit_verity_modell.dart';
@@ -1614,8 +1615,15 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         return await _enqueueEdit(ref, id, body, userLoc);
       }
 
-      final response =
-          await _appRepositoryImpl.editPlantation(id: id, body: body);
+      final ApiResponse response;
+      try {
+        response = await _appRepositoryImpl.editPlantation(id: id, body: body);
+      } catch (e) {
+        // Обрыв сети посреди PATCH репозиторий бросает исключением — не
+        // теряем body, ставим в очередь.
+        if (isNetworkError(e)) return await _enqueueEdit(ref, id, body, userLoc);
+        rethrow;
+      }
       final code = response.statusCode;
       if (code == 200 || code == 201) return true;
       if (code == 401 || code == 403) {
@@ -1625,11 +1633,6 @@ class EditVM extends ChangeNotifier with SubAreaForm {
         return false;
       }
       if (code >= 500) {
-        // Обрыв сети посреди PATCH репозиторий тоже отдаёт как 500 —
-        // тогда не теряем body, а ставим в очередь.
-        if (!await NetworkUtils.hasInternetConnection()) {
-          return await _enqueueEdit(ref, id, body, userLoc);
-        }
         errorMessage = "Serverda xatolik yuz berdi. Keyinroq qayta urinib "
             "köring";
         return false;

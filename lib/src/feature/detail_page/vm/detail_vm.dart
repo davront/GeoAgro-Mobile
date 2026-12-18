@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
 import 'package:l/l.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../data/model/plantation/new_plantation_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
@@ -26,7 +27,7 @@ import '../../../core/utils/date_utils.dart'
     show plantedDateForApi, plantedDateFromApi;
 import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/area_format.dart';
-import '../../../core/utils/network_error_utils.dart';
+import '../../../core/queue/upload_queue_service.dart';
 import '../../../core/utils/network_utils.dart';
 import '../../../core/utils/sanitization_utils.dart';
 import '../../../core/utils/utils.dart';
@@ -988,6 +989,9 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
       if (resolutionFilePath != null) 'resolution_file': resolutionFilePath!,
     };
 
+    // Один ключ идемпотентности на отправку формы: и для онлайн-запроса,
+    // и как id записи очереди, если отправка уйдёт в офлайн.
+    final submitId = const Uuid().v4();
     try {
       // Нет сети — не пытаемся отправить, сразу кладём в офлайн-очередь.
       // GPS/antifraud-проверка уже прошла раньше, на этапе рисования
@@ -996,13 +1000,14 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
       final isOnline = await NetworkUtils.hasInternetConnection();
       if (!isOnline) {
         return await _enqueueAndReportOffline(
-            ref, jsonData, images, namedFiles);
+            ref, submitId, jsonData, images, namedFiles);
       }
 
       final response = await _appRepositoryImpl.postCreatePlantationWithImages(
           body: jsonData,
           image: images,
-          namedFiles: namedFiles.isEmpty ? null : namedFiles);
+          namedFiles: namedFiles.isEmpty ? null : namedFiles,
+          idempotencyKey: submitId);
       if (response.statusCode == 200 || response.statusCode == 201) {
         // ID созданной плантации нужен и для user_location, и для комментария
         dynamic responseData = response.data;
@@ -1115,12 +1120,15 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
         return false;
       }
     } catch (e) {
-      // Обрыв сети посреди запроса — тоже кладём в очередь, не теряем
-      // уже заполненную форму и фото.
-      if (isNetworkError(e)) {
+      // В очередь — только если запрос точно не дошёл (соединение не
+      // установлено): создание не идемпотентно, а Idempotency-Key бэкенд
+      // пока не учитывает. Таймаут ответа и обрыв посреди запроса — сервер
+      // мог уже создать плантацию, очередь дала бы дубль: показываем
+      // ошибку, решает пользователь.
+      if (UploadQueueService.isNetworkError(e)) {
         try {
           return await _enqueueAndReportOffline(
-              ref, jsonData, images, namedFiles);
+              ref, submitId, jsonData, images, namedFiles);
         } catch (enqueueError) {
           p.log("Failed to enqueue after network error: $enqueueError");
         }
@@ -1140,6 +1148,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
   /// во время запроса) веток — оба ведут к одному и тому же результату.
   Future<bool> _enqueueAndReportOffline(
     WidgetRef ref,
+    String submitId,
     Map<String, dynamic> jsonData,
     List<String> images,
     Map<String, String> namedFiles,
@@ -1148,6 +1157,7 @@ class DetailVM extends ChangeNotifier with SubAreaForm {
     // терялись при офлайн-создании.
     final rawComment = commentsController.text.trim();
     await ref.read(uploadQueueServiceProvider).enqueueCreate(
+          id: submitId,
           farmerId: farmerId,
           requestBody: jsonData,
           userLocation: userLocation,
