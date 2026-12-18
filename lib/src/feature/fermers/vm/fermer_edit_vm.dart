@@ -96,6 +96,25 @@ class FermerEditVm extends ChangeNotifier with FarmerFormVm {
 
   String _sanitizeInput(String input) => SanitizationUtils.sanitizeInput(input);
 
+  /// Поля, изменённые с момента загрузки, в формате бэка.
+  /// inn/district/email не отправляются никогда.
+  Map<String, dynamic> _changedFields() {
+    bool changed(TextEditingController c) =>
+        c.text != _initial[_editable.indexOf(c)];
+    return {
+      if (changed(name)) "name": _sanitizeInput(name.text),
+      if (changed(founderName))
+        "founder_name": _sanitizeInput(founderName.text),
+      if (changed(directorName))
+        "director_name": _sanitizeInput(directorName.text),
+      if (changed(phoneNumber))
+        "phone_number": NetworkUtils.stripCountryCode(phoneNumber.text),
+      if (changed(address)) "address": _sanitizeInput(address.text),
+      if (changed(establishedYear))
+        "established_year": int.parse(establishedYear.text.trim()),
+    };
+  }
+
   /// Пере-запрашивает orginfo.uz по уже известному (read-only) ИНН.
   Future<void> refetchOrgInfo() => lookupOrgInfo();
 
@@ -105,29 +124,10 @@ class FermerEditVm extends ChangeNotifier with FarmerFormVm {
     notifyListeners();
 
     try {
-      // Свежий фетч прямо перед сохранением — не переиспользуем данные с
-      // открытия страницы, чтобы не перетереть чужие правки, сделанные
-      // пока эта страница была открыта.
-      AppRepositoryImpl.lastErrorMessage = null;
-      final farmerData = await _appRepositoryImpl.getFarmerById(farmerId);
-      if (disposed) return false;
-      if (farmerData == null) {
-        errorMessage = AppRepositoryImpl.lastErrorMessage ??
-            "Fermer maʼlumotlari topilmadi";
-        return false;
-      }
-
-      final model = FarmerModel.fromJson(jsonDecode(farmerData));
-      final updateData = model.toJson();
-
-      updateData["name"] = _sanitizeInput(name.text);
-      updateData["founder_name"] = _sanitizeInput(founderName.text);
-      updateData["director_name"] = _sanitizeInput(directorName.text);
-      updateData["phone_number"] =
-          NetworkUtils.stripCountryCode(phoneNumber.text);
-      updateData["address"] = _sanitizeInput(address.text);
-      updateData["established_year"] = int.parse(establishedYear.text.trim());
-      // inn/district/id/email/created_by остаются как пришли со свежего фетча
+      // PATCH только изменённых полей: правки, сделанные в вебе, пока
+      // страница была открыта, в остальных полях не перетираются.
+      final updateData = _changedFields();
+      if (updateData.isEmpty) return true;
 
       final response = await _appRepositoryImpl.updateFarmer(
         id: farmerId,

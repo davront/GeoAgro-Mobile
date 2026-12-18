@@ -331,12 +331,22 @@ class AppRepositoryImpl implements AppRepo {
   Future<ApiResponse> updateFarmer(
       {required int id, required Map<String, dynamic> data}) async {
     try {
+      // PATCH: [data] — только изменённые поля (бэк принимает частичную правку).
       final response =
-          await ApiService.putWithResponse(ApiConst.apiUpdateFarmer(id), data);
-      debugPrint("UpdateFarmer: Response status: ${response.statusCode}");
-      return response;
+          await ApiService.patch(ApiConst.apiUpdateFarmer(id), data);
+      debugPrint("UpdateFarmer: Response status: ${response?.statusCode}");
+      return ApiResponse(
+        statusCode: response?.statusCode ?? 500,
+        data: response?.data,
+      );
     } catch (e) {
       debugPrint("UpdateFarmer: Error: $e");
+      if (e is DioException && e.response != null) {
+        return ApiResponse(
+          statusCode: e.response!.statusCode ?? 500,
+          data: e.response!.data,
+        );
+      }
       return ApiResponse(
         statusCode: 500,
         data: {"message": DioErrorUtils.messageFromAny(e)},

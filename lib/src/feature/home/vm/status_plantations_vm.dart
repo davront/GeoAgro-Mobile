@@ -67,8 +67,9 @@ class StatusPlantationsVm extends ChangeNotifier {
       final query = {
         ...ApiParams.plantationsListParams(
             status: status, page: page, search: _searchQuery),
-        // Порядок задаёт сервер: сортировка на клиенте после догрузки
-        // перемешивала бы уже показанные строки.
+        // Порядок задаёт сервер: новые первыми (-created_at), и с поиском тоже
+        // (проверено 18.12.2026). `ordering` сервер пока не читает — параметр
+        // заработает, когда бэк включит OrderingFilter.
         if (newestFirst) "ordering": "-created_at",
       };
       final data = await ApiService.get(ApiConst.apiPlantations, query);
@@ -81,10 +82,7 @@ class StatusPlantationsVm extends ChangeNotifier {
       } else {
         final model = PlantationsListModel.fromJson(jsonDecode(data));
         if (!isLoadMore) list.clear();
-        // Сортируем только новую страницу: уже показанные строки не прыгают.
-        final results = [...?model.results];
-        if (newestFirst) results.sort(_byCreatedDesc);
-        list.addAll(results);
+        list.addAll([...?model.results]);
         _page = page + 1;
         canLoadNext = model.next != null;
       }
@@ -108,15 +106,6 @@ class StatusPlantationsVm extends ChangeNotifier {
     } else {
       errorMessage = message;
     }
-  }
-
-  static int _byCreatedDesc(Result a, Result b) {
-    final dateA = DateTime.tryParse(a.createdAt ?? '');
-    final dateB = DateTime.tryParse(b.createdAt ?? '');
-    if (dateA == null && dateB == null) return 0;
-    if (dateA == null) return 1;
-    if (dateB == null) return -1;
-    return dateB.compareTo(dateA);
   }
 
   void _notify() {
