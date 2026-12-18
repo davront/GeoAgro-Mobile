@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:agro_employee_public/src/core/utils/validation_utils.dart';
 import 'form_style.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,6 +74,10 @@ class _AddSubsidiyaBottomShitState
                     errorText: detailVm.errorFor('sub_contract'),
                     maxLength: 50,
                     textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                          ValidationUtils.nameCharsetFormatter)
+                    ],
                   ),
                   CustomTextFieldWithLabel(
                     key: _k('sub_amount'),

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:agro_employee_public/src/core/utils/validation_utils.dart';
+import 'package:flutter/services.dart';
 
 import 'package:agro_employee_public/design_system/tokens/colors.dart'
     as design_colors;
@@ -72,6 +74,10 @@ class _DeleteConfirmationDialogState extends State<DeleteConfirmationDialog> {
                 minLines: 2,
                 autofocus: true,
                 maxLength: 500,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(
+                      ValidationUtils.commentCharsetFormatter),
+                ],
                 textCapitalization: TextCapitalization.sentences,
                 style:
                     AppTypography.input(context).copyWith(color: c.textPrimary),
