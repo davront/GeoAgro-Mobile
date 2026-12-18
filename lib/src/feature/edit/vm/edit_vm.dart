@@ -405,6 +405,16 @@ class EditVM extends ChangeNotifier
   final List<({File file, int? replaces})> _newPhotos = [];
   int get newPhotoCount => _newPhotos.length;
 
+  /// Лимит фото плантации с бэка; null — не ограничиваем.
+  int? imagesLimit;
+
+  /// После «Saqlaş» фото станет: видимые серверные + новые (замены тоже —
+  /// заменяемые уже не видны). Новое сверх лимита бэк не примет.
+  bool get canAddPhoto {
+    final limit = imagesLimit;
+    return limit == null || images.length + _newPhotos.length < limit;
+  }
+
   /// Фото добавлены или помечены на удаление, но не сохранены.
   bool get hasUnsavedPhotos =>
       _newPhotos.isNotEmpty || _imagesToDelete.isNotEmpty;
@@ -1692,6 +1702,11 @@ class EditVM extends ChangeNotifier
       final photos = await syncPhotos(
         deletes: List.of(_imagesToDelete),
         uploads: [for (final p in _newPhotos) (p.file.path, p.replaces)],
+        limit: imagesLimit,
+        // На сервере сейчас: видимые + помеченные на удаление + заменяемые.
+        serverCount: images.length +
+            _imagesToDelete.length +
+            _newPhotos.where((p) => p.replaces != null).length,
         upload: (path) async {
           final resp = await _appRepositoryImpl.postPlantationImage(
               id: id, filePath: path);
@@ -1778,6 +1793,13 @@ class EditVM extends ChangeNotifier
       {int? replaceIndex}) async {
     await loadUserInfo();
     if (!context.mounted) return;
+    final limit = imagesLimit;
+    if (replaceIndex == null && !canAddPhoto && limit != null) {
+      AppSnackBar.warning(context,
+          message: "Köpi bilan $limit ta rasm. Ortiqçasini öçiring yoki "
+              "almaştiring");
+      return;
+    }
 
     // Галерея — только для специальных пользователей; остальным сразу камера.
     final ImageSource? source = await chooseImageSource(context,
@@ -1858,16 +1880,43 @@ class EditVM extends ChangeNotifier
     required Future<bool> Function(String path) upload,
     required Future<bool> Function(int imageId) delete,
     void Function(int index)? onUploading,
+    int? limit,
+    int serverCount = 0,
   }) async {
     var failedUploads = 0, lost = 0, failedDeletes = 0;
+    var onServer = serverCount;
     for (final imageId in deletes) {
-      if (!await delete(imageId)) failedDeletes++;
+      if (await delete(imageId)) {
+        onServer--;
+      } else {
+        failedDeletes++;
+      }
     }
     for (var k = 0; k < uploads.length; k++) {
       final (path, replaces) = uploads[k];
       onUploading?.call(k);
+      // На лимите замене нет места, пока старое на сервере: сначала удаляем.
+      if (replaces != null && limit != null && onServer >= limit) {
+        if (!await delete(replaces)) {
+          failedDeletes++;
+          failedUploads++;
+          continue;
+        }
+        if (!await upload(path)) {
+          onServer--;
+          lost++;
+        }
+        continue;
+      }
       if (await upload(path)) {
-        if (replaces != null && !await delete(replaces)) failedDeletes++;
+        onServer++;
+        if (replaces != null) {
+          if (await delete(replaces)) {
+            onServer--;
+          } else {
+            failedDeletes++;
+          }
+        }
         continue;
       }
       if (replaces == null) {
@@ -2532,6 +2581,7 @@ class EditVM extends ChangeNotifier
   @visibleForTesting
   void applyImages(EditPlantationModel model, Object? decoded) {
     images = model.images ?? images;
+    imagesLimit = model.imagesLimit;
     final imgs = decoded is Map<String, dynamic> ? decoded['images'] : null;
     if (imgs is List) {
       imageIds = [

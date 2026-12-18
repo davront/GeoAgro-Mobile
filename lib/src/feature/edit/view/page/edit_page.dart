@@ -839,11 +839,15 @@ class _EditPageState extends ConsumerState<EditPage>
                     builder: (context, ref, child) {
                       final required = edit.calculateMinimumPhotosRequired(ref);
                       final base = required > 4 ? required : 4;
-                      // Серверные, потом ещё не отправленные; за ними всегда
-                      // один пустой слот — потолка в 4 фото нет.
+                      // Серверные, потом ещё не отправленные; за ними пустой
+                      // слот, пока не упёрлись в лимит фото с бэка.
                       final filled =
                           edit.existingImages.length + edit.newPhotoCount;
-                      final itemCount = filled + 1 > base ? filled + 1 : base;
+                      final wanted = filled + 1 > base ? filled + 1 : base;
+                      final limit = edit.imagesLimit;
+                      final itemCount = limit == null || wanted <= limit
+                          ? wanted
+                          : (filled > limit ? filled : limit);
                       return EditImageUploadListWidget(
                         existingImages: edit.existingImages,
                         showImagePicker: edit.showImagePicker,

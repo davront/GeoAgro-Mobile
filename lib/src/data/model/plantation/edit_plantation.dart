@@ -33,6 +33,9 @@ class EditPlantationModel {
   double? totalArea;
   double? irrigationArea;
   double? chegaraArea; // Граничная площадь (Chegara maydon)
+
+  /// Сколько фото можно у плантации (бэк, `images_limit`); null — не прислал.
+  int? imagesLimit;
   double? fertilityScore;
   int? landType;
   bool? isFertile;
@@ -78,6 +81,7 @@ class EditPlantationModel {
     this.totalArea,
     this.irrigationArea,
     this.chegaraArea,
+    this.imagesLimit,
     this.fertilityScore,
     this.landType,
     this.isFertile,
@@ -211,6 +215,7 @@ class EditPlantationModel {
         totalArea: json["total_area"]?.toDouble(),
         irrigationArea: json["irrigation_area"]?.toDouble(),
         chegaraArea: json["chegara_area"]?.toDouble(),
+        imagesLimit: (json["images_limit"] as num?)?.toInt(),
         fertilityScore: json["fertility_score"]?.toDouble(),
         landType: json["land_type"],
         isFertile: json["is_fertile"],
