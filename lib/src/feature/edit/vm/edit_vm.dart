@@ -32,7 +32,8 @@ import '../../../data/model/response/api_response.dart';
 import '../../../data/model/fruits/fruit_model.dart';
 import '../../../data/model/fruits/fruit_rootstocks_model.dart';
 import '../../../data/model/fruits/fruit_verity_modell.dart';
-import '../../../core/utils/date_utils.dart' show plantedDateForApi;
+import '../../../core/utils/date_utils.dart'
+    show plantedDateForApi;
 import '../../../core/utils/geo_utils.dart';
 import '../../../core/utils/plantation_location_guard.dart';
 import '../../../core/utils/thousands_separator_input_formatter.dart';
@@ -394,7 +395,6 @@ class EditVM extends ChangeNotifier
   // быстром двойном тапе на кнопку выбора фото, необрабатываемо через
   // обычный try/catch вокруг await (всплывает как fatal).
   bool _isPickerActive = false;
-
   /// Новые фото: до «Saqlaş» только на телефоне, в слотах после серверных.
   /// ponytail: временные файлы image_picker, черновик их не хранит —
   /// убитое приложение фото теряет; копировать в UploadQueueStore, если
@@ -866,9 +866,8 @@ class EditVM extends ChangeNotifier
         restoreTypeSelections(
           plantationType: planted,
           bogType: planted == 1 ? choice : selectedBogType,
-          bogSubtype: planted == 1
-              ? plantationModel.types?.subtype
-              : selectedBogSubtype,
+          bogSubtype:
+              planted == 1 ? plantationModel.types?.subtype : selectedBogSubtype,
           uzumType: planted == 2 ? choice : selectedUzumType,
           issiqxonaType: planted == 3 ? choice : selectedIssiqxonaType,
         );
@@ -1536,8 +1535,7 @@ class EditVM extends ChangeNotifier
       } catch (e) {
         // Обрыв сети посреди PATCH репозиторий бросает исключением — не
         // теряем body, ставим в очередь.
-        if (isNetworkError(e))
-          return await _enqueueEdit(ref, id, body, userLoc);
+        if (isNetworkError(e)) return await _enqueueEdit(ref, id, body, userLoc);
         rethrow;
       }
       final code = response.statusCode;

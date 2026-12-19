@@ -110,8 +110,7 @@ class _DevicesVm extends ChangeNotifier {
       AppRepositoryImpl.lastErrorMessage = null;
       final raw = await _repo.getDeviceTokens();
       if (raw == null) {
-        errorMessage =
-            AppRepositoryImpl.lastErrorMessage ?? "Server bilan boğliq xatolik";
+        errorMessage = AppRepositoryImpl.lastErrorMessage ?? "Server bilan boğliq xatolik";
       } else {
         final decoded = jsonDecode(raw);
         final list = decoded is Map<String, dynamic>
@@ -391,8 +390,7 @@ class DevicesPage extends ConsumerWidget {
         } else {
           HapticFeedback.heavyImpact();
           AppSnackBar.error(context,
-              message:
-                  AppRepositoryImpl.lastErrorMessage ?? "Xatolik yuz berdi");
+              message: AppRepositoryImpl.lastErrorMessage ?? "Xatolik yuz berdi");
         }
       }
     }

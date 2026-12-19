@@ -60,8 +60,7 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
     AppRepositoryImpl.lastErrorMessage = null;
     final ok = await action();
     if (!ok && mounted) {
-      AppSnackBar.error(context,
-          message: AppRepositoryImpl.lastErrorMessage ?? _actionError);
+      AppSnackBar.error(context, message: AppRepositoryImpl.lastErrorMessage ?? _actionError);
     }
   }
 
@@ -75,8 +74,7 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
       if (!await vm.delete(item.id)) {
         vm.restore(item, index);
         if (mounted) {
-          AppSnackBar.error(context,
-              message: AppRepositoryImpl.lastErrorMessage ?? _actionError);
+          AppSnackBar.error(context, message: AppRepositoryImpl.lastErrorMessage ?? _actionError);
         }
       }
     }
