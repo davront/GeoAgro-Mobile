@@ -95,9 +95,10 @@ class _PlantationViewVm extends ChangeNotifier {
       errorMessage = null;
       notifyListeners();
 
+      AppRepositoryImpl.lastErrorMessage = null;
       final data = await _repo.getPlantationDetail(id: plantationId);
       if (data == null) {
-        errorMessage =
+        errorMessage = AppRepositoryImpl.lastErrorMessage ??
             "Maʼlumotlarni yuklab bölmadi. Internetni tekşirib, qayta urinib köring";
       } else {
         plantation = editPlantationModelFromJson(data);

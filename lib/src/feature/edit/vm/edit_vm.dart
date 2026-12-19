@@ -1541,9 +1541,11 @@ class EditVM extends ChangeNotifier
       final code = response.statusCode;
       if (code == 200 || code == 201) return true;
       if (code == 401 || code == 403) {
+        // 403 — причина от бэка (модерация, чужой район…), если есть.
         errorMessage = code == 401
             ? "Sessiya tugadi. Qayta kiring"
-            : "Sizga ruxsat berilmagan";
+            : ApiErrorParser.generalMessage(response.data) ??
+                "Sizga ruxsat berilmagan";
         return false;
       }
       if (code >= 500) {
