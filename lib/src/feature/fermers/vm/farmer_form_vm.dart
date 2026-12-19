@@ -281,9 +281,14 @@ mixin FarmerFormVm on ChangeNotifier {
       }
       notifyListeners();
       if (any) return "Iltimos, belgilangan maydonlarni tekşiring";
-      // Тело общей ошибки не показываем: там может быть сырой текст
-      // исключения.
-      return "Yuborilgan maʼlumot notöğri. Maydonlarni tekşiring";
+      // Ошибку валидации бэка (дубль INN приходит в non_field_errors)
+      // показываем как есть. detail и plain text — нет: там может быть
+      // сырой текст исключения.
+      final general = data is String
+          ? null
+          : ApiErrorParser.generalMessage(data,
+              order: const ['non_field_errors', '__all__']);
+      return general ?? "Yuborilgan maʼlumot notöğri. Maydonlarni tekşiring";
     }
     // Нет сети: ApiService сам кладёт {message: «Internet…»} — он
     // человекочитаемый.

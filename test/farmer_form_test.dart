@@ -122,6 +122,14 @@ void main() {
       expect(f.firstInvalid, f.inn);
     });
 
+    test('non-field 400 from backend is shown as is', () {
+      expect(
+          f.serverError(ApiResponse(statusCode: 400, data: {
+            'non_field_errors': ['Фермер с таким ИНН уже существует.'],
+          })),
+          'Фермер с таким ИНН уже существует.');
+    });
+
     test('offline message is shown, raw 400 body is not', () {
       expect(
           f.serverError(ApiResponse(
