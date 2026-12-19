@@ -107,9 +107,11 @@ class _DevicesVm extends ChangeNotifier {
     }
 
     try {
+      AppRepositoryImpl.lastErrorMessage = null;
       final raw = await _repo.getDeviceTokens();
       if (raw == null) {
-        errorMessage = "Server bilan boğliq xatolik";
+        errorMessage =
+            AppRepositoryImpl.lastErrorMessage ?? "Server bilan boğliq xatolik";
       } else {
         final decoded = jsonDecode(raw);
         final list = decoded is Map<String, dynamic>
@@ -134,6 +136,7 @@ class _DevicesVm extends ChangeNotifier {
     _revoking.add(token);
     _notify();
     try {
+      AppRepositoryImpl.lastErrorMessage = null;
       final res = await _repo.removeDeviceToken(token: token);
       if (res != null) {
         devices.removeWhere((d) => d.token == token);
@@ -387,7 +390,9 @@ class DevicesPage extends ConsumerWidget {
           AppSnackBar.success(context, message: "Qurilma öçirildi");
         } else {
           HapticFeedback.heavyImpact();
-          AppSnackBar.error(context, message: "Xatolik yuz berdi");
+          AppSnackBar.error(context,
+              message:
+                  AppRepositoryImpl.lastErrorMessage ?? "Xatolik yuz berdi");
         }
       }
     }

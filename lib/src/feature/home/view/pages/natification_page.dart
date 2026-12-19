@@ -57,8 +57,12 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
   }
 
   Future<void> _run(Future<bool> Function() action) async {
+    AppRepositoryImpl.lastErrorMessage = null;
     final ok = await action();
-    if (!ok && mounted) AppSnackBar.error(context, message: _actionError);
+    if (!ok && mounted) {
+      AppSnackBar.error(context,
+          message: AppRepositoryImpl.lastErrorMessage ?? _actionError);
+    }
   }
 
   /// Убираем сразу, на сервер уходит, только если не нажали «Bekor qilish».
@@ -67,9 +71,13 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
     final index = vm.removeLocal(item);
     if (index == -1) return;
     Future<void> commit() async {
+      AppRepositoryImpl.lastErrorMessage = null;
       if (!await vm.delete(item.id)) {
         vm.restore(item, index);
-        if (mounted) AppSnackBar.error(context, message: _actionError);
+        if (mounted) {
+          AppSnackBar.error(context,
+              message: AppRepositoryImpl.lastErrorMessage ?? _actionError);
+        }
       }
     }
 

@@ -221,6 +221,7 @@ class PlantationMapViewVm extends ChangeNotifier {
     isLoading = true;
     errorMessage = null;
     _requestFailed = false;
+    AppRepositoryImpl.lastErrorMessage = null;
     _safeNotifyListeners();
 
     try {
@@ -232,7 +233,8 @@ class PlantationMapViewVm extends ChangeNotifier {
         if (currentPlantation == null) {
           // null от репозитория — запрос упал (сеть/сервер), а не «нет данных».
           errorMessage = _requestFailed
-              ? "Xaritani yuklab bölmadi. Internetni tekşiring"
+              ? AppRepositoryImpl.lastErrorMessage ??
+                  "Xaritani yuklab bölmadi. Internetni tekşiring"
               : "Maʼlumotlar topilmadi";
         }
       }
