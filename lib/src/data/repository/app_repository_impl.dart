@@ -35,6 +35,19 @@ class AppRepositoryImpl implements AppRepo {
 
   static void _clearError() => lastErrorMessage = null;
 
+  /// `detail` ответа, если бэк написал его для людей. Стандартные английские
+  /// тексты DRF («No Farmer matches the given query.» и т.п.) — null.
+  static String? _serverDetail(dynamic data) {
+    final d = data is Map ? data['detail'] : null;
+    if (d is! String || d.trim().isEmpty) return null;
+    if (d.contains('matches the given query') ||
+        d.startsWith('Not found') ||
+        d.startsWith('You do not have permission')) {
+      return null;
+    }
+    return d.trim();
+  }
+
   /// Login method
   @override
   Future<ApiResponse> login(
@@ -515,12 +528,23 @@ class AppRepositoryImpl implements AppRepo {
     return null;
   }
 
+  /// Последний [getFarmerById] вернул 403/404: фермер чужого района —
+  /// поиск по ИНН его находит, но открыть и править его нельзя.
+  static bool lastFarmerNoAccess = false;
+
   @override
   Future<String?> getFarmerById(int farmerId) async {
+    lastFarmerNoAccess = false;
     try {
-      final data = await ApiService.get(
-          "${ApiConst.apiFermers}$farmerId/", ApiParams.emptyParams());
-      return data;
+      final response = await (await ApiService.initDio())
+          .get<dynamic>("${ApiConst.apiFermers}$farmerId/");
+      final code = response.statusCode ?? 0;
+      if (code == 200) return jsonEncode(response.data);
+      if (code == 403 || code == 404) {
+        lastFarmerNoAccess = true;
+        lastErrorMessage = _serverDetail(response.data);
+      }
+      return null;
     } on DioException catch (e) {
       debugPrint("Server error: ${e.response?.data ?? e.message}");
       _recordError(e);

@@ -130,6 +130,8 @@ class AppStrings {
   static const String nearbyTitle = "Yaqin plantatsiyalar";
   static const String nearbyNewArea = "Yangi maydon";
   static const String nearbyPickFarmer = "Fermerni tanlang";
+  static const String farmerEditNoAccess =
+      "Bu fermerni tahrirlaşga ruxsatingiz yöq";
   static const String nearbySearchHint = "ID, F.I.O., INN, kontur...";
   static const String nearbyMap = "Xarita";
   static const String nearbyList = "Röyxat";
