@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/widgets/error_state_widget.dart';
@@ -20,6 +19,7 @@ import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/localization/app_strings.dart';
 import '../widgets/home_ui.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final notificationsVM = ChangeNotifierProvider<NotificationsVm>((ref) {
   return NotificationsVm(AppRepositoryImpl());
@@ -177,9 +177,10 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
                       _run(() => ref.read(notificationsVM).markAsRead(item.id)),
                   onDelete: () => _delete(item),
                   onOpenPlantation: item.hasDeepLink
-                      ? () => context.push(
-                            "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                            extra: item.plantationId,
+                      ? () => pushPlantation<void>(
+                            context,
+                            AppRouteNames.plantationView,
+                            item.plantationId!,
                           )
                       : null,
                 ),

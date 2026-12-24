@@ -99,6 +99,9 @@ class ApiErrorParser {
       'Not found',
       'You do not have permission',
       'Authentication credentials were not provided',
+      // simplejwt — про токен, не для людей.
+      'Given token not valid',
+      'Token is invalid or expired',
       'Method "',
     ];
     if (drfDefaults.any(m.contains)) return null;

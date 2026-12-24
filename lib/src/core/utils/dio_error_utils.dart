@@ -53,6 +53,8 @@ class DioErrorUtils {
     // Тело 5xx («Internal Server Error», трейс, внутренний detail) —
     // не для экрана.
     if (code != null && code >= 500) return "Serverda xatolik yuz berdi.";
+    // Тело 401 — английские тексты simplejwt про токен.
+    if (code == 401) return "Avtorizatsiya muddati tugadi.";
 
     final fromBody = _fromResponseBody(e.response?.data);
     if (fromBody != null && fromBody.isNotEmpty) return fromBody;

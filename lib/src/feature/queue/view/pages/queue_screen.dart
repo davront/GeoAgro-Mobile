@@ -3,7 +3,6 @@ import '../../../../core/widgets/empty_state_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../../design_system/components/banners.dart';
@@ -18,6 +17,7 @@ import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../data/model/queue/queue_item_model.dart';
 import '../../../home/view/widgets/home_ui.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 class QueueScreen extends ConsumerStatefulWidget {
   const QueueScreen({super.key});
@@ -69,9 +69,10 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                       onDelete: () => _confirmDelete(context, queue, item),
                       onOpen: item.status == QueueItemStatus.done &&
                               item.plantationId != null
-                          ? () => context.push(
-                                "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                                extra: item.plantationId,
+                          ? () => pushPlantation<void>(
+                                context,
+                                AppRouteNames.plantationView,
+                                item.plantationId!,
                               )
                           : null,
                     ),

@@ -391,6 +391,15 @@ void main() {
       expect(ApiErrorParser.forPeople({'detail': 'Not found.'}), isNull);
       expect(ApiErrorParser.forPeople({'detail': 'You do not have permission to perform this action.'}), isNull);
     });
+    test('тексты simplejwt про токен — null', () {
+      for (final d in [
+        'Given token not valid for any token type',
+        'Token is invalid or expired',
+        'Authentication credentials were not provided.',
+      ]) {
+        expect(ApiErrorParser.forPeople({'detail': d}), isNull, reason: d);
+      }
+    });
     test('пусто / не map — null', () {
       expect(ApiErrorParser.forPeople(null), isNull);
       expect(ApiErrorParser.forPeople({'detail': '  '}), isNull);

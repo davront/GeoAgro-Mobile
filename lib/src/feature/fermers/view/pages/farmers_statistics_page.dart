@@ -26,6 +26,8 @@ import '../../../../core/utils/date_utils.dart' as app_date;
 import '../../../../core/utils/network_utils.dart';
 import '../../../../core/tools/uzbek_phone_formatter.dart';
 import '../widgets/farmer_ui.dart';
+import '../../../../core/utils/check_before_open.dart';
+import '../../../../data/repository/app_repository_impl.dart';
 
 final farmersStatisticsVM =
     ChangeNotifierProvider.autoDispose<FarmersStatisticsVm>((ref) {
@@ -469,15 +471,17 @@ class _SearchResultsList extends StatelessWidget {
 
 void _openFarmerPlantations(
     BuildContext context, int? id, int? inn, String? name) {
-  context.push(Uri(
+  if (id == null) return;
+  // Проверяем самого фермера: список плантаций чужого отдаёт пустые 200.
+  pushIfLoaded<void>(context, Uri(
     path: "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}",
     queryParameters: {
-      'id': '${id ?? 0}',
+      'id': '$id',
       // Только настоящий INN — не ID под его видом.
       if (inn != null) 'inn': '$inn',
       'name': name ?? 'Fermer',
     },
-  ).toString());
+  ).toString(), () => AppRepositoryImpl().getFarmerById(id));
 }
 
 class _SearchResultCard extends StatelessWidget {

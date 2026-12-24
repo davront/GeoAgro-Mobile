@@ -109,9 +109,12 @@ class ApiService {
   /// Последний неуспешный [get] / [delete] (null после успеха).
   static ApiFailure? lastFailure;
 
-  /// 5xx — текст не показываем: там бывают сырые исключения сервера.
+  /// 5xx — текст не показываем: там бывают сырые исключения сервера;
+  /// 401 — тоже: это тексты simplejwt про токен, сессией занимается
+  /// TokenInterceptor.
   static ApiFailure _failure(int status, dynamic data) => ApiFailure(
-      status, status >= 500 ? null : ApiErrorParser.forPeople(data));
+      status,
+      status >= 500 || status == 401 ? null : ApiErrorParser.forPeople(data));
 
   static Future<String?> get(String api, Map<String, dynamic> params) async {
     lastFailure = null;

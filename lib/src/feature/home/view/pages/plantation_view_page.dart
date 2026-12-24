@@ -34,6 +34,7 @@ import 'package:agro_employee_public/design_system/components/glass.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/error_state_widget.dart';
 import '../widgets/edit_mode_sheet.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final plantationViewVM = ChangeNotifierProvider.autoDispose
     .family<_PlantationViewVm, int>((ref, id) {
@@ -1336,7 +1337,7 @@ class _PlantationViewPageState extends ConsumerState<PlantationViewPage> {
   /// перечитывается, если там что-то сохранили.
   Future<void> _openEdit(String route, int id) async {
     // Экран правки возвращает true только после сохранения.
-    final saved = await context.push("${AppRouteNames.home}$route", extra: id);
+    final saved = await pushPlantation<Object?>(context, route, id);
     if (saved != true || !mounted) return;
     ref.read(plantationViewVM(widget.id)).retry();
     ref.read(plantationMapMiniVM(widget.id)).loadRelatedPlantations();

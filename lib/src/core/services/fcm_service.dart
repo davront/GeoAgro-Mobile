@@ -12,6 +12,7 @@ import '../routes/app_route_names.dart';
 import '../routes/router_config.dart';
 import '../storage/app_storage.dart';
 import '../widgets/update_required_dialog.dart';
+import '../utils/check_before_open.dart';
 import '../setting/setup.dart' as app_setup;
 
 /// Сервис для работы с Firebase Cloud Messaging
@@ -306,7 +307,7 @@ class FcmService {
     }
   }
 
-  void _navigateToPlantation(int plantationId) {
+  Future<void> _navigateToPlantation(int plantationId) async {
     // Обязательное обновление: экран открылся бы поверх диалога (или
     // закрыл его при go) и дал работать в старой версии.
     if (UpdateRequiredDialog.isOpen) return;
@@ -316,11 +317,15 @@ class FcmService {
       return;
     }
 
+    _pendingPlantationId = null;
+    // Как из списка: без доступа экран не открываем — баннер на текущем.
+    final ok = await checkBeforeOpen(navContext,
+        () => AppRepositoryImpl().getPlantationDetail(id: plantationId));
+    if (!ok || !navContext.mounted || UpdateRequiredDialog.isOpen) return;
     navContext.go(
       "${AppRouteNames.home}${AppRouteNames.plantationView}",
       extra: plantationId,
     );
-    _pendingPlantationId = null;
   }
 
   /// Вызывайте после появления UI, чтобы обработать отложенный deep-link из push.

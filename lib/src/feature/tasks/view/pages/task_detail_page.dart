@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:agro_employee_public/design_system/components/banners.dart';
@@ -30,6 +29,7 @@ import '../widgets/section_ui.dart';
 import '../widgets/task_comment_sheet.dart';
 import '../widgets/task_status_chip.dart';
 import 'tasks_page.dart' show tasksVM;
+import '../../../../core/utils/check_before_open.dart';
 
 final taskDetailVM =
     ChangeNotifierProvider.autoDispose.family<TaskDetailVm, int>((ref, id) {
@@ -491,22 +491,17 @@ class _PlantationSection extends StatelessWidget {
           icon: Icons.edit_location_alt_outlined,
           title: AppStrings.taskEditOnSite,
           chevron: true,
-          onTap: () async {
-            await context.push(
-              "${AppRouteNames.home}${AppRouteNames.editPage}",
-              extra: plantation.id,
-            );
-            onEdited?.call();
-          },
+          // Перечитываем задачу после правки — только если её открыли.
+          onTap: () => pushPlantation<void>(
+              context, AppRouteNames.editPage, plantation.id,
+              onClosed: onEdited),
         ),
         GroupedRow(
           icon: Icons.map_outlined,
           title: AppStrings.mapViewPlantation,
           chevron: true,
-          onTap: () => context.push(
-            "${AppRouteNames.home}${AppRouteNames.plantationView}",
-            extra: plantation.id,
-          ),
+          onTap: () => pushPlantation<void>(
+              context, AppRouteNames.plantationView, plantation.id),
         ),
       ],
     );

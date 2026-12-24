@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/error_state_widget.dart';
@@ -17,6 +16,7 @@ import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final farmerPlantationsVm =
     ChangeNotifierProvider.autoDispose<FarmerPlantationsVm>((ref) {
@@ -66,15 +66,13 @@ class _FarmerPlantationsPageState extends ConsumerState<FarmerPlantationsPage> {
   Future<void> _openPlantation(int id) async {
     if (id <= 0) return;
     // push, не go: «назад» возвращает к списку плантаций фермера.
-    await context.push(
-      "${AppRouteNames.home}${AppRouteNames.plantationView}",
-      extra: id,
-    );
     // На карточке могли сменить статус или площадь. Если догружено больше
-    // страницы — не перечитываем: список сжался бы до первой.
-    if (mounted && !ref.read(farmerPlantationsVm).loadedMore) {
-      await _refresh();
-    }
+    // страницы — не перечитываем: список сжался бы до первой. Не открыли
+    // (нет доступа, сеть) — тоже: второй тост перекрыл бы причину.
+    await pushPlantation<void>(context, AppRouteNames.plantationView, id,
+        onClosed: () {
+      if (mounted && !ref.read(farmerPlantationsVm).loadedMore) _refresh();
+    });
   }
 
   @override

@@ -20,6 +20,8 @@ import 'package:agro_employee_public/design_system/utils/responsive.dart';
 
 import '../widgets/farmer_ui.dart';
 import '../widgets/fermer_page_card_widget.dart';
+import '../../../../core/utils/check_before_open.dart';
+import '../../../../data/repository/app_repository_impl.dart';
 
 final fermerPageVM = ChangeNotifierProvider<FermerVm>((ref) {
   return FermerVm();
@@ -75,14 +77,17 @@ class _FermersPageState extends ConsumerState<FermersPage> {
       return;
     }
     // Плантацию теперь начинают с карты — здесь плантации фермера.
-    context.push(Uri(
+    // Проверяем самого фермера: список плантаций чужого отдаёт пустые 200.
+    final id = farmer.id;
+    if (id == null) return;
+    pushIfLoaded<void>(context, Uri(
       path: "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}",
       queryParameters: {
-        'id': '${farmer.id ?? 0}',
+        'id': '$id',
         if (farmer.inn != null) 'inn': '${farmer.inn}',
         'name': farmer.name ?? 'Fermer',
       },
-    ).toString());
+    ).toString(), () => AppRepositoryImpl().getFarmerById(id));
   }
 
   Future<void> _openCreate() async {

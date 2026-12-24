@@ -12,6 +12,7 @@ import '../../../../core/queue/upload_queue_provider.dart';
 import '../../../../core/setting/interited_remote_notifair.dart';
 import '../../../../core/version/version_check_service.dart';
 import '../../../../data/repository/app_repository_impl.dart';
+import '../../../../core/utils/check_before_open.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/search_bar_widget.dart';
 import '../../../../core/widgets/update_required_dialog.dart';
@@ -92,8 +93,16 @@ class _HomePageState extends ConsumerState<HomePage> {
       _widgetLaunches = HomeWidget.launches(HomeWidgetService.routeFor)
           .listen((r) {
         // При обязательном обновлении экран лёг бы поверх диалога.
-        if (mounted && !UpdateRequiredDialog.isOpen) {
-          context.push(r.$1, extra: r.$2);
+        if (!mounted || UpdateRequiredDialog.isOpen) return;
+        // extra-int — только карточка плантации: её, как из списка,
+        // открываем после проверки доступа.
+        switch (r) {
+          case (final path, final int id):
+            pushIfLoaded<void>(context, path,
+                () => AppRepositoryImpl().getPlantationDetail(id: id),
+                extra: id);
+          case (final path, final extra):
+            context.push(path, extra: extra);
         }
       }, onError: (_) {});
     });

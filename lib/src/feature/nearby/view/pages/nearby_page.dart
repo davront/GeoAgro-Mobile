@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:agro_employee_public/design_system/components/controls.dart';
@@ -29,6 +28,7 @@ import '../../vm/nearby_vm.dart';
 import '../widgets/contour_drawing_layer.dart';
 import '../widgets/nearby_filter_sheet.dart';
 import '../widgets/nearby_plantation_card.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final nearbyVM = ChangeNotifierProvider.autoDispose<NearbyVm>((ref) {
   return NearbyVm(AppRepositoryImpl());
@@ -416,9 +416,10 @@ class _MapView extends StatelessWidget {
                           actions: [
                             if (vm.canOpenSelected)
                               TextButton(
-                                onPressed: () => context.push(
-                                  "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                                  extra: selected.id,
+                                onPressed: () => pushPlantation<void>(
+                                  context,
+                                  AppRouteNames.plantationView,
+                                  selected.id,
                                 ),
                                 child: const Text(AppStrings.nearbyDetails),
                               ),

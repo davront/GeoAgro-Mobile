@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/components/buttons.dart';
@@ -22,6 +21,7 @@ import '../../../../data/repository/app_repository_impl.dart';
 import '../../vm/tasks_vm.dart';
 import '../widgets/section_ui.dart';
 import '../widgets/task_card_widget.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final tasksVM = ChangeNotifierProvider<TasksVm>((ref) {
   return TasksVm(AppRepositoryImpl());
@@ -199,9 +199,12 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                         top: index == 0 ? r : Radius.zero,
                         bottom: index == last ? r : Radius.zero,
                       ),
-                      onTap: () => context.push(
+                      onTap: () => pushIfLoaded<void>(
+                        context,
                         "${AppRouteNames.home}${AppRouteNames.taskDetail}",
+                        () => AppRepositoryImpl().getTaskDetail(id: task.id),
                         extra: task.id,
+                        notFoundText: AppStrings.taskNotFound,
                       ),
                     );
                   },
