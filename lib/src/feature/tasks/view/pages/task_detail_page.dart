@@ -30,6 +30,7 @@ import '../widgets/task_comment_sheet.dart';
 import '../widgets/task_status_chip.dart';
 import 'tasks_page.dart' show tasksVM;
 import '../../../../core/utils/check_before_open.dart';
+import 'package:agro_employee_public/src/core/widgets/gps_required_banner.dart';
 
 final taskDetailVM =
     ChangeNotifierProvider.autoDispose.family<TaskDetailVm, int>((ref, id) {
@@ -148,7 +149,7 @@ class _TaskDetailPageState extends ConsumerState<TaskDetailPage> {
         submitting: vm.submittingAction,
         onRun: _run,
       ),
-      body: Builder(
+      body: GpsRequiredBanner(child: Builder(
         builder: (context) {
           if (task == null && (!loading || head == null)) {
             return loading
@@ -199,7 +200,7 @@ class _TaskDetailPageState extends ConsumerState<TaskDetailPage> {
             ),
           );
         },
-      ),
+      )),
     );
   }
 }

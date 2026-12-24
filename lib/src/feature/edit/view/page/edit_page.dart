@@ -42,6 +42,7 @@ import '../../vm/edit_input_rules.dart';
 import '../../../detail_page/view/widgets/sub_area_draw_row.dart';
 import '../../../google_map/sub_area_request.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
+import 'package:agro_employee_public/src/core/widgets/gps_required_banner.dart';
 
 class EditPage extends ConsumerStatefulWidget {
   final int id;
@@ -405,7 +406,8 @@ class _EditPageState extends ConsumerState<EditPage>
       resizeToAvoidBottomInset: true,
       appBar:
           CustomAppBarWidget(title: title, canPop: true, onBackPressed: _leave),
-      body: Center(
+      body: GpsRequiredBanner(
+          child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: Responsive.getMaxContentWidth(context),
@@ -928,7 +930,7 @@ class _EditPageState extends ConsumerState<EditPage>
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

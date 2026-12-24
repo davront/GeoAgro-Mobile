@@ -29,6 +29,7 @@ import '../widgets/contour_drawing_layer.dart';
 import '../widgets/nearby_filter_sheet.dart';
 import '../widgets/nearby_plantation_card.dart';
 import '../../../../core/utils/check_before_open.dart';
+import 'package:agro_employee_public/src/core/widgets/gps_required_banner.dart';
 
 final nearbyVM = ChangeNotifierProvider.autoDispose<NearbyVm>((ref) {
   return NearbyVm(AppRepositoryImpl());
@@ -145,7 +146,8 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
                 onPressed: () => _startDrawing(vm),
                 child: const Icon(Icons.add_rounded, size: 28),
               ),
-        body: Column(
+        body: GpsRequiredBanner(
+            child: Column(
           children: [
             // Скрыты, но на месте: иначе карта ниже пересоздалась бы.
             Visibility(
@@ -181,7 +183,7 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }
