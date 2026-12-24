@@ -288,16 +288,21 @@ class _HomePageState extends ConsumerState<HomePage> {
   Widget build(BuildContext context) {
     final vm = ref.watch(homePageVM);
 
-    final tabs = <Widget>[
-      _buildContent(vm),
-      _builtTabs.contains(1) ? const TasksPage() : const SizedBox.shrink(),
-      _builtTabs.contains(2) ? const FermersPage() : const SizedBox.shrink(),
-      _builtTabs.contains(3)
-          ? const FarmersStatisticsPage()
-          : const SizedBox.shrink(),
-      _builtTabs.contains(4)
-          ? const ProfileSettingsPage()
-          : const SizedBox.shrink(),
+    // Скрытые вкладки — с выключенным TickerMode: не крутят анимации и не
+    // показывают тосты ошибок загрузки (LoadErrorBanner ждёт их показа).
+    final tabs = [
+      for (final (i, tab) in <Widget>[
+        _buildContent(vm),
+        _builtTabs.contains(1) ? const TasksPage() : const SizedBox.shrink(),
+        _builtTabs.contains(2) ? const FermersPage() : const SizedBox.shrink(),
+        _builtTabs.contains(3)
+            ? const FarmersStatisticsPage()
+            : const SizedBox.shrink(),
+        _builtTabs.contains(4)
+            ? const ProfileSettingsPage()
+            : const SizedBox.shrink(),
+      ].indexed)
+        TickerMode(enabled: i == _selectedIndex, child: tab),
     ];
 
     final navDestinations = _navDestinations;
@@ -432,7 +437,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   child: PlantationListStates(
                     isLoading: vm.isLoading,
                     errorMessage: vm.errorMessage,
-                    onRetry: () => vm.getPlantationsModel(),
+                    errors: vm,
                     onRefresh: () async {
                       await vm.getPlantationsModel();
                       final error = vm.refreshError;

@@ -55,7 +55,10 @@ Future<bool> checkBeforeOpen(
     if (await load().timeout(checkBeforeOpenTimeout) != null) return true;
     // Причину читаем сразу: параллельный запрос мог бы её подменить.
     failure = ApiService.lastFailure;
-    reason = AppRepositoryImpl.lastErrorMessage;
+    // Текст бэка, но не общий по коду: на 403/404 ниже — свой текст экрана.
+    reason = failure != null
+        ? failure.message
+        : AppRepositoryImpl.lastErrorMessage;
   } on TimeoutException {
     reason = AppStrings.networkError;
   } catch (e) {

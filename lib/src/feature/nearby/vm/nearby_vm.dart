@@ -10,6 +10,7 @@ import '../../../core/server/api/api_constants.dart';
 import '../../../core/services/district_boundary_service.dart';
 import '../../../core/setting/setup.dart' show districtId, fruitList;
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/model/fruits/fruit_model.dart';
 import '../../../data/model/plantation/nearby_plantation_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
@@ -17,7 +18,7 @@ import '../../../data/repository/app_repository_impl.dart';
 /// «Yaqin plantatsiyalar» (GA-33): все плантации вокруг для любой роли.
 /// Карта и список делят поиск и фильтры; карта грузит видимую область,
 /// список — страницы, ближайшие первыми.
-class NearbyVm extends ChangeNotifier {
+class NearbyVm extends ChangeNotifier with LoadErrorSeq {
   final AppRepositoryImpl _repo;
 
   NearbyVm(this._repo);
@@ -270,6 +271,7 @@ class NearbyVm extends ChangeNotifier {
       if (data == null) {
         errorMessage =
             AppRepositoryImpl.lastErrorMessage ?? AppStrings.networkError;
+        errorSeq++;
       } else {
         final response = NearbyListResponse.fromJson(jsonDecode(data));
         if (!isLoadMore) items.clear();
@@ -280,6 +282,7 @@ class NearbyVm extends ChangeNotifier {
     } catch (e, stack) {
       debugPrint('NearbyVm.loadList error: $e\n$stack');
       errorMessage = DioErrorUtils.messageFromAny(e);
+      errorSeq++;
     } finally {
       isLoading = false;
       isFetchingMore = false;

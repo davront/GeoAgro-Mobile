@@ -25,7 +25,7 @@ class AppRepositoryImpl implements AppRepo {
   /// from a method can read this to surface the real reason to the user.
   /// Без своего текста — текст бэка из последнего [ApiService.get]/delete.
   static String? get lastErrorMessage =>
-      _lastErrorMessage ?? ApiService.lastFailure?.message;
+      _lastErrorMessage ?? ApiService.lastFailure?.text;
   static set lastErrorMessage(String? value) {
     _lastErrorMessage = value;
     if (value == null) ApiService.lastFailure = null;
@@ -675,6 +675,7 @@ class AppRepositoryImpl implements AppRepo {
   @override
   Future<String?> getNotifications(
       {int limit = 20, int offset = 0, bool? unreadOnly, String? type}) async {
+    _clearError();
     try {
       final params = ApiParams.notificationsListParams(
           limit: limit, offset: offset, unreadOnly: unreadOnly, type: type);

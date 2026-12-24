@@ -2,13 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/repository/app_repository_impl.dart';
 
 import '../../../data/model/notification/notification_models.dart';
 
 /// Список уведомлений. [errorMessage] — только ошибка загрузки списка;
 /// действия (прочитать, удалить) возвращают false, сообщение показывает экран.
-class NotificationsVm extends ChangeNotifier {
+class NotificationsVm extends ChangeNotifier with LoadErrorSeq {
   final AppRepositoryImpl _repo;
 
   NotificationsVm(this._repo);
@@ -52,6 +53,7 @@ class NotificationsVm extends ChangeNotifier {
     } catch (e) {
       errorMessage = DioErrorUtils.messageFromAny(e);
     } finally {
+      if (errorMessage != null) errorSeq++;
       isLoading = false;
       notifyListeners();
     }

@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/api_error_parser.dart';
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/model/plantation/plantations_list_model.dart';
 import '../../../data/repository/app_repository_impl.dart';
 
-class HomePageVm extends ChangeNotifier {
+class HomePageVm extends ChangeNotifier with LoadErrorSeq {
   final AppRepositoryImpl _appRepositoryImpl;
   final List<Result> plantationsList = [];
 
@@ -152,6 +153,7 @@ class HomePageVm extends ChangeNotifier {
   /// Неудачное обновление при непустом списке не стирает его (офлайн в
   /// поле — обычный случай): ошибка уходит в [refreshError].
   void _fail(String message, bool isLoadMore) {
+    errorSeq++;
     if (!isLoadMore && plantationsList.isNotEmpty) {
       refreshError = message;
     } else {

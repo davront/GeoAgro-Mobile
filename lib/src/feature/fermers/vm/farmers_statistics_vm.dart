@@ -4,6 +4,7 @@ import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/repository/app_repository_impl.dart';
 import '../../../../localization/app_strings.dart';
 
@@ -30,7 +31,7 @@ extension PlantationStatusX on PlantationStatus {
   }
 }
 
-class FarmersStatisticsVm extends ChangeNotifier {
+class FarmersStatisticsVm extends ChangeNotifier with LoadErrorSeq {
   bool isLoading = false;
   String? errorMessage;
   List<FarmerData>? statistics;
@@ -146,6 +147,7 @@ class FarmersStatisticsVm extends ChangeNotifier {
       // Без сети это не «нет района» — показываем причину.
       errorMessage =
           AppRepositoryImpl.lastErrorMessage ?? "Hudud maʼlumoti topilmadi";
+      errorSeq++;
       isLoading = false;
       _safeNotifyListeners();
     }
@@ -203,13 +205,14 @@ class FarmersStatisticsVm extends ChangeNotifier {
         status: selectedStatus.param,
         plantedMonth: plantedMonth,
       );
+      // Причину — до ожидания итогов: их запрос перезаписал бы её своей.
+      final failure = data == null ? AppRepositoryImpl.lastErrorMessage : null;
       final newTotals = await totalsFuture;
 
       if (_isDisposed || gen != _generation) return null;
 
       if (data == null) {
-        error = AppRepositoryImpl.lastErrorMessage ??
-            "Server bilan boğliq xatolik yuzaga keldi.";
+        error = failure ?? "Server bilan boğliq xatolik yuzaga keldi.";
       } else {
         try {
           final page = _parsePage(data);
@@ -228,6 +231,7 @@ class FarmersStatisticsVm extends ChangeNotifier {
     }
     if (!silent) {
       errorMessage = error;
+      if (error != null) errorSeq++;
       isLoading = false;
     }
     _safeNotifyListeners();

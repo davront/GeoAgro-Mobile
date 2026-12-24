@@ -8,7 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:agro_employee_public/src/core/routes/app_route_names.dart';
 import 'package:agro_employee_public/src/core/widgets/custom_app_bar_widget.dart';
 import 'package:agro_employee_public/src/core/widgets/empty_state_widget.dart';
-import 'package:agro_employee_public/src/core/widgets/error_state_widget.dart';
+import 'package:agro_employee_public/src/core/widgets/load_error_banner.dart';
 import 'package:agro_employee_public/localization/app_strings.dart';
 import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
@@ -110,7 +110,6 @@ class _FermersPageState extends ConsumerState<FermersPage> {
     final vm = ref.watch(fermerPageVM);
     final c = context.colors;
     final bottomInset = MediaQuery.of(context).padding.bottom;
-    final hasError = !vm.isLoading && vm.errorMessage != null;
 
     final String stateKey;
     final Widget? content;
@@ -120,18 +119,16 @@ class _FermersPageState extends ConsumerState<FermersPage> {
     } else if (vm.searchResults != null) {
       stateKey = 'search';
       content = _SearchResultsList(vm: vm, onTap: _onFarmerTap);
-    } else if (hasError) {
-      // Поиск остаётся и при ошибке: по INN можно искать и без списка.
-      stateKey = 'error';
-      content = ErrorStateWidget(
-          errorMessage: vm.errorMessage ?? "Kutilmagan xatolik yuz berdi",
-          onTap: () => vm.getFermers());
     } else if (vm.fermersList.isEmpty) {
+      // И при ошибке загрузки: причина — тостом, повтор — pull-to-refresh,
+      // поиск по INN работает и без списка.
       stateKey = 'empty';
       content = EmptyStateWidget(
         icon: Icons.person_off_outlined,
-        message: "Sizning hududingizda hali fermer yöq",
-        subMessage: AppStrings.pullToRefresh,
+        message: vm.errorMessage != null
+            ? AppStrings.pullToRefresh
+            : "Sizning hududingizda hali fermer yöq",
+        subMessage: vm.errorMessage != null ? null : AppStrings.pullToRefresh,
         action: FilledButton(
           onPressed: _openCreate,
           child: const Text("Yangi fermer qöşiş"),
@@ -143,7 +140,7 @@ class _FermersPageState extends ConsumerState<FermersPage> {
       content = null;
     }
     const hPad = EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding);
-    final centered = stateKey == 'empty' || stateKey == 'error';
+    final centered = stateKey == 'empty';
 
     return Scaffold(
       backgroundColor: c.background,
@@ -160,69 +157,74 @@ class _FermersPageState extends ConsumerState<FermersPage> {
           const SizedBox(width: AppSpacing.sm),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        color: c.accent,
-        backgroundColor: c.surfaceVariant,
-        child: CustomScrollView(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(AppSpacing.screenPadding, 8.r,
-                  AppSpacing.screenPadding, 16.r),
-              sliver: SliverToBoxAdapter(
-                child: FarmerSearchField(
-                  controller: vm.searchInnController,
-                  isSearching: vm.isSearching,
-                  onSearch: vm.searchByInn,
-                  onClear: vm.clearSearch,
-                  onChanged: (value) =>
-                      ref.read(fermerPageVM.notifier).onSearchChanged(value),
-                  onSubmitted: (_) => vm.searchByInn(),
-                  errorText: vm.searchErrorMessage,
-                  hintText: "INN yoki ID",
+      body: LoadErrorBanner(
+        source: vm,
+        error: vm.errorMessage,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          color: c.accent,
+          backgroundColor: c.surfaceVariant,
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(AppSpacing.screenPadding, 8.r,
+                    AppSpacing.screenPadding, 16.r),
+                sliver: SliverToBoxAdapter(
+                  child: FarmerSearchField(
+                    controller: vm.searchInnController,
+                    isSearching: vm.isSearching,
+                    onSearch: vm.searchByInn,
+                    onClear: vm.clearSearch,
+                    onChanged: (value) =>
+                        ref.read(fermerPageVM.notifier).onSearchChanged(value),
+                    onSubmitted: (_) => vm.searchByInn(),
+                    errorText: vm.searchErrorMessage,
+                    hintText: "INN yoki ID",
+                  ),
                 ),
               ),
-            ),
-            // Пустое и ошибка — по центру оставшейся высоты, как
-            // на остальных экранах.
-            if (centered)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: bottomInset),
-                  child: KeyedSubtree(key: ValueKey(stateKey), child: content!),
-                ),
-              )
-            else ...[
-              SliverPadding(
-                padding: hPad,
-                sliver: content == null
-                    ? _FarmersList(vm: vm, onTap: _onFarmerTap)
-                    : SliverToBoxAdapter(
-                        child: AnimatedSwitcher(
-                          duration: AppMotion.of(context, AppMotion.normal),
-                          switchInCurve: AppMotion.easeOut,
-                          layoutBuilder: (current, previous) => Stack(
-                            alignment: Alignment.topCenter,
-                            children: [
-                              ...previous,
-                              if (current != null) current
-                            ],
-                          ),
-                          child: KeyedSubtree(
-                            key: ValueKey(stateKey),
-                            child: content,
+              // Пустое и ошибка — по центру оставшейся высоты, как
+              // на остальных экранах.
+              if (centered)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: bottomInset),
+                    child:
+                        KeyedSubtree(key: ValueKey(stateKey), child: content!),
+                  ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: hPad,
+                  sliver: content == null
+                      ? _FarmersList(vm: vm, onTap: _onFarmerTap)
+                      : SliverToBoxAdapter(
+                          child: AnimatedSwitcher(
+                            duration: AppMotion.of(context, AppMotion.normal),
+                            switchInCurve: AppMotion.easeOut,
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: Alignment.topCenter,
+                              children: [
+                                ...previous,
+                                if (current != null) current
+                              ],
+                            ),
+                            child: KeyedSubtree(
+                              key: ValueKey(stateKey),
+                              child: content,
+                            ),
                           ),
                         ),
-                      ),
-              ),
-              SliverPadding(
-                  padding: EdgeInsets.only(bottom: bottomInset + 24.r)),
+                ),
+                SliverPadding(
+                    padding: EdgeInsets.only(bottom: bottomInset + 24.r)),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

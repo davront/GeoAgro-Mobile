@@ -5,12 +5,12 @@ import 'package:flutter/foundation.dart';
 import '../../../core/server/api/api.dart';
 import '../../../core/server/api/api_constants.dart';
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/model/plantation/plantations_list_model.dart';
-import '../../../data/repository/app_repository_impl.dart';
 
 /// Список плантаций одного статуса (approved / pending / rejected) с
 /// пагинацией и поиском. Общий для трёх страниц из бокового меню.
-class StatusPlantationsVm extends ChangeNotifier {
+class StatusPlantationsVm extends ChangeNotifier with LoadErrorSeq {
   final String status;
 
   /// Сортировать по дате создания, новые сверху.
@@ -75,8 +75,10 @@ class StatusPlantationsVm extends ChangeNotifier {
       final data = await ApiService.get(ApiConst.apiPlantations, query);
       if (seq != _seq) return;
       if (data == null) {
+        // Запрос идёт мимо репозитория: его lastErrorMessage мог остаться
+        // от другого вызова — берём текст именно этого ответа.
         _fail(
-            AppRepositoryImpl.lastErrorMessage ??
+            ApiService.lastFailure?.text ??
                 "Server bilan boğliq xatolik yuzaga keldi.",
             isLoadMore);
       } else {
@@ -101,6 +103,7 @@ class StatusPlantationsVm extends ChangeNotifier {
   /// Неудачное обновление при непустом списке не стирает его (офлайн в
   /// поле — обычный случай): ошибка уходит в [refreshError].
   void _fail(String message, bool isLoadMore) {
+    errorSeq++;
     if (!isLoadMore && list.isNotEmpty) {
       refreshError = message;
     } else {

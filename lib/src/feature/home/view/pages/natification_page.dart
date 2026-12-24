@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../../core/routes/app_route_names.dart';
-import '../../../../core/widgets/error_state_widget.dart';
+import '../../../../core/widgets/load_error_banner.dart';
 import '../../../../data/model/notification/notification_models.dart';
 import '../../../home/vm/notifications_vm.dart';
 import '../../../../data/repository/app_repository_impl.dart';
@@ -39,6 +39,11 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
   // Каскад только для первой пачки: ListView пересоздаёт строки при
   // прокрутке, и без окна верхние снова проигрывали бы появление.
   DateTime? _listShownAt;
+
+  /// Открытые тосты «Bekor qilish»: тост ошибки загрузки их бы заменил и
+  /// отнял отмену — ждёт, пока они закроются. Счётчик, не флаг: новый тост
+  /// открывается раньше, чем закрывается прежний.
+  int _undoToasts = 0;
 
   @override
   void initState() {
@@ -91,7 +96,9 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
       commit();
       return;
     }
+    setState(() => _undoToasts++);
     toast.closed.then((reason) {
+      if (mounted) setState(() => _undoToasts--);
       if (reason != SnackBarClosedReason.action) commit();
     });
   }
@@ -105,21 +112,17 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
     if (vm.isLoading && vm.notifications.isEmpty) {
       state = 'loading';
       body = const PlantationSkeletonList(rows: 5);
-    } else if (vm.errorMessage != null && vm.notifications.isEmpty) {
-      state = 'error';
-      body = FullHeightScroll(
-        child: ErrorStateWidget(
-          errorMessage: vm.errorMessage!,
-          onTap: () => ref.read(notificationsVM).refresh(),
-        ),
-      );
     } else if (vm.notifications.isEmpty) {
       state = 'empty';
-      body = const FullHeightScroll(
+      final failed = vm.errorMessage != null;
+      // После ошибки «пока нет» — неправда: причина в тосте, здесь — как повторить.
+      body = FullHeightScroll(
         child: EmptyStateWidget(
           icon: Icons.notifications_off_outlined,
-          message: "Hozirça bildirişnomalar yöq",
-          subMessage: AppStrings.pullToRefresh,
+          message: failed
+              ? AppStrings.pullToRefresh
+              : "Hozirça bildirişnomalar yöq",
+          subMessage: failed ? null : AppStrings.pullToRefresh,
         ),
       );
     } else {
@@ -215,11 +218,18 @@ class _NatificationPageState extends ConsumerState<NatificationPage> {
           const SizedBox(width: AppSpacing.xs),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () => ref.read(notificationsVM).refresh(),
-        color: c.accent,
-        backgroundColor: c.surfaceVariant,
-        child: StateSwitcher(state: state, child: body),
+      // Ошибка загрузки — тостом: список (или пустое состояние) остаётся,
+      // повтор — pull-to-refresh.
+      body: LoadErrorBanner(
+        source: vm,
+        error: vm.errorMessage,
+        active: _undoToasts == 0,
+        child: RefreshIndicator(
+          onRefresh: () => ref.read(notificationsVM).refresh(),
+          color: c.accent,
+          backgroundColor: c.surfaceVariant,
+          child: StateSwitcher(state: state, child: body),
+        ),
       ),
     );
   }

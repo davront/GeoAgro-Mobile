@@ -59,19 +59,22 @@ class DioErrorUtils {
     final fromBody = _fromResponseBody(e.response?.data);
     if (fromBody != null && fromBody.isNotEmpty) return fromBody;
 
-    if (code != null) {
-      if (code == 400) return "Yuborilgan maʼlumot notöğri.";
-      if (code == 401) return "Avtorizatsiya muddati tugadi.";
-      if (code == 403) return "Sizga ruxsat berilmagan.";
-      if (code == 404) return "Maʼlumot topilmadi.";
-      if (code == 409) return "Uşbu amal ziddiyatga olib keladi.";
-      if (code == 413) return "Yuklangan fayl juda katta.";
-      return "Kutilmagan xatolik (HTTP $code).";
-    }
+    if (code != null) return statusText(code);
 
     // Сырой e.message Dio — английский технический текст, не для экрана.
     return "Kutilmagan xatolik yuz berdi.";
   }
+
+  /// Свой текст по HTTP-коду, когда в ответе нет текста для людей.
+  static String statusText(int code) => switch (code) {
+        400 => "Yuborilgan maʼlumot notöğri.",
+        401 => "Avtorizatsiya muddati tugadi.",
+        403 => "Sizga ruxsat berilmagan.",
+        404 => "Maʼlumot topilmadi.",
+        409 => "Uşbu amal ziddiyatga olib keladi.",
+        413 => "Yuklangan fayl juda katta.",
+        _ => "Kutilmagan xatolik (HTTP $code).",
+      };
 
   /// Общий текст ([ApiErrorParser.generalMessage]), иначе ошибки полей
   /// списком «поле: текст; …».
