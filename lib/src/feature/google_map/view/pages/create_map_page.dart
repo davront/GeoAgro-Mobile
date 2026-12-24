@@ -15,6 +15,7 @@ import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/localization/app_strings.dart';
+import 'package:agro_employee_public/src/core/widgets/gps_required_banner.dart';
 
 /// Контур новой плантации рисуют на карте «Yaqin plantatsiyalar»
 /// (ContourDrawingLayer) — карта там одна, не пересоздаётся.
@@ -118,7 +119,8 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
             )
           ],
         ),
-        body: Stack(
+        body: GpsRequiredBanner(
+            child: Stack(
           children: [
             GoogleMap(
               initialCameraPosition: vm.initialCamera,
@@ -135,7 +137,7 @@ class _CreateMapPageState extends ConsumerState<CreateMapPage>
             ),
             DrawingOverlay(vm: vm, shake: _shake, contour: false),
           ],
-        ),
+        )),
       ),
     );
   }
