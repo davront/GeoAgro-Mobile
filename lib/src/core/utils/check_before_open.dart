@@ -28,6 +28,8 @@ Future<bool> checkBeforeOpen(
   String? notFoundText,
 }) async {
   AppRepositoryImpl.lastErrorMessage = null;
+  // Иначе после спиннера фокус вернётся в поле поиска и всплывёт клавиатура.
+  FocusManager.instance.primaryFocus?.unfocus();
   // Своим маршрутом, а не showDialog: так его всегда можно снять — и после
   // исключения, и когда экран под ним уже закрыт.
   final nav = Navigator.maybeOf(context, rootNavigator: true);
