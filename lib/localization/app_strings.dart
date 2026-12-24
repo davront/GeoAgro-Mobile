@@ -7,6 +7,8 @@ class AppStrings {
   static const String serverError = "Server öçib qolgan bölişi mumkin.";
   static const String networkError =
       "Internet yoki server bilan muammo yuz berdi.";
+  static const String noAccess =
+      "Bu maʼlumotni köriş uçun ruxsatingiz yöq yoki u öçirilgan";
 
   // ===== PLANTATION TYPES =====
   static const String bog = "Boğ";

@@ -87,6 +87,24 @@ class ApiErrorParser {
           {List<String> order = legacyOrder}) =>
       _message(data, order, withFields: false);
 
+  /// Текст ответа, написанный для людей: общее сообщение без ошибок полей,
+  /// без стандартных английских текстов DRF («No Farmer matches the given
+  /// query.», «Not found.», «You do not have permission…»). null — показывать
+  /// нечего, берём свой текст.
+  static String? forPeople(dynamic data) {
+    final m = generalMessage(data, order: detailFirst)?.trim();
+    if (m == null || m.isEmpty) return null;
+    const drfDefaults = [
+      'matches the given query',
+      'Not found',
+      'You do not have permission',
+      'Authentication credentials were not provided',
+      'Method "',
+    ];
+    if (drfDefaults.any(m.contains)) return null;
+    return m;
+  }
+
   /// Ошибки по полям: имя поля → первый текст, в порядке ответа.
   /// `fields` целевого формата, иначе вложенные в `error`, иначе
   /// верхнеуровневые ключи кроме служебных.
