@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../../../localization/app_strings.dart';
 import '../../../core/setting/setup.dart';
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/model/task/task_models.dart';
 import '../../../data/model/task/task_status.dart';
 import '../../../data/repository/app_repository_impl.dart';
@@ -12,7 +13,7 @@ import '../../../data/repository/app_repository_impl.dart';
 /// Список «моих задач»: всегда с фильтром по исполнителю, поэтому экран
 /// одинаково ведёт себя для любой роли и не тащит чужие задачи региона.
 /// Создание и приёмка задач живут в веб-кабинете, здесь их нет.
-class TasksVm extends ChangeNotifier {
+class TasksVm extends ChangeNotifier with LoadErrorSeq {
   final AppRepositoryImpl _repo;
 
   TasksVm(this._repo);
@@ -128,6 +129,7 @@ class TasksVm extends ChangeNotifier {
       // Устаревший запрос флаги не трогает: ими владеет новый.
       if (seq == _seq) {
         errorMessage = error;
+        if (error != null) errorSeq++;
         isLoading = false;
         isFetchingMore = false;
         notifyListeners();

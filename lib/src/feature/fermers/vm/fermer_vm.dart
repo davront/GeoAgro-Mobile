@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:agro_employee_public/src/data/model/farmer/farmer_list_model.dart';
 
 import '../../../core/utils/dio_error_utils.dart';
+import '../../../core/widgets/load_error_banner.dart';
 import '../../../data/repository/app_repository_impl.dart';
 
-class FermerVm extends ChangeNotifier {
+class FermerVm extends ChangeNotifier with LoadErrorSeq {
   bool isLoading = false; // Umumiy yuklanish holati
   bool canLoad = true; // Qo'shimcha yuklashga ruxsat flagi
   bool isFetchingMore = false; // Cheksiz skroll uchun yuklanish flagi
@@ -113,7 +114,10 @@ class FermerVm extends ChangeNotifier {
         _setFetchingMore(false);
       } else if (!stale) {
         // Устаревшая перезагрузка флаги не трогает — их ведёт новая.
-        if (!silent) errorMessage = error;
+        if (!silent) {
+          errorMessage = error;
+          if (error != null) errorSeq++;
+        }
         _setLoading(false);
       }
     }

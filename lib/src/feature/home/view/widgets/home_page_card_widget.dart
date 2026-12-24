@@ -1,7 +1,6 @@
 import 'package:agro_employee_public/src/core/utils/area_format.dart';
 import 'package:flutter/material.dart';
 import 'package:agro_employee_public/localization/app_strings.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/routes/app_route_names.dart';
@@ -19,6 +18,7 @@ import '../../../../core/utils/plantation_status.dart';
 import '../pages/home_page.dart';
 import 'delete_confirmation_dialog.dart';
 import 'edit_mode_sheet.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 class HomePageCardWidget extends StatelessWidget {
   final Result plantation;
@@ -77,9 +77,10 @@ class HomePageCardWidget extends StatelessWidget {
     return InkWell(
       onTap: plantation.id == null
           ? null
-          : () => context.push(
-                "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                extra: plantation.id,
+          : () => pushPlantation<void>(
+                context,
+                AppRouteNames.plantationView,
+                plantation.id!,
               ),
       child: Padding(
         padding: EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.ms,
@@ -184,10 +185,8 @@ class HomePageCardWidget extends StatelessWidget {
                               // режим выбирают до заполнения формы.
                               final route = await showEditModeSheet(context);
                               if (route == null || !context.mounted) return;
-                              final saved = await context.push<bool>(
-                                "${AppRouteNames.home}$route",
-                                extra: plantation.id,
-                              );
+                              final saved = await pushPlantation<bool>(
+                                  context, route, plantation.id!);
                               if (saved == true) onChanged?.call();
                             },
                             style: _textButton(context, c.accent),

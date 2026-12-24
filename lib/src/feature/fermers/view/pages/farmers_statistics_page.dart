@@ -8,7 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
-import '../../../../core/widgets/error_state_widget.dart';
+import '../../../../core/widgets/load_error_banner.dart';
 import '../../../../data/model/farmer/district_area_stat_model.dart';
 import '../../../../data/model/farmer/farmer_statistics_model.dart';
 import '../../../../core/widgets/empty_state_widget.dart';
@@ -26,6 +26,8 @@ import '../../../../core/utils/date_utils.dart' as app_date;
 import '../../../../core/utils/network_utils.dart';
 import '../../../../core/tools/uzbek_phone_formatter.dart';
 import '../widgets/farmer_ui.dart';
+import '../../../../core/utils/check_before_open.dart';
+import '../../../../data/repository/app_repository_impl.dart';
 
 final farmersStatisticsVM =
     ChangeNotifierProvider.autoDispose<FarmersStatisticsVm>((ref) {
@@ -89,7 +91,13 @@ class _FarmersStatisticsPageState extends ConsumerState<FarmersStatisticsPage> {
         },
         color: context.colors.accent,
         backgroundColor: context.colors.surfaceVariant,
-        child: _BodyContent(vm: vm),
+        // Ошибка загрузки — тостом поверх пустого состояния; повтор —
+        // pull-to-refresh. Ошибку тихого обновления показывает onRefresh.
+        child: LoadErrorBanner(
+          source: vm,
+          error: vm.errorMessage,
+          child: _BodyContent(vm: vm),
+        ),
       ),
     );
   }
@@ -110,30 +118,27 @@ class _BodyContent extends StatelessWidget {
     if (vm.isLoading) {
       key = 'loading';
       content = const _StatsSkeleton();
-    } else if (vm.errorMessage != null) {
-      key = 'error';
-      content = SizedBox(
-        height: MediaQuery.of(context).size.height * 0.5,
-        child: ErrorStateWidget(
-          errorMessage: vm.errorMessage!,
-          onTap: vm.refresh,
-        ),
-      );
     } else if (vm.searchResults != null) {
       key = 'search';
       content = _SearchResultsList(vm: vm);
-    } else if (statistics == null || statistics.isEmpty) {
+    } else if (vm.errorMessage != null ||
+        statistics == null ||
+        statistics.isEmpty) {
+      // После ошибки в statistics — выборка прежнего фильтра: не показываем.
       key = 'empty';
       final filtered = vm.hasActiveFilters;
       content = Column(
         children: [
           SizedBox(
             height: MediaQuery.of(context).size.height * 0.4,
-            child: EmptyStateWidget(
-              subMessage: filtered
-                  ? "Tanlangan filtrlar böyiça fermer yöq"
-                  : "Maʼlumotlarni yangilaş uçun pastga torting",
-            ),
+            // После ошибки «не найдено» — неправда: причина в тосте.
+            child: vm.errorMessage != null
+                ? const EmptyStateWidget(message: AppStrings.pullToRefresh)
+                : EmptyStateWidget(
+                    subMessage: filtered
+                        ? "Tanlangan filtrlar böyiça fermer yöq"
+                        : "Maʼlumotlarni yangilaş uçun pastga torting",
+                  ),
           ),
           if (filtered)
             TextButton.icon(
@@ -469,15 +474,17 @@ class _SearchResultsList extends StatelessWidget {
 
 void _openFarmerPlantations(
     BuildContext context, int? id, int? inn, String? name) {
-  context.push(Uri(
+  if (id == null) return;
+  // Проверяем самого фермера: список плантаций чужого отдаёт пустые 200.
+  pushIfLoaded<void>(context, Uri(
     path: "/${AppRouteNames.farmers}/${AppRouteNames.farmerPlantations}",
     queryParameters: {
-      'id': '${id ?? 0}',
+      'id': '$id',
       // Только настоящий INN — не ID под его видом.
       if (inn != null) 'inn': '$inn',
       'name': name ?? 'Fermer',
     },
-  ).toString());
+  ).toString(), () => AppRepositoryImpl().getFarmerById(id));
 }
 
 class _SearchResultCard extends StatelessWidget {

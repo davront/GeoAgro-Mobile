@@ -8,20 +8,22 @@ import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/localization/app_strings.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 import '../../../../core/widgets/empty_state_widget.dart';
-import '../../../../core/widgets/error_state_widget.dart';
+import '../../../../core/widgets/load_error_banner.dart';
 import '../../../../data/model/plantation/plantations_list_model.dart';
 import 'home_ui.dart';
 
 /// Пустой результат поиска.
 const searchEmptyMessage = "Qidiruv böyiça heç narsa topilmadi";
 
-/// loading → error → empty → список, с crossfade между ними. Общий для
+/// loading → empty → список, с crossfade между ними. Общий для
 /// главной и страниц approved/pending/recheck. Пока грузится обновление,
 /// старый список остаётся на экране; ошибка догрузки — под списком.
+/// Ошибка первой страницы — тостом поверх пустого состояния, повтор —
+/// pull-to-refresh.
 class PlantationListStates extends StatelessWidget {
   final bool isLoading;
   final String? errorMessage;
-  final VoidCallback onRetry;
+  final LoadErrorSeq errors;
   final Future<void> Function() onRefresh;
   final String emptyMessage;
   final List<Result> items;
@@ -35,7 +37,7 @@ class PlantationListStates extends StatelessWidget {
     super.key,
     required this.isLoading,
     required this.errorMessage,
-    required this.onRetry,
+    required this.errors,
     required this.onRefresh,
     required this.emptyMessage,
     required this.items,
@@ -53,18 +55,16 @@ class PlantationListStates extends StatelessWidget {
     if (isLoading && items.isEmpty) {
       state = 'loading';
       child = const PlantationSkeletonList();
-    } else if (errorMessage != null && items.isEmpty) {
-      state = 'error';
-      child = FullHeightScroll(
-        child: ErrorStateWidget(errorMessage: errorMessage!, onTap: onRetry),
-      );
     } else if (items.isEmpty) {
       state = 'empty';
       child = FullHeightScroll(
-        child: EmptyStateWidget(
-          message: emptyMessage,
-          subMessage: "Maʼlumotlarni yangilaş uçun pastga torting",
-        ),
+        // После ошибки «пока нет» — неправда: причина в тосте, здесь — как повторить.
+        child: errorMessage != null
+            ? const EmptyStateWidget(message: AppStrings.pullToRefresh)
+            : EmptyStateWidget(
+                message: emptyMessage,
+                subMessage: "Maʼlumotlarni yangilaş uçun pastga torting",
+              ),
       );
     } else {
       state = 'list';
@@ -78,11 +78,16 @@ class PlantationListStates extends StatelessWidget {
         loadMoreError: errorMessage,
       );
     }
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      color: context.colors.accent,
-      backgroundColor: context.colors.surfaceVariant,
-      child: StateSwitcher(state: state, child: child),
+    return LoadErrorBanner(
+      source: errors,
+      // С непустым списком ошибка — догрузки, её показывает строка под ним.
+      error: items.isEmpty ? errorMessage : null,
+      child: RefreshIndicator(
+        onRefresh: onRefresh,
+        color: context.colors.accent,
+        backgroundColor: context.colors.surfaceVariant,
+        child: StateSwitcher(state: state, child: child),
+      ),
     );
   }
 }

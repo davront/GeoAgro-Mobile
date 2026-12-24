@@ -71,7 +71,7 @@ class _StatusPlantationsListState extends ConsumerState<StatusPlantationsList> {
           child: PlantationListStates(
             isLoading: vm.isLoading,
             errorMessage: vm.errorMessage,
-            onRetry: () => vm.fetch(),
+            errors: vm,
             onRefresh: () async {
               await vm.fetch();
               final error = vm.refreshError;

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:agro_employee_public/design_system/components/controls.dart';
@@ -17,7 +16,7 @@ import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/setting/setup.dart' show districtId;
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/empty_state_widget.dart';
-import '../../../../core/widgets/error_state_widget.dart';
+import '../../../../core/widgets/load_error_banner.dart';
 import '../../../../core/widgets/search_bar_widget.dart';
 import '../../../../data/model/plantation/nearby_plantation_model.dart';
 import '../../../../data/repository/app_repository_impl.dart';
@@ -29,6 +28,7 @@ import '../../vm/nearby_vm.dart';
 import '../widgets/contour_drawing_layer.dart';
 import '../widgets/nearby_filter_sheet.dart';
 import '../widgets/nearby_plantation_card.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final nearbyVM = ChangeNotifierProvider.autoDispose<NearbyVm>((ref) {
   return NearbyVm(AppRepositoryImpl());
@@ -416,9 +416,10 @@ class _MapView extends StatelessWidget {
                           actions: [
                             if (vm.canOpenSelected)
                               TextButton(
-                                onPressed: () => context.push(
-                                  "${AppRouteNames.home}${AppRouteNames.plantationView}",
-                                  extra: selected.id,
+                                onPressed: () => pushPlantation<void>(
+                                  context,
+                                  AppRouteNames.plantationView,
+                                  selected.id,
                                 ),
                                 child: const Text(AppStrings.nearbyDetails),
                               ),
@@ -503,12 +504,6 @@ class _ListView extends StatelessWidget {
     if (vm.isLoading && vm.items.isEmpty) {
       state = 'loading';
       child = const PlantationSkeletonList();
-    } else if (vm.errorMessage != null && vm.items.isEmpty) {
-      state = 'error';
-      child = ErrorStateWidget(
-        errorMessage: vm.errorMessage!,
-        onTap: vm.loadList,
-      );
     } else {
       state = vm.items.isEmpty ? 'empty' : 'list';
       child = RefreshIndicator(
@@ -516,16 +511,28 @@ class _ListView extends StatelessWidget {
         color: c.accent,
         backgroundColor: c.surfaceVariant,
         child: vm.items.isEmpty
-            ? const FullHeightScroll(
-                child: EmptyStateWidget(
-                  message: AppStrings.nearbyEmpty,
-                  subMessage: AppStrings.pullToRefresh,
-                ),
+            ? FullHeightScroll(
+                // После ошибки «пока нет» — неправда: причина в тосте.
+                child: vm.errorMessage != null
+                    ? const EmptyStateWidget(message: AppStrings.pullToRefresh)
+                    : const EmptyStateWidget(
+                        message: AppStrings.nearbyEmpty,
+                        subMessage: AppStrings.pullToRefresh,
+                      ),
               )
             : _buildList(context),
       );
     }
-    return StateSwitcher(state: state, child: child);
+    // Ошибка — тостом: список или пустое состояние остаются, повтор —
+    // pull-to-refresh. На карте ошибка — своей плашкой (mapError).
+    return LoadErrorBanner(
+      source: vm,
+      error: vm.errorMessage,
+      // Список под картой в IndexedStack: там ошибка — плашкой mapError.
+      // Ошибку списка покажем, когда переключатся на список.
+      active: !vm.showMap,
+      child: StateSwitcher(state: state, child: child),
+    );
   }
 
   Widget _buildList(BuildContext context) {

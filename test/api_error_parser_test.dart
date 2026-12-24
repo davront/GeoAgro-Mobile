@@ -380,4 +380,29 @@ void main() {
       });
     }
   });
+
+  group('forPeople', () {
+    test('текст бэка для людей — показываем', () {
+      expect(ApiErrorParser.forPeople({'detail': 'Bu fermer boşqa tumanga tegişli'}),
+          'Bu fermer boşqa tumanga tegişli');
+    });
+    test('стандартные английские тексты DRF — null', () {
+      expect(ApiErrorParser.forPeople({'detail': 'No Farmer matches the given query.'}), isNull);
+      expect(ApiErrorParser.forPeople({'detail': 'Not found.'}), isNull);
+      expect(ApiErrorParser.forPeople({'detail': 'You do not have permission to perform this action.'}), isNull);
+    });
+    test('тексты simplejwt про токен — null', () {
+      for (final d in [
+        'Given token not valid for any token type',
+        'Token is invalid or expired',
+        'Authentication credentials were not provided.',
+      ]) {
+        expect(ApiErrorParser.forPeople({'detail': d}), isNull, reason: d);
+      }
+    });
+    test('пусто / не map — null', () {
+      expect(ApiErrorParser.forPeople(null), isNull);
+      expect(ApiErrorParser.forPeople({'detail': '  '}), isNull);
+    });
+  });
 }

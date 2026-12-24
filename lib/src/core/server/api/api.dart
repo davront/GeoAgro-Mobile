@@ -9,6 +9,8 @@ import "package:pretty_dio_logger/pretty_dio_logger.dart";
 import "package:package_info_plus/package_info_plus.dart";
 
 import "api_constants.dart";
+import "api_failure.dart";
+import "../../utils/api_error_parser.dart";
 import "../../storage/app_storage.dart";
 import "../../utils/dio_error_utils.dart";
 import "../interceptors/client_info_interceptor.dart";
@@ -104,7 +106,18 @@ class ApiService {
     return headers;
   }
 
+  /// Последний неуспешный [get] / [delete] (null после успеха).
+  static ApiFailure? lastFailure;
+
+  /// 5xx — текст не показываем: там бывают сырые исключения сервера;
+  /// 401 — тоже: это тексты simplejwt про токен, сессией занимается
+  /// TokenInterceptor.
+  static ApiFailure _failure(int status, dynamic data) => ApiFailure(
+      status,
+      status >= 500 || status == 401 ? null : ApiErrorParser.forPeople(data));
+
   static Future<String?> get(String api, Map<String, dynamic> params) async {
+    lastFailure = null;
     try {
       final response =
           await (await initDio()).get<dynamic>(api, queryParameters: params);
@@ -112,12 +125,16 @@ class ApiService {
       if (response.statusCode == 200 || response.statusCode == 201) {
         return jsonEncode(response.data);
       } else {
+        lastFailure = _failure(response.statusCode ?? 0, response.data);
         return null;
       }
     } on TimeoutException catch (_) {
+      lastFailure = const ApiFailure(0, null);
       l.e("The connection has timed out, Please try again!");
       rethrow;
     } on DioException catch (e) {
+      lastFailure =
+          _failure(e.response?.statusCode ?? 0, e.response?.data);
       // Let the interceptor handle 401 errors
       l.e(e.response.toString());
       rethrow;
@@ -412,9 +429,12 @@ class ApiService {
 
   static Future<String?> delete(String api,
       [Map<String, dynamic>? params]) async {
+    lastFailure = null;
     try {
       final response =
           await (await initDio()).delete<dynamic>(api, queryParameters: params);
+      final code = response.statusCode ?? 0;
+      if (code >= 400) lastFailure = _failure(code, response.data);
       return deleteResult(response.statusCode, response.data);
     } on TimeoutException catch (_) {
       l.e("The connection has timed out, Please try again!");

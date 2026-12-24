@@ -11,12 +11,13 @@ import 'package:agro_employee_public/design_system/tokens/motion.dart';
 import 'package:agro_employee_public/design_system/tokens/spacing.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/design_system/components/banners.dart';
+import 'package:agro_employee_public/localization/app_strings.dart';
 
 import '../../../../core/services/fcm_service.dart';
 import '../../../../core/storage/app_storage.dart';
 import '../../../../core/utils/date_utils.dart' as app_date;
 import '../../../../core/widgets/custom_app_bar_widget.dart';
-import '../../../../core/widgets/error_state_widget.dart';
+import '../../../../core/widgets/load_error_banner.dart';
 import '../../../../data/repository/app_repository_impl.dart';
 import 'package:agro_employee_public/design_system/utils/responsive.dart';
 import '../../../tasks/view/widgets/section_ui.dart';
@@ -70,7 +71,7 @@ class _DeviceItem {
   }
 }
 
-class _DevicesVm extends ChangeNotifier {
+class _DevicesVm extends ChangeNotifier with LoadErrorSeq {
   final AppRepositoryImpl _repo = AppRepositoryImpl();
   bool isLoading = false;
   String? errorMessage;
@@ -125,6 +126,7 @@ class _DevicesVm extends ChangeNotifier {
     } catch (e) {
       errorMessage = "Maʼlumotlarni yuklaşda xatolik";
     } finally {
+      if (errorMessage != null) errorSeq++;
       isLoading = false;
       _notify();
     }
@@ -191,9 +193,7 @@ class DevicesPage extends ConsumerWidget {
         ? 'list'
         : vm.isLoading
             ? 'loading'
-            : vm.errorMessage != null
-                ? 'error'
-                : 'empty';
+            : 'empty';
 
     return Scaffold(
       backgroundColor: context.colors.background,
@@ -206,20 +206,26 @@ class DevicesPage extends ConsumerWidget {
           constraints: BoxConstraints(
             maxWidth: Responsive.getMaxContentWidth(context),
           ),
-          child: RefreshIndicator(
-            onRefresh: () async {
-              final error = await vm.load();
-              if (error != null && vm.devices.isNotEmpty && context.mounted) {
-                AppSnackBar.error(context, message: error);
-              }
-            },
-            color: context.colors.accent,
-            backgroundColor: context.colors.surfaceVariant,
-            child: AnimatedSwitcher(
-              duration: AppMotion.of(context, AppMotion.normal),
-              child: KeyedSubtree(
-                key: ValueKey(state),
-                child: _buildBody(context, ref, vm, state),
+          // Ошибка при пустом списке — тостом поверх пустого состояния;
+          // при списке на экране её показывает onRefresh.
+          child: LoadErrorBanner(
+            source: vm,
+            error: vm.devices.isEmpty ? vm.errorMessage : null,
+            child: RefreshIndicator(
+              onRefresh: () async {
+                final error = await vm.load();
+                if (error != null && vm.devices.isNotEmpty && context.mounted) {
+                  AppSnackBar.error(context, message: error);
+                }
+              },
+              color: context.colors.accent,
+              backgroundColor: context.colors.surfaceVariant,
+              child: AnimatedSwitcher(
+                duration: AppMotion.of(context, AppMotion.normal),
+                child: KeyedSubtree(
+                  key: ValueKey(state),
+                  child: _buildBody(context, ref, vm, state),
+                ),
               ),
             ),
           ),
@@ -249,12 +255,12 @@ class DevicesPage extends ConsumerWidget {
     if (state == 'loading') {
       return fill(CircularProgressIndicator(color: context.colors.accent));
     }
-    if (state == 'error') {
-      // Во всю высоту и с прокруткой — иначе pull-to-refresh не сработает.
-      return fill(
-          ErrorStateWidget(errorMessage: vm.errorMessage!, onTap: vm.load));
+    if (state == 'empty') {
+      // После ошибки «нет устройств» — неправда: причина в тосте.
+      return fill(message(vm.errorMessage != null
+          ? AppStrings.pullToRefresh
+          : "Ulangan qurilmalar yöq"));
     }
-    if (state == 'empty') return fill(message("Ulangan qurilmalar yöq"));
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),

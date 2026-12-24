@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:agro_employee_public/design_system/components/banners.dart';
 import 'package:agro_employee_public/design_system/components/buttons.dart';
@@ -16,12 +15,13 @@ import '../../../../../localization/app_strings.dart';
 import '../../../../core/routes/app_route_names.dart';
 import '../../../../core/widgets/custom_app_bar_widget.dart';
 import '../../../../core/widgets/empty_state_widget.dart';
-import '../../../../core/widgets/error_state_widget.dart';
+import '../../../../core/widgets/load_error_banner.dart';
 import '../../../../data/model/task/task_status.dart';
 import '../../../../data/repository/app_repository_impl.dart';
 import '../../vm/tasks_vm.dart';
 import '../widgets/section_ui.dart';
 import '../widgets/task_card_widget.dart';
+import '../../../../core/utils/check_before_open.dart';
 
 final tasksVM = ChangeNotifierProvider<TasksVm>((ref) {
   return TasksVm(AppRepositoryImpl());
@@ -101,7 +101,15 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                   )
                 : null,
           ),
-          Expanded(child: _buildBody(vm)),
+          // Ошибка при пустом списке — тостом поверх пустого состояния;
+          // при списке на экране её показывает _toastError.
+          Expanded(
+            child: LoadErrorBanner(
+              source: vm,
+              error: vm.tasks.isEmpty ? vm.errorMessage : null,
+              child: _buildBody(vm),
+            ),
+          ),
         ],
       ),
     );
@@ -113,12 +121,6 @@ class _TasksPageState extends ConsumerState<TasksPage> {
     if ((vm.isLoading || !_kicked) && vm.tasks.isEmpty) {
       state = 'loading';
       child = const _TasksSkeleton();
-    } else if (vm.errorMessage != null && vm.tasks.isEmpty) {
-      state = 'error';
-      child = ErrorStateWidget(
-        errorMessage: vm.errorMessage!,
-        onTap: () => ref.read(tasksVM).refresh(),
-      );
     } else {
       state = vm.tasks.isEmpty ? 'empty' : 'list';
       child = RefreshIndicator(
@@ -131,11 +133,16 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   child: SizedBox(
                     height: constraints.maxHeight,
+                    // После ошибки «пока нет» — неправда: причина в тосте.
                     child: EmptyStateWidget(
-                      message: vm.hasFilters
-                          ? AppStrings.tasksEmptyFiltered
-                          : AppStrings.tasksEmpty,
-                      subMessage: AppStrings.pullToRefresh,
+                      message: vm.errorMessage != null
+                          ? AppStrings.pullToRefresh
+                          : vm.hasFilters
+                              ? AppStrings.tasksEmptyFiltered
+                              : AppStrings.tasksEmpty,
+                      subMessage: vm.errorMessage != null
+                          ? null
+                          : AppStrings.pullToRefresh,
                       action: vm.hasFilters
                           ? AppButtonText(
                               text: AppStrings.tasksClearFilter,
@@ -199,9 +206,12 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                         top: index == 0 ? r : Radius.zero,
                         bottom: index == last ? r : Radius.zero,
                       ),
-                      onTap: () => context.push(
+                      onTap: () => pushIfLoaded<void>(
+                        context,
                         "${AppRouteNames.home}${AppRouteNames.taskDetail}",
+                        () => AppRepositoryImpl().getTaskDetail(id: task.id),
                         extra: task.id,
+                        notFoundText: AppStrings.taskNotFound,
                       ),
                     );
                   },

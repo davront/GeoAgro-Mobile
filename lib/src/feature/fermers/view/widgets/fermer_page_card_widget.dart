@@ -7,6 +7,7 @@ import 'package:agro_employee_public/design_system/tokens/adaptive_colors.dart';
 import 'package:agro_employee_public/design_system/tokens/typography.dart';
 import 'package:agro_employee_public/localization/app_strings.dart';
 import 'package:agro_employee_public/src/core/routes/app_route_names.dart';
+import 'package:agro_employee_public/src/core/utils/check_before_open.dart';
 import 'package:agro_employee_public/src/data/model/farmer/farmer_list_model.dart';
 import 'package:agro_employee_public/src/data/repository/app_repository_impl.dart';
 import 'package:agro_employee_public/src/feature/fermers/view/pages/fermers_page.dart';
@@ -105,21 +106,15 @@ class FermerPageCardWidget extends ConsumerWidget {
     final id = fermerModel.id;
     if (id == null || _checkingAccess) return;
     // Доступ решает бэк: фермера чужого района поиск по ИНН находит, но
-    // GET отдаёт 403/404 — тогда форму не открываем, а говорим почему.
+    // GET отдаёт 403/404 — тогда форму не открываем, баннер говорит почему.
     _checkingAccess = true;
-    try {
-      AppRepositoryImpl.lastErrorMessage = null;
-      final data = await AppRepositoryImpl().getFarmerById(id);
-      if (!context.mounted) return;
-      if (data == null && AppRepositoryImpl.lastFarmerNoAccess) {
-        _showNoAccessDialog(context,
-            AppRepositoryImpl.lastErrorMessage ?? AppStrings.farmerEditNoAccess);
-        return;
-      }
-    } finally {
-      _checkingAccess = false;
-    }
-    // Остальные ошибки (сеть и т.п.) страница правки покажет сама.
+    final ok = await checkBeforeOpen(
+      context,
+      () => AppRepositoryImpl().getFarmerById(id),
+      noAccessText: AppStrings.farmerEditNoAccess,
+    );
+    _checkingAccess = false;
+    if (!ok || !context.mounted) return;
     final result = await context.push<bool?>(
       "/${AppRouteNames.farmers}/${AppRouteNames.editFarmer}",
       extra: fermerModel.id,
@@ -127,23 +122,5 @@ class FermerPageCardWidget extends ConsumerWidget {
     if (result == true) {
       await ref.read(fermerPageVM).getFermers(isLoadMore: false);
     }
-  }
-
-  void _showNoAccessDialog(BuildContext context, String message) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.lock_outline_rounded, size: 48),
-        iconColor: context.colors.destructive,
-        title: const Text("Ruxsat yöq"),
-        content: Text(message),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text("Tuşunarli"),
-          ),
-        ],
-      ),
-    );
   }
 }
