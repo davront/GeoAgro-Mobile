@@ -15,7 +15,8 @@ class PlantationLocationGuard {
       (await locate()).point;
 
   /// Точка или причина, почему её нет. Просит разрешение, если не дано.
-  /// 15 с: на холодный GPS-фикс в поле 5 с не хватало (хотфикс 4.2.5).
+  /// 30 с: холодный GPS-фикс (high) в поле без интернета идёт дольше 15 с;
+  /// экран правки на это время показывает «GPS signal qidirilmoqda».
   static Future<LocationResult> locate() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
@@ -37,10 +38,13 @@ class PlantationLocationGuard {
         return const LocationResult.problem(
             "Joylaşuvga ruxsat bering va qayta urinib köring");
       }
+      // high — настоящий GPS. На medium Android без недавнего GPS-фикса
+      // отдаёт точку по вышкам: в поле ошибка 1–3 км, и правка из списка
+      // упиралась в «1 km radiusida emassiz», хотя человек у плантации.
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 15),
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 30),
         ),
       );
       // Mock location (Developer Options / fake GPS) — не настоящая точка.
