@@ -42,16 +42,12 @@ class GeoUtils {
     return inside;
   }
 
-  /// Минимальное расстояние (в метрах) от точки до любой вершины полигона.
+  /// Минимальное расстояние (в метрах) от точки до контура полигона —
+  /// до ближайшей стороны, а не только вершины: у длинной плантации
+  /// человек у середины стороны был «дальше 1 км» от всех углов.
   static double minDistanceToPolygon(
-      double lat, double lng, List<(double, double)> polygon) {
-    var minDistance = double.infinity;
-    for (final (pLat, pLng) in polygon) {
-      final d = haversineMeters(lat, lng, pLat, pLng);
-      if (d < minDistance) minDistance = d;
-    }
-    return minDistance;
-  }
+          double lat, double lng, List<(double, double)> polygon) =>
+      nearestPointOnPolygonEdge(lat, lng, polygon).$2;
 
   /// Ближайшая точка на любом ребре полигона (не только на вершинах —
   /// проекция на сегмент между двумя соседними вершинами), плюс
