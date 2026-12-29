@@ -14,6 +14,7 @@ import 'created_time_widget.dart';
 import 'detail_text_fild_widget.dart';
 import 'sub_area_draw_row.dart';
 import '../../../google_map/sub_area_request.dart';
+import '../../vm/plantation_type_form.dart';
 import 'switch_card_widget.dart';
 
 final _area = decimalFormatter();
@@ -37,6 +38,8 @@ class _FruitBottomShitWidgetState extends ConsumerState<FruitBottomShitWidget> {
   @override
   Widget build(BuildContext context) {
     final detailVm = ref.watch(detailVM);
+    final fruits =
+        fruitsForType(detailVm.fruitList, detailVm.selectedPlantationType);
     final switchFenced = ref.watch(detailVm.switchFenced);
     final switchIqtisodiy = ref.watch(detailVm.switchIqtisodiy);
 
@@ -105,11 +108,10 @@ class _FruitBottomShitWidgetState extends ConsumerState<FruitBottomShitWidget> {
                     key: _k('sheet_fruit'),
                     labelText: "Meva turi",
                     required: true,
-                    items: detailVm.fruitList,
-                    selectedItem:
-                        detailVm.fruitList.contains(detailVm.selectedFruit)
-                            ? detailVm.selectedFruit
-                            : null,
+                    items: fruits,
+                    selectedItem: fruits.contains(detailVm.selectedFruit)
+                        ? detailVm.selectedFruit
+                        : null,
                     isLoading: detailVm.isLoading,
                     errorText: detailVm.fruitLoadError ??
                         detailVm.errorFor('sheet_fruit'),
