@@ -1244,12 +1244,12 @@ class DetailVM extends ChangeNotifier
         }
       }
     }
-    final grapeProblem = grapeInBogProblem(
+    final fruitProblem = fruitTypeProblem(
         selectedPlantationType, selectedDetails.map((d) => d.fruitName));
     if (selectedDetails.isEmpty) {
       _fail('fruit', "Kamida bitta meva maydonini qöşing");
-    } else if (grapeProblem != null) {
-      _fail('fruit', grapeProblem);
+    } else if (fruitProblem != null) {
+      _fail('fruit', fruitProblem);
     } else if (selectedDetails.any((d) =>
         yearBeforeGarden(int.tryParse(d.plantedYear ?? ''), gardenYear))) {
       _fail('fruit',

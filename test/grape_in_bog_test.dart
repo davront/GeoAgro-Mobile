@@ -13,18 +13,31 @@ void main() {
     expect(fruitsForType(fruits, 1).map((f) => f.name), ['Olma', 'Gilos']);
   });
 
+  test('в «Uzumzor» в списке только виноград', () {
+    expect(fruitsForType(fruits, 2).map((f) => f.name), ['Uzum']);
+  });
+
+  test('в «Uzumzor» без винограда в справочнике — список целиком', () {
+    final noGrape = [fruits[0], fruits[2]];
+    expect(fruitsForType(noGrape, 2), noGrape);
+  });
+
   test('в остальных типах список целиком', () {
-    expect(fruitsForType(fruits, 2), fruits);
     expect(fruitsForType(fruits, 3), fruits);
     expect(fruitsForType(fruits, null), fruits);
   });
 
   test('виноград в «Boğ» — ошибка, просит выбрать «Uzumzor»', () {
-    expect(grapeInBogProblem(1, ['Olma', ' uzum ']), contains('Uzumzor'));
+    expect(fruitTypeProblem(1, ['Olma', ' uzum ']), contains('Uzumzor'));
   });
 
-  test('без винограда или не в «Boğ» — ошибки нет', () {
-    expect(grapeInBogProblem(1, ['Olma', null]), isNull);
-    expect(grapeInBogProblem(2, ['Uzum']), isNull);
+  test('не виноград в «Uzumzor» — ошибка, просит выбрать «Boğ»', () {
+    expect(fruitTypeProblem(2, ['Uzum', 'Olma']), contains('Boğ'));
+  });
+
+  test('подходящие мевы — ошибки нет', () {
+    expect(fruitTypeProblem(1, ['Olma', null]), isNull);
+    expect(fruitTypeProblem(2, ['Uzum', null]), isNull);
+    expect(fruitTypeProblem(3, ['Uzum', 'Olma']), isNull);
   });
 }
