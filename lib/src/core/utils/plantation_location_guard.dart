@@ -37,9 +37,12 @@ class PlantationLocationGuard {
         return const LocationResult.problem(
             "Joylaşuvga ruxsat bering va qayta urinib köring");
       }
+      // high — настоящий GPS. На medium Android без недавнего GPS-фикса
+      // отдаёт точку по вышкам: в поле ошибка 1–3 км, и правка из списка
+      // упиралась в «1 km radiusida emassiz», хотя человек у плантации.
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
+          accuracy: LocationAccuracy.high,
           timeLimit: Duration(seconds: 15),
         ),
       );
