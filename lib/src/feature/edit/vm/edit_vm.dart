@@ -1254,6 +1254,11 @@ class EditVM extends ChangeNotifier
     if (selectedDetails.isEmpty) {
       return ('fruit_areas', "Kamida bitta meva maydonini qöşing");
     }
+    if (fruitTypeProblem(
+            selectedPlantationType, selectedDetails.map((d) => d.fruitName))
+        case final problem?) {
+      return ('fruit_areas', problem);
+    }
     final garden = gardenYear;
     if (_fruitBeforeGarden(garden) != null) {
       return (

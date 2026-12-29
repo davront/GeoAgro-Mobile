@@ -1,5 +1,32 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../data/model/fruits/fruit_model.dart';
+
+/// Виноград в справочнике мев. ponytail: по имени — id «Uzum» в коде нет,
+/// а у мевы с бэка нет вида плантации; появится флаг — сверять по нему.
+bool isGrape(String? fruitName) => fruitName?.trim().toLowerCase() == 'uzum';
+
+/// Мевы для шторки: в «Boğ» (1) винограда нет, в «Uzumzor» (2) — только он.
+/// Винограда в справочнике нет — список целиком, иначе шторка пустая.
+List<FruitModel> fruitsForType(List<FruitModel> all, int? plantationType) {
+  if (plantationType == 1) return all.where((f) => !isGrape(f.name)).toList();
+  final grapes = all.where((f) => isGrape(f.name)).toList();
+  return plantationType == 2 && grapes.isNotEmpty ? grapes : all;
+}
+
+/// Мевы в зонах не подходят к типу (выбрали мевы, потом сменили тип).
+String? fruitTypeProblem(int? plantationType, Iterable<String?> fruitNames) {
+  if (plantationType == 1 && fruitNames.any(isGrape)) {
+    return "Uzum — bu uzumzor, boğ emas. Plantatsiya turini «Uzumzor» qiling "
+        "yoki uzum maydonini öçiring";
+  }
+  if (plantationType == 2 && fruitNames.any((n) => n != null && !isGrape(n))) {
+    return "Uzumzorda faqat uzum böladi. Plantatsiya turini «Boğ» qiling "
+        "yoki boşqa meva maydonlarini öçiring";
+  }
+  return null;
+}
+
 /// Тип плантации и его подтипы (бог, интенсив, узум, теплица) в формах
 /// создания и правки. Выбор «лишнего» подтипа при смене типа сбрасывается:
 /// иначе он уходит в payload невидимым, и бэк отвечает ошибкой.

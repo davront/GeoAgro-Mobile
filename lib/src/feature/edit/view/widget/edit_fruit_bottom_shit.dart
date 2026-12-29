@@ -17,6 +17,7 @@ import '../../../detail_page/view/widgets/detail_text_fild_widget.dart';
 import '../../../detail_page/view/widgets/generic_drop_widget.dart';
 import '../../../detail_page/view/widgets/switch_card_widget.dart';
 import '../../vm/edit_input_rules.dart';
+import '../../../detail_page/vm/plantation_type_form.dart';
 import '../../../detail_page/view/widgets/sub_area_draw_row.dart';
 import '../../../google_map/sub_area_request.dart';
 
@@ -103,6 +104,7 @@ class _EditFruitBottomShitState extends ConsumerState<EditFruitBottomShit> {
   @override
   Widget build(BuildContext context) {
     final editVM = ref.watch(editVm);
+    final fruits = fruitsForType(fruitList, editVM.selectedPlantationType);
     final isFenced = ref.watch(switchFenced);
     final isIqtisodiy = ref.watch(switchIqtisodiy);
 
@@ -172,8 +174,10 @@ class _EditFruitBottomShitState extends ConsumerState<EditFruitBottomShit> {
                     key: _key('fruit'),
                     labelText: "Meva turi",
                     required: true,
-                    items: fruitList,
-                    selectedItem: editVM.selectedFruit,
+                    items: fruits,
+                    selectedItem: fruits.contains(editVM.selectedFruit)
+                        ? editVM.selectedFruit
+                        : null,
                     isLoading: editVM.isLoading2,
                     errorText: _errorFor('fruit') ?? editVM.fruitLoadError,
                     onRetry:
