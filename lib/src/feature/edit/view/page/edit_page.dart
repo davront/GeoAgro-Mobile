@@ -357,12 +357,31 @@ class _EditPageState extends ConsumerState<EditPage>
             canPop: true,
             onBackPressed: _leave),
         body: Center(
-          child: Lottie.asset(
-            'assets/lotties/search.json',
-            width: 200,
-            height: 200,
-            fit: BoxFit.contain,
-            animate: !MediaQuery.disableAnimationsOf(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Lottie.asset(
+                'assets/lotties/search.json',
+                width: 200,
+                height: 200,
+                fit: BoxFit.contain,
+                animate: !MediaQuery.disableAnimationsOf(context),
+              ),
+              // GPS-фикс в поле может идти до 30 с — без подсказки
+              // это выглядит как зависание.
+              if (!edit.isLoading)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.screenPadding),
+                  child: Text(
+                    "GPS signal qidirilmoqda. Oçiq joyda bu 30 soniyagaça "
+                    "vaqt olişi mumkin",
+                    textAlign: TextAlign.center,
+                    style: AppTypography.secondary(context)
+                        .copyWith(color: context.colors.textSecondary),
+                  ),
+                ),
+            ],
           ),
         ),
       );
